@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output
+dist/
+!server/internal/webui/dist/
+server/internal/webui/dist/*
+!server/internal/webui/dist/.gitkeep
+bin/
+*.tsbuildinfo
+.turbo/
+coverage/
+
+# runtime data
+/data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# test output
+playwright-report/
+test-results/
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.env
+.env.*
+!.env.example
