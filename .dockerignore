@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+!server/internal/webui/dist/.gitkeep
+bin
+data
+.turbo
+.git
+screenshots
+e2e
+examples

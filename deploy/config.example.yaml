@@ -1,0 +1,12 @@
+# Copy to /data/config.yaml. Environment variables (QJ_*) take precedence.
+listen: ":8080"
+data_dir: /data
+# cache_dir: /data/cache
+libraries:          # registered automatically at start-up
+  - /books
+scan_interval: 30m  # periodic full verification (0 disables); fsnotify handles live changes
+watch: true
+multi_user: false   # single-user mode by default
+session_ttl: 720h
+secure_cookies: false
+log_level: info
