@@ -77,6 +77,8 @@ export class Reader {
   #foliateBase: string
   #listeners = new Map<keyof ReaderEvents, Set<Listener<never>>>()
   #location: Location | null = null
+  /** The renderer's own relocate detail, seen before foliate's summary. */
+  #raw: { index: number; fraction?: number; size?: number } | null = null
   #zoom: Zoom = 'fit-page'
   #spread: Spread = 'auto'
 
@@ -131,6 +133,16 @@ export class Reader {
         typeof d === 'string' ? injectCSP(d, detail.type) : d,
       )
     })
+    // foliate's progress is the END of the visible page; keep the renderer's
+    // detail (a capture listener on the target runs before foliate's) so the
+    // position can be reported from the start of the page instead.
+    view.renderer.addEventListener(
+      'relocate',
+      (e: Event) => {
+        this.#raw = (e as CustomEvent<{ index: number; fraction?: number; size?: number }>).detail
+      },
+      { capture: true },
+    )
     view.addEventListener('relocate', (e: Event) =>
       this.#onRelocate((e as CustomEvent<FoliateLocation>).detail),
     )
@@ -302,9 +314,16 @@ export class Reader {
 
   #onRelocate(d: FoliateLocation): void {
     const fixed = this.fixedLayout && !!d.section
+    const raw = this.#raw
+    const sizes = this.#view?.book.sections.map((x) => (x.linear !== 'no' && (x.size ?? 0) > 0 ? x.size! : 0))
+    const fraction = fixed
+      ? pageFraction(d.section!.current, d.section!.total)
+      : raw && sizes
+        ? startFraction(sizes, raw.index, raw.fraction ?? 0, raw.size ?? 0)
+        : (d.fraction ?? 0)
     const loc: Location = {
       cfi: d.cfi ?? '',
-      fraction: fixed ? pageFraction(d.section!.current, d.section!.total) : (d.fraction ?? 0),
+      fraction,
       chapter: (d.tocItem?.label ?? '').trim(),
       chapterHref: d.tocItem?.href ?? '',
       page: (fixed ? d.section!.current : (d.location?.current ?? 0)) + 1,
@@ -346,6 +365,25 @@ export class Reader {
  */
 export const pageFraction = (index: number, total: number): number =>
   total <= 1 || index >= total - 1 ? 1 : Math.max(0, index) / total
+
+/**
+ * Progress through a reflowable book at the START of what is visible: the
+ * characters before the current section plus the visible page's start within
+ * it, over the whole book. `sizes` are section sizes (0 for non-linear
+ * sections), `fraction` the page start within section `index`, `size` the
+ * page's share of the section. Seeing the end of the last section is 100%.
+ * foliate-js reports the end of the page instead, which on long sections
+ * (converted TXT) is visibly ahead of the reader.
+ */
+export function startFraction(sizes: number[], index: number, fraction: number, size = 0): number {
+  const total = sizes.reduce((a, b) => a + b, 0)
+  if (total <= 0 || index < 0 || index >= sizes.length) return 0
+  const last = sizes.findLastIndex((x) => x > 0)
+  if (index >= last && fraction + size >= 1 - 1e-6) return 1
+  const before = sizes.slice(0, index).reduce((a, b) => a + b, 0)
+  const f = (before + Math.min(Math.max(fraction, 0), 1) * (sizes[index] ?? 0)) / total
+  return Math.min(Math.max(f, 0), 1)
+}
 
 const langString = (x: unknown): string => {
   if (!x) return ''

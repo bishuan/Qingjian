@@ -6,6 +6,7 @@ import {
   injectCSP,
   isHTMLType,
   pageFraction,
+  startFraction,
   themeCSS,
 } from './index'
 
@@ -58,5 +59,28 @@ describe('pageFraction (fixed layout)', () => {
     expect(pageFraction(33, 214)).toBeCloseTo(33 / 214)
     expect(pageFraction(213, 214)).toBe(1)
     expect(pageFraction(0, 1)).toBe(1)
+  })
+})
+
+describe('startFraction (reflowable)', () => {
+  // Three sections of 1000, 3000 and 1000 characters.
+  const sizes = [1000, 3000, 1000]
+  it('reports where the visible page starts, not where it ends', () => {
+    expect(startFraction(sizes, 0, 0, 0.25)).toBe(0)
+    // 2nd page of the long section: 1000 + 0.25 × 3000 of 5000.
+    expect(startFraction(sizes, 1, 0.25, 0.25)).toBeCloseTo(0.35)
+    // foliate's own value for the same page would be the end: 0.5.
+    expect(startFraction(sizes, 1, 0.25, 0.25)).toBeLessThan(0.5)
+  })
+  it('counts only the end of the last section as finished', () => {
+    expect(startFraction(sizes, 1, 0.75, 0.25)).toBeCloseTo(0.65)
+    expect(startFraction(sizes, 2, 0.5, 0.5)).toBe(1)
+    expect(startFraction(sizes, 2, 0, 0.5)).toBeCloseTo(0.8)
+  })
+  it('skips non-linear sections and tolerates bad input', () => {
+    expect(startFraction([0, 1000, 1000], 1, 0)).toBe(0)
+    expect(startFraction([0, 1000, 1000], 2, 0)).toBe(0.5)
+    expect(startFraction([], 0, 0)).toBe(0)
+    expect(startFraction(sizes, 9, 0)).toBe(0)
   })
 })

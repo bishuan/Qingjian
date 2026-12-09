@@ -1,4 +1,4 @@
-export { Reader, pageFraction } from './reader'
+export { Reader, pageFraction, startFraction } from './reader'
 export type { Location, OpenOptions, ReaderEvents, ReaderOptions, Spread, TOCItem, Zoom } from './reader'
 export { coverFromPDFFile, loadPDFJS, openPDF, renderPDFCover, type PDFDocument } from './pdf'
 export {

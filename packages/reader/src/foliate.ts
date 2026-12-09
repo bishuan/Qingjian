@@ -11,7 +11,7 @@ export interface FoliateTOCItem {
 export interface FoliateBook {
   metadata?: { title?: unknown; author?: unknown; language?: string | string[] }
   toc?: FoliateTOCItem[]
-  sections: { id?: string; linear?: string }[]
+  sections: { id?: string | number; linear?: string; size?: number }[]
   dir?: string
   transformTarget?: EventTarget
   rendition?: { layout?: string; spread?: string }
