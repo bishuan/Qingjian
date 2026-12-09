@@ -5,20 +5,21 @@
 ## 开发环境
 
 - Go ≥ 1.26、Node 22、pnpm（版本见根目录 `package.json` 的 `packageManager`）
-- 首次：`make deps`（拉取 `vendor/foliate-js` 子模块并安装依赖）
+- 首次：`make deps`（拉取 `packages/reader/vendor/foliate-js` 子模块并安装依赖）
 - 日常：`make dev` 同时启动 Go 服务端（:8080，自动挂载 `examples/library`）和 Vite（:5173）
 
 ## 提交前请确认
 
 ```bash
-make test        # go test ./server/... + pnpm test
-make lint        # golangci-lint + eslint
+make test        # server/ 下 go test ./... + pnpm test
+make lint        # golangci-lint（server/.golangci.yml）+ eslint
 pnpm build       # 类型检查 + 构建
 make build && make e2e   # Playwright 端到端（需 pip install -r e2e/requirements.txt && playwright install chromium）
 ```
 
 `make e2e` 与 CI 的 E2E 任务相同：`scripts/e2e.sh` 为 `import` / `walkthrough` / `formats` 各启动一个使用空数据目录的服务端，截图、失败时的 Playwright trace 与服务端日志写入 `screenshots/e2e/`。脚本只等待选择器、URL 或请求，不使用固定延时；新增步骤请保持这一点。
 
+- **改了 SQL**（`server/internal/store/queries`）或迁移：运行 `make sqlc` 重新生成 `server/internal/store/sqlcdb` 并一起提交。
 - **改了 API**（`server/internal/api`）：运行 `make openapi` 重新生成 `packages/api/openapi.json` 与 TS 类型，并一起提交。CI 会检查两者是否一致。
 - **改了界面**：颜色、圆角、字号一律引用 `packages/tokens` 的 CSS 变量，不写死色值（DRD §4）。中文文案放在 `packages/i18n`，并同步英文。
 - **改了扫描或元数据解析**：请在 `server/internal/library` / `server/internal/metadata` 补充单元测试，最好附一个能复现问题的最小样本（在测试里生成，不要提交受版权保护的书）。
@@ -37,8 +38,8 @@ make build && make e2e   # Playwright 端到端（需 pip install -r e2e/require
 
 ## 许可
 
-提交贡献即表示你同意以 [GPL-3.0](LICENSE) 授权你的代码。
+提交贡献即表示你同意以 [GPL-3.0](../LICENSE) 授权你的代码。
 
 ---
 
-**English summary.** Run `make deps` once and `make dev` for development. Before opening a PR, run `make test`, `make lint` and `pnpm build`, and `make build && make e2e` for the Playwright walkthroughs (the same as the CI E2E job; waits on selectors, never on fixed delays). If you change the API, run `make openapi` and commit the regenerated files. Use design-token CSS variables instead of literal colours, put UI strings in `packages/i18n` (Chinese and English), add tests for scanner/metadata changes, and use Conventional Commits. Report security issues privately (see SECURITY.md). Contributions are licensed under GPL-3.0.
+**English summary.** Run `make deps` once and `make dev` for development. Before opening a PR, run `make test`, `make lint` and `pnpm build`, and `make build && make e2e` for the Playwright walkthroughs (the same as the CI E2E job; waits on selectors, never on fixed delays). If you change the API, run `make openapi` and commit the regenerated files. Use design-token CSS variables instead of literal colours, put UI strings in `packages/i18n` (Chinese and English), add tests for scanner/metadata changes, and use Conventional Commits. Report security issues privately (see [SECURITY.md](SECURITY.md)). Contributions are licensed under GPL-3.0.

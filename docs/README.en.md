@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/icon-rounded-256.png" width="96" height="96" alt="Qingjian logo" />
+  <img src="../assets/brand/icon-rounded-256.png" width="96" height="96" alt="Qingjian logo" />
 </p>
 
 <h1 align="center">Qingjian 青简</h1>
@@ -8,11 +8,11 @@
 
 <p align="center">
   <a href="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-5A9E96" /></a>
+  <a href="../LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-5A9E96" /></a>
   <a href="https://github.com/bishuan/Qingjian/pkgs/container/qingjian"><img alt="Docker" src="https://img.shields.io/badge/docker-ghcr.io%2Fbishuan%2Fqingjian-3A7D77" /></a>
 </p>
 
-<p align="center"><a href="README.md">中文</a> · <b>English</b></p>
+<p align="center"><a href="../README.md">中文</a> · <b>English</b></p>
 
 ---
 
@@ -24,9 +24,9 @@ Qingjian puts the **novels, technical books and comics** in your own folders on 
 
 | Library | Reading |
 |---|---|
-| ![Library](docs/images/shelf.png) | ![Reader](docs/images/reader.png) |
+| ![Library](images/shelf.png) | ![Reader](images/reader.png) |
 | **Manga · two-page spread, right to left** | **Webtoon · vertical scroll** |
-| ![Manga](docs/images/comic-manga.jpg) | ![Webtoon](docs/images/comic-webtoon.jpg) |
+| ![Manga](images/comic-manga.jpg) | ![Webtoon](images/comic-webtoon.jpg) |
 
 <!-- Screenshot slots: regenerate with `make e2e` and replace the files in docs/images/ -->
 
@@ -54,10 +54,10 @@ docker run -d --name qingjian -p 8080:8080 \
 
 Open <http://localhost:8080> and create the administrator account. The folder mounted at `/books` is registered automatically; add more under Settings → Libraries.
 
-Or use [`docker-compose.yml`](docker-compose.yml) (mounts the example library):
+Or use [`deploy/docker-compose.yml`](../deploy/docker-compose.yml) (mounts the example library):
 
 ```bash
-docker compose up -d
+docker compose -f deploy/docker-compose.yml up -d   # or: make up
 ```
 
 ### Kiri
@@ -66,7 +66,7 @@ docker compose up -d
 
 ```bash
 docker context use kiri   # already the default after installing Kiri
-docker compose up -d      # or: kiri run -d --name qingjian -v ~/Books:/books:ro -v qingjian-data:/data ghcr.io/bishuan/qingjian:latest
+docker compose -f deploy/docker-compose.yml up -d   # or: kiri run -d --name qingjian -v ~/Books:/books:ro -v qingjian-data:/data ghcr.io/bishuan/qingjian:latest
 ```
 
 ### Binary
@@ -77,7 +77,7 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 ### Configuration
 
-Environment variables win over `<data dir>/config.yaml` (`/data/config.yaml` in Docker; see [`deploy/config.example.yaml`](deploy/config.example.yaml)).
+Environment variables win over `<data dir>/config.yaml` (`/data/config.yaml` in Docker; see [`deploy/config.example.yaml`](../deploy/config.example.yaml)).
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -95,7 +95,7 @@ Environment variables win over `<data dir>/config.yaml` (`/data/config.yaml` in 
 | `QJ_MAX_UPLOAD_SIZE` | `2GB` | Size limit per imported file, e.g. `500MB`, `4GB` |
 | `QJ_BROWSE_ROOT` | `/` | Root of the admin directory browser in Settings |
 
-Put HTTPS in a reverse proxy: [`deploy/Caddyfile.example`](deploy/Caddyfile.example), [`deploy/nginx.conf.example`](deploy/nginx.conf.example).
+Put HTTPS in a reverse proxy: [`deploy/Caddyfile.example`](../deploy/Caddyfile.example), [`deploy/nginx.conf.example`](../deploy/nginx.conf.example).
 
 ## Development
 
@@ -110,23 +110,25 @@ make test      # go test + vitest
 make build     # build the Web UI, embed it, produce bin/qingjian
 ```
 
-| Path | Contents |
-|---|---|
-| `server/` | Go server: `cmd/qingjian` entry point, `internal/*` modules, `pkg/engine` (embeddable server core for the desktop app) |
-| `apps/web/` | React 19 + Vite + TanStack Router / Query + Zustand |
-| `packages/reader/` | Reading engine: adapter over foliate-js (themes, CSP, events) |
-| `packages/comic/` | Comic paging rules (direction, spreads, webtoon detection, tap zones) |
-| `packages/api/` | TS types and client generated from OpenAPI (`make openapi`) |
-| `packages/tokens/` | Design tokens → CSS variables |
-| `packages/i18n/` | Chinese (default) / English strings |
-| `vendor/foliate-js/` | git submodule, pinned commit |
-| `examples/library/` | Sample library: Lu Xun (EPUB), Zhu Ziqing (TXT), three original sample comics (CBZ) |
-| `deploy/` | Dockerfile, reverse-proxy and config examples |
-| `docs/` | PRD, design requirements, architecture (Chinese) |
+### Project layout
+
+```text
+Qingjian/
+├─ apps/        Client apps: web (React 19 + Vite); mobile and desktop come later
+├─ server/      Go server (its own Go module): cmd/qingjian entry, internal/* modules, embeddable pkg/engine
+├─ packages/    Shared TS packages: reader (foliate-js adapter, submodule in reader/vendor/), comic, api, tokens, i18n, tsconfig
+├─ docs/        PRD, design requirements, architecture, this README and screenshots
+├─ deploy/      Dockerfile, docker-compose.yml, reverse-proxy and config examples
+├─ e2e/         Playwright walkthroughs and the test library
+├─ examples/    Sample library (public-domain texts + original sample comics)
+├─ scripts/     Dev and E2E scripts (dev.sh, e2e.sh)
+├─ assets/      Brand icons and artwork
+└─ .github/     CI, issue / PR templates, contributing guide, code of conduct, security policy
+```
 
 API reference: `/api/docs` on a running server (OpenAPI 3.1 at `/api/openapi.json`).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute.
+See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) to contribute.
 
 ## Roadmap
 
@@ -142,4 +144,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute.
 
 - Reading engine: [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT).
 - Texts in the example library are in the public domain, taken from [Chinese Wikisource](https://zh.wikisource.org/); the sample comics are original to this project (AI-generated art), for demonstration only.
-- Qingjian is released under the [GNU GPL-3.0](LICENSE).
+- Qingjian is released under the [GNU GPL-3.0](../LICENSE).

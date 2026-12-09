@@ -1,0 +1,33 @@
+# Normalise line endings: text files are stored and checked out with LF.
+* text=auto eol=lf
+
+# Generated code: collapsed in diffs, excluded from language stats.
+server/internal/store/sqlcdb/** linguist-generated=true
+packages/api/openapi.json       linguist-generated=true
+packages/api/src/schema.d.ts    linguist-generated=true
+*.d.ts.map                      linguist-generated=true
+
+# Sample and fixture libraries are data, not code.
+examples/**                     linguist-vendored=true
+e2e/fixtures/**                 linguist-vendored=true
+
+# Binary assets, books and archives: never touch line endings, never diff.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.pdf   binary
+*.epub  binary
+*.mobi  binary
+*.azw3  binary
+*.cbz   binary
+*.cbr   binary
+*.cb7   binary
+*.zip   binary
+*.rar   binary
+*.7z    binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary

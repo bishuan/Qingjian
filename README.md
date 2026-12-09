@@ -12,7 +12,7 @@
   <a href="https://github.com/bishuan/Qingjian/pkgs/container/qingjian"><img alt="Docker" src="https://img.shields.io/badge/docker-ghcr.io%2Fbishuan%2Fqingjian-3A7D77" /></a>
 </p>
 
-<p align="center"><b>中文</b> · <a href="README.en.md">English</a></p>
+<p align="center"><b>中文</b> · <a href="docs/README.en.md">English</a></p>
 
 ---
 
@@ -54,10 +54,10 @@ docker run -d --name qingjian -p 8080:8080 \
 
 打开 <http://localhost:8080>，按引导创建管理员账号。挂载到 `/books` 的目录会自动登记为书库，也可以在「设置 → 书库管理」里添加其他目录。
 
-或者使用仓库里的 [`docker-compose.yml`](docker-compose.yml)（默认挂载示例书库）：
+或者使用仓库里的 [`deploy/docker-compose.yml`](deploy/docker-compose.yml)（默认挂载示例书库）：
 
 ```bash
-docker compose up -d
+docker compose -f deploy/docker-compose.yml up -d   # 或 make up
 ```
 
 ### Kiri
@@ -66,7 +66,7 @@ docker compose up -d
 
 ```bash
 docker context use kiri   # 安装 Kiri 后默认已切换，可跳过
-docker compose up -d      # 或 kiri run -d --name qingjian -v ~/Books:/books:ro -v qingjian-data:/data ghcr.io/bishuan/qingjian:latest
+docker compose -f deploy/docker-compose.yml up -d   # 或 kiri run -d --name qingjian -v ~/Books:/books:ro -v qingjian-data:/data ghcr.io/bishuan/qingjian:latest
 ```
 
 ### 二进制
@@ -110,23 +110,25 @@ make test      # go test + vitest
 make build     # 构建 Web 并嵌入，产出 bin/qingjian
 ```
 
-| 目录 | 内容 |
-|---|---|
-| `server/` | Go 服务端：`cmd/qingjian` 入口，`internal/*` 各模块，`pkg/engine` 可供桌面端内嵌的服务端核心 |
-| `apps/web/` | React 19 + Vite + TanStack Router / Query + Zustand |
-| `packages/reader/` | 阅读引擎：foliate-js 适配层（主题、CSP、事件） |
-| `packages/comic/` | 漫画翻页逻辑（方向、双页、条漫判定、点击区） |
-| `packages/api/` | 由 OpenAPI 生成的 TS 类型与客户端（`make openapi` 重新生成） |
-| `packages/tokens/` | 设计 Token → CSS 变量 |
-| `packages/i18n/` | 中文（默认）/ 英文文案 |
-| `vendor/foliate-js/` | git submodule（锁定 commit） |
-| `examples/library/` | 示例书库：鲁迅《呐喊》选篇（EPUB）、朱自清《背影》（TXT）、三部原创示例漫画（CBZ） |
-| `deploy/` | Dockerfile、反向代理与配置示例 |
-| `docs/` | PRD、DRD、技术方案 |
+### 项目结构
+
+```text
+Qingjian/
+├─ apps/        各端应用：web（React 19 + Vite），后续加入 App 与桌面端
+├─ server/      Go 服务端（独立 Go 模块）：cmd/qingjian 入口、internal/* 模块、pkg/engine 可内嵌核心
+├─ packages/    共享 TS 包：reader（foliate-js 适配，子模块在 reader/vendor/）、comic、api、tokens、i18n、tsconfig
+├─ docs/        PRD、DRD、技术方案、英文 README 与截图
+├─ deploy/      Dockerfile、docker-compose.yml、反向代理与配置示例
+├─ e2e/         Playwright 端到端走查与测试书库
+├─ examples/    示例书库（公有领域作品 + 原创示例漫画）
+├─ scripts/     开发与 E2E 脚本（dev.sh、e2e.sh）
+├─ assets/      品牌图标与图形素材
+└─ .github/     CI、Issue / PR 模板、贡献指南、行为准则、安全策略
+```
 
 API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.json`）。
 
-贡献方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+贡献方式见 [CONTRIBUTING.md](.github/CONTRIBUTING.md)。
 
 ## 路线图
 

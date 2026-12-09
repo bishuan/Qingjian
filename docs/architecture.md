@@ -50,7 +50,7 @@ date: 2026-12-09
 | 文件监听 | fsnotify + 定时全量校验 | NAS 上网络盘的 inotify 不可靠，靠定时扫描兜底 |
 | 压缩包 | archive/zip、rardecode、sevenzip | CBZ / CBR / CB7 |
 | 图片 | 纯 Go 缩放 + 可选 libvips 构建标签 | 默认镜像不依赖 CGO |
-| Monorepo | pnpm workspace + Turborepo；Go workspace | 一个仓库管理所有端 |
+| Monorepo | pnpm workspace + Turborepo；server/ 为独立 Go 模块（桌面端加入后再用 go.work） | 一个仓库管理所有端 |
 | Web | React 19 + Vite + TanStack Router + TanStack Query + Zustand | 路由类型安全、服务端缓存、轻量状态 |
 | 样式 | CSS 变量（来自 tokens.json）+ CSS Modules | 与 DRD 的 Token 一一对应 |
 | App | Expo（当前稳定 SDK）+ Expo Router + expo-sqlite + expo-image + FlashList | 原生列表与图片性能 |
@@ -71,21 +71,23 @@ qingjian/
 │  ├─ mobile/         Expo（iOS / Android）
 │  └─ desktop/        Wails v3，前端复用 apps/web 构建产物
 ├─ packages/
-│  ├─ reader/         阅读引擎：foliate-js 封装、主题、分页、高亮、TTS 分句
+│  ├─ reader/         阅读引擎：foliate-js 封装、主题、分页、高亮、TTS 分句（vendor/foliate-js 为 submodule）
 │  ├─ comic/          漫画数据与翻页逻辑（方向、双页、预加载）
 │  ├─ core/           领域模型、状态、业务规则（平台无关）
 │  ├─ sync/           同步引擎（本地变更日志、pull / push、冲突处理）
 │  ├─ api/            由 OpenAPI 生成的 TS 客户端与类型
 │  ├─ tokens/         设计 Token → CSS 变量 / RN 主题
-│  └─ i18n/
-├─ server/
+│  ├─ i18n/
+│  └─ tsconfig/       共享 TypeScript 编译选项
+├─ server/            独立 Go 模块（go.mod、.golangci.yml、sqlc.yaml）
 │  ├─ cmd/qingjian/   服务端入口
 │  ├─ internal/       各模块（见第 7 章）
 │  └─ pkg/engine/     可被桌面端内嵌的服务端核心
 ├─ workers/ocr/       可选 Python Worker
-├─ vendor/foliate-js/ submodule
-├─ deploy/            Dockerfile、compose、反向代理示例
-└─ docs/              文档站（PRD / DRD / 架构 / API）
+├─ deploy/            Dockerfile、docker-compose.yml、反向代理示例
+├─ docs/              文档站（PRD / DRD / 架构 / API）、英文 README
+├─ e2e/ examples/ scripts/ assets/
+└─ .github/           CI、模板、CONTRIBUTING / CODE_OF_CONDUCT / SECURITY
 ```
 
 # 6. 客户端设计
@@ -240,7 +242,7 @@ docker run -d -p 8080:8080 \
 - 书库路径一律规范化，并校验在库目录之内，防止路径穿越；书库目录只读挂载。
 - 书籍内容用 CSP + iframe 沙箱隔离；上传文件校验类型和大小。
 - 登录和 AI 接口限流；管理接口只对 admin 开放。
-- 依赖扫描（govulncheck、npm audit）放进 CI；漏洞报告流程写进 SECURITY.md。
+- 依赖扫描（govulncheck、npm audit）放进 CI；漏洞报告流程写进 .github/SECURITY.md。
 
 # 13. 工程化与开源
 
