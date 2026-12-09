@@ -1,8 +1,8 @@
 ---
 title: 青简 · 阅读器
 subtitle: 技术方案
-version: v1.0
-date: 2026-12-09
+version: v1.1
+date: 2026-12-10
 ---
 
 # 1. 文档信息
@@ -10,10 +10,17 @@ date: 2026-12-09
 | 项目 | 内容 |
 |---|---|
 | 文档类型 | 技术方案（架构与选型） |
-| 版本 / 日期 | v1.0 · 2026-12-09 |
+| 版本 / 日期 | v1.1 · 2026-12-10 |
 | 对应文档 | 青简-PRD v1.1、青简-DRD v1.1、UI 设计规范 v1.0 |
 | 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
 | 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
+
+**修订记录**
+
+| 版本 | 日期 | 内容 |
+|---|---|---|
+| v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.1 | 2026-12-10 | 镜像名更正为 `ghcr.io/bishuan/qingjian`；补充 foliate-js 本地补丁机制（6.1、16）；CI 增加 docker compose 冒烟测试（11） |
 
 # 2. 目标与约束
 
@@ -99,6 +106,7 @@ qingjian/
 - 位置统一用 **EPUB CFI**；TXT 先转换为单章 EPUB 再打开，保证所有格式都用同一种定位方式。
 - 安全：所有书籍内容在 iframe 中渲染，CSP 只允许 `'self'` 脚本，书内 JS 一律不执行。
 - 风险控制：foliate-js 官方说明 API 仍可能变化，所以用 submodule 锁定 commit，并在 packages/reader 内做适配层，业务代码不直接依赖它。
+- 本地修复：不 fork、不改 submodule。需要修 foliate-js 时，在 `packages/reader/vite-plugin.js` 的 `FOLIATE_PATCHES` 里写精确的查找→替换，开发服务和构建复制 vendor 时生效；任何一条不匹配都会让构建失败。现有补丁让 Paginator 在新 View 的文档加载完成前不排版、不滚动、不读背景色（换书或切换版式时的竞态）。升级 submodule 时须逐条复核。
 
 ## 6.2 漫画（packages/comic）
 
@@ -221,7 +229,7 @@ qingjian/
 
 | 方式 | 说明 |
 |---|---|
-| Docker（推荐） | `ghcr.io/qingjian/qingjian`，支持 amd64 / arm64；挂载 `/books`（只读）和 `/data` |
+| Docker（推荐） | `ghcr.io/bishuan/qingjian`，支持 amd64 / arm64；挂载 `/books`（只读）和 `/data` |
 | 二进制 | GitHub Releases 提供 Linux / macOS / Windows 单文件 |
 | 桌面应用 | 自带服务端，不需要单独部署 |
 
@@ -229,13 +237,14 @@ qingjian/
 docker run -d -p 8080:8080 \
   -v /volume1/books:/books:ro \
   -v /volume1/qingjian:/data \
-  ghcr.io/qingjian/qingjian:latest
+  ghcr.io/bishuan/qingjian:latest
 ```
 
 - 配置：环境变量优先，其次 `/data/config.yaml`。
 - 数据目录：`db.sqlite`、`cache/`（缩略图、页面）、`audio/`、`backups/`；内置每日自动备份数据库，保留 7 份。
 - HTTPS：建议放在反向代理（Caddy / Nginx）后面，仓库提供配置示例。
 - 资源目标：空闲内存 ≤ 80MB；扫描 10,000 本书 ≤ 10 分钟（NAS 机械硬盘）。
+- 部署验证：CI 的 Docker 任务在多架构构建后，用 `deploy/docker-compose.yml` 原样起服务（`up --wait` 等镜像 HEALTHCHECK 通过），再检查 `/api/health` 和 Web 首页。
 
 # 12. 安全
 
@@ -283,7 +292,7 @@ M1 完成后发布第一个公开预览版（v0.1），之后每个里程碑发�
 
 | 风险 | 影响 | 对策 |
 |---|---|---|
-| foliate-js 接口变动 | 阅读引擎需要跟着改 | submodule 锁版本 + 适配层 + 回归测试书库 |
+| foliate-js 接口变动 | 阅读引擎需要跟着改 | submodule 锁版本 + 适配层 + 构建期补丁校验 + 回归测试书库 |
 | Expo DOM 组件性能与通信延迟 | App 阅读翻页卡顿 | 翻页逻辑全部放在 DOM 内部完成，只异步上报进度；必要时改用手写 WebView |
 | 后台 TTS 平台限制 | 锁屏后朗读中断 | 统一改为音频流交给 track-player 播放 |
 | 视觉模型识别气泡不稳定 | 翻译错位 | 提供 OCR Worker 路线；支持手动调整气泡 |
