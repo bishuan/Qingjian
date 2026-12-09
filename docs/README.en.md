@@ -18,7 +18,7 @@
 
 Qingjian puts the **novels, technical books and comics** in your own folders on one shelf. One `docker run` on your NAS, VPS or laptop; books and reading data stay on your server, and nothing is sent anywhere by default.
 
-> Current release: **v0.1 (M1 — "Read")**. AI-assisted reading, highlights and notes, text-to-speech, mobile and desktop apps come in later milestones — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
+> Current release: **v0.1 (M1 — "Read")**, plus an **Android app preview** shipped ahead of M4 (see [Android app](#android-app-preview)). AI-assisted reading, highlights and notes, text-to-speech, iOS and desktop apps come in later milestones — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
 
 ## Screenshots
 
@@ -75,6 +75,17 @@ docker compose -f deploy/docker-compose.yml up -d   # or: kiri run -d --name qin
 QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 ```
 
+### Android app (preview)
+
+A native Android app (not a web wrapper) that connects to your own Qingjian server: shelf, book reader (the same reading engine as the Web), comics (native paging / manga / webtoon) and settings, with progress shared with the Web. iOS comes later.
+
+1. **Download the APK**: every push to `main` builds one in [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) — open the latest successful run and download `qingjian-android-apk` under Artifacts (a zip with the `.apk`; requires a GitHub login). Tagged releases attach the APK to [Releases](https://github.com/bishuan/Qingjian/releases).
+2. **Install**: open the APK on the phone and allow installing unknown apps. Android 7.0+ (arm64 / armv7 / x86_64).
+3. **Connect**: enter the server address, e.g. `http://192.168.1.10:8080` (plain HTTP is fine in a LAN; put public servers behind an HTTPS reverse proxy). The app checks that it is a Qingjian server, then signs in — or walks you through creating the admin on a fresh server.
+4. The token is kept in the Android keystore; Settings switches servers, signs out, and changes theme and language. Admins long-press a cover to remove a book.
+
+> The server must include this update (`ghcr.io/bishuan/qingjian:edge` or a build from `main`): the app loads pdf.js from the server to open PDFs.
+
 ### Configuration
 
 Environment variables win over `<data dir>/config.yaml` (`/data/config.yaml` in Docker; see [`deploy/config.example.yaml`](../deploy/config.example.yaml)).
@@ -110,13 +121,15 @@ make test      # go test + vitest
 make build     # build the Web UI, embed it, produce bin/qingjian
 ```
 
+The Android app lives in `apps/mobile` (Expo SDK 58 + Expo Router). Local development needs the Android SDK and JDK 17: `pnpm --filter @qingjian/mobile generate` builds the reading page and icons, then `npx expo run:android` in `apps/mobile`. CI builds the APK with `expo prebuild` + Gradle and walks it on an emulator with Maestro (`apps/mobile/maestro/`).
+
 ### Project layout
 
 ```text
 Qingjian/
-├─ apps/        Client apps: web (React 19 + Vite); mobile and desktop come later
+├─ apps/        Client apps: web (React 19 + Vite), mobile (Expo · Android); desktop comes later
 ├─ server/      Go server (its own Go module): cmd/qingjian entry, internal/* modules, embeddable pkg/engine
-├─ packages/    Shared TS packages: reader (foliate-js adapter, submodule in reader/vendor/), comic, api, tokens, i18n, tsconfig
+├─ packages/    Shared TS packages: reader (foliate-js adapter, submodule in reader/vendor/), comic, core, api, tokens, i18n, tsconfig
 ├─ docs/        PRD, design requirements, architecture, this README and screenshots
 ├─ deploy/      Dockerfile, docker-compose.yml, reverse-proxy and config examples
 ├─ e2e/         Playwright walkthroughs and the test library
@@ -137,7 +150,7 @@ See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) to contribute.
 | **M1 · Read** (current) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
 | M2 · Understand | AI-assisted reading (OpenAI-compatible), highlights, notes, ideas, Markdown export |
 | M3 · Listen | System and cloud voices, sentence highlighting |
-| M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline |
+| M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (an Android app MVP shipped early: shelf, reader, comics, settings; iOS undecided) |
 | M5 · Beyond | AI comic translation, ask-AI on a panel, term annotations |
 
 ## Credits & license

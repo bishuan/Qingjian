@@ -18,7 +18,7 @@
 
 青简把本地书库里的**小说、专业书和漫画**放进同一个书架：一条 `docker run` 跑在你的 NAS / VPS / 本机上，书籍和阅读记录只存在你自己的服务器里，默认不发出任何遥测。
 
-> 当前版本：**v0.1（M1 · 能读）**。AI 助读、划线笔记、听书、App 与桌面端在后续里程碑推出，见 [路线图](#路线图)。
+> 当前版本：**v0.1（M1 · 能读）**，另有提前于 M4 推出的 **Android App 预览版**（见 [Android App](#android-app预览)）。AI 助读、划线笔记、听书、iOS 与桌面端在后续里程碑推出，见 [路线图](#路线图)。
 
 ## 截图
 
@@ -75,6 +75,17 @@ docker compose -f deploy/docker-compose.yml up -d   # 或 kiri run -d --name qin
 QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 ```
 
+### Android App（预览）
+
+App 是原生 Android 应用（不是网页套壳），连接你自己的青简服务端：书架、小说阅读（与 Web 同一个阅读引擎）、漫画（原生翻页 / 日漫 / 条漫）、设置，进度与 Web 互通。iOS 版本以后再做。
+
+1. **下载 APK**：每次推送到 `main` 的 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 都会构建 APK——打开最新一次成功的运行，在页面底部 Artifacts 里下载 `qingjian-android-apk`（zip 内是 `.apk`；需要登录 GitHub）。正式版本发布后，APK 会附在 [Releases](https://github.com/bishuan/Qingjian/releases) 里。
+2. **安装**：在手机上打开 APK，按提示允许「安装未知应用」。需要 Android 7.0 及以上（arm64 / armv7 / x86_64）。
+3. **连接服务器**：首次打开输入服务端地址，例如 `http://192.168.1.10:8080`（局域网里的 NAS 可以直接用 HTTP；公网建议放在 HTTPS 反向代理后面）。App 会先检查这是不是青简服务端，然后登录；全新的服务端会引导创建管理员。
+4. 令牌保存在系统密钥库里；在「设置」里可以切换服务器、退出登录、切换深浅色和语言。管理员在书架上长按封面可以删除书籍。
+
+> 服务端需要包含本次更新（`ghcr.io/bishuan/qingjian:edge` 或自行从 `main` 构建）：App 打开 PDF 时会从服务端加载 pdf.js。
+
 ### 配置
 
 环境变量优先，其次读取 `<数据目录>/config.yaml`（Docker 中为 `/data/config.yaml`，示例见 [`deploy/config.example.yaml`](deploy/config.example.yaml)）。
@@ -110,13 +121,15 @@ make test      # go test + vitest
 make build     # 构建 Web 并嵌入，产出 bin/qingjian
 ```
 
+Android App 在 `apps/mobile`（Expo SDK 58 + Expo Router）。本地开发需要 Android SDK 与 JDK 17：`pnpm --filter @qingjian/mobile generate` 生成阅读页与图标，然后在 `apps/mobile` 下 `npx expo run:android`。CI 用 `expo prebuild` + Gradle 构建 APK，并在模拟器上用 Maestro 走查（`apps/mobile/maestro/`）。
+
 ### 项目结构
 
 ```text
 Qingjian/
-├─ apps/        各端应用：web（React 19 + Vite），后续加入 App 与桌面端
+├─ apps/        各端应用：web（React 19 + Vite）、mobile（Expo · Android），后续加入桌面端
 ├─ server/      Go 服务端（独立 Go 模块）：cmd/qingjian 入口、internal/* 模块、pkg/engine 可内嵌核心
-├─ packages/    共享 TS 包：reader（foliate-js 适配，子模块在 reader/vendor/）、comic、api、tokens、i18n、tsconfig
+├─ packages/    共享 TS 包：reader（foliate-js 适配，子模块在 reader/vendor/）、comic、core、api、tokens、i18n、tsconfig
 ├─ docs/        PRD、DRD、技术方案、英文 README 与截图
 ├─ deploy/      Dockerfile、docker-compose.yml、反向代理与配置示例
 ├─ e2e/         Playwright 端到端走查与测试书库
@@ -137,7 +150,7 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 | **M1 · 能读**（当前） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
 | M2 · 读懂 | AI 助读（OpenAI 兼容接口）、划线、笔记、灵感、导出 Markdown |
 | M3 · 能听 | 系统语音与云端音色、句子高亮 |
-| M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线 |
+| M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App MVP 已提前推出：书架、阅读、漫画、设置；iOS 待定） |
 | M5 · 进阶 | 漫画 AI 翻译、框选问 AI、术语标注 |
 
 ## 致谢与许可

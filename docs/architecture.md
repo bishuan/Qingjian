@@ -1,7 +1,7 @@
 ---
 title: 青简 · 阅读器
 subtitle: 技术方案
-version: v1.1
+version: v1.2
 date: 2026-12-10
 ---
 
@@ -10,8 +10,8 @@ date: 2026-12-10
 | 项目 | 内容 |
 |---|---|
 | 文档类型 | 技术方案（架构与选型） |
-| 版本 / 日期 | v1.1 · 2026-12-10 |
-| 对应文档 | 青简-PRD v1.1、青简-DRD v1.1、UI 设计规范 v1.0 |
+| 版本 / 日期 | v1.2 · 2026-12-10 |
+| 对应文档 | 青简-PRD v1.3、青简-DRD v1.2、UI 设计规范 v1.0 |
 | 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
 | 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
 
@@ -20,6 +20,7 @@ date: 2026-12-10
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.2 | 2026-12-10 | Android App MVP 提前于 M4 交付（6.4）：小说阅读区改为 WebView 加载随 App 打包的单文件阅读页（同一阅读引擎与 foliate-js 补丁），不用 Expo DOM 组件；不用 EAS，APK 由 GitHub Actions 构建、Maestro 在模拟器上走查；新增 packages/core；iOS 仍按 M4 计划，T-02 未定 |
 | v1.1 | 2026-12-10 | 镜像名更正为 `ghcr.io/bishuan/qingjian`；补充 foliate-js 本地补丁机制（6.1、16）；CI 增加 docker compose 冒烟测试；新增 Release 工作流：打 `v*` tag 发布镜像（版本号 + `latest`）与六平台单文件二进制（11） |
 
 # 2. 目标与约束
@@ -61,7 +62,7 @@ date: 2026-12-10
 | Web | React 19 + Vite + TanStack Router + TanStack Query + Zustand | 路由类型安全、服务端缓存、轻量状态 |
 | 样式 | CSS 变量（来自 tokens.json）+ CSS Modules | 与 DRD 的 Token 一一对应 |
 | App | Expo（当前稳定 SDK）+ Expo Router + expo-sqlite + expo-image + FlashList | 原生列表与图片性能 |
-| App 阅读区 | Expo DOM 组件（'use dom'）承载阅读引擎 | Web 与 App 用同一个阅读引擎 |
+| App 阅读区 | react-native-webview 承载随 App 打包的单文件阅读页（原计划 Expo DOM 组件，改动原因见 6.4） | Web 与 App 用同一个阅读引擎和同一组 foliate-js 补丁 |
 | App 音频 | react-native-track-player | 后台播放、锁屏控制 |
 | 桌面 | Wails v3（系统 WebView）+ 复用 Web 前端 | 体积小，复用 Web |
 | 阅读引擎 | foliate-js（git submodule 锁定版本） | 支持 EPUB / MOBI / AZW3 / FB2 / CBZ / PDF |
@@ -80,7 +81,7 @@ qingjian/
 ├─ packages/
 │  ├─ reader/         阅读引擎：foliate-js 封装、主题、分页、高亮、TTS 分句（vendor/foliate-js 为 submodule）
 │  ├─ comic/          漫画数据与翻页逻辑（方向、双页、预加载）
-│  ├─ core/           领域模型、状态、业务规则（平台无关）
+│  ├─ core/           领域模型、状态、业务规则（平台无关；已有书架筛选、角标、封面色、日期格式）
 │  ├─ sync/           同步引擎（本地变更日志、pull / push、冲突处理）
 │  ├─ api/            由 OpenAPI 生成的 TS 客户端与类型
 │  ├─ tokens/         设计 Token → CSS 变量 / RN 主题
@@ -124,10 +125,25 @@ qingjian/
 
 ## 6.4 App（Expo）
 
-- 书架、笔记、灵感、设置、漫画、播放器为原生页面；小说阅读区为 DOM 组件，通过 native actions 与原生层通信（选中文字、划线、翻页事件、进度上报）。
+- 书架、笔记、灵感、设置、漫画、播放器为原生页面；小说阅读区承载共享阅读引擎，与原生层只交换翻页命令和异步的进度 / 目录 / 菜单事件（选中文字、划线随 M2 加入）。
 - 书籍文件下载到 App 沙盒，可离线阅读；本地库为 expo-sqlite，表结构与服务端同步模型一致。
 - TTS：系统语音用 expo-speech；云端音色由服务端合成音频，交给 track-player 播放（支持后台和锁屏）。
-- 分发：EAS Build。GitHub Releases 提供 Android APK；iOS 先走 TestFlight，是否上架另行决定。
+- 分发：GitHub Releases 提供 Android APK；iOS 先走 TestFlight，是否上架另行决定（T-02）。
+
+**Android MVP（2026-12，提前于 M4）**——已在 `apps/mobile` 交付，范围与实现：
+
+| 项目 | 实现 |
+|---|---|
+| 框架 | Expo SDK 58（React Native 0.88，新架构、Hermes）+ Expo Router；pnpm workspace 成员，Metro 用 Expo 默认的 monorepo 配置 |
+| 连接与认证 | 首次输入服务端地址（规范化后探测 `/api/health`、`/api/setup`），登录或首次创建管理员；`@qingjian/api` 带 Bearer 令牌，令牌存 expo-secure-store；401 回到登录页；允许明文 HTTP（局域网自托管） |
+| 书架 | expo-image 带鉴权头取封面，与 Web 相同的筛选 Chip（`@qingjian/core`）、搜索、继续阅读、下拉刷新；管理员长按删除（F-SH-09） |
+| 小说阅读 | **WebView 加载随 App 打包的单文件阅读页**：Vite 把 `@qingjian/reader` 和锁定的 foliate-js 打成一个 HTML（`FOLIATE_PATCHES` 由 `foliate()` 插件的 transform 同样打上），以服务端为 origin 载入（同源取书，Bearer 头）；翻页、滑动、排版都在页面内完成，原生层只收进度 / 目录 / 菜单事件并异步上报进度。PDF 的 pdf.js 及其 wasm / cmap 从服务端 `/foliate/` 加载 |
+| 漫画 | 原生：PagerView（翻页 / 日漫，日漫 RTL）、FlashList + expo-image 条漫；按屏宽取 `/pages/{n}?w=`，预加载后 5 页；进度同步 |
+| 设置 | 服务器、账号与退出、外观（跟随系统 / 浅 / 深）、语言（zh-CN / en）、版本 |
+| 构建与分发 | 不用 EAS：CI 中 `expo prebuild` + Gradle `assembleRelease`，每次推送 main 上传 APK 工件，`v*` tag 附到 Release；有发布密钥 Secrets 时用发布签名，否则用 debug 签名 |
+| 测试 | Vitest（地址规范化、探测、进度映射、阅读页桥接、打包补丁）；CI 在 API 34 模拟器上用 Maestro 走查并截图，logcat 中出现任何 JS 错误或崩溃即失败 |
+
+为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。暂不包含：离线下载、本地库与同步（随 M4 同步接口）、划线笔记（M2）、听书（M3）、iOS。
 
 ## 6.5 桌面端（Wails v3）
 
@@ -286,14 +302,14 @@ docker run -d -p 8080:8080 \
 | M4 · 多端 | 同步接口、SSE、OPDS | Expo App（含后台播放）、Wails 桌面端、离线与同步 |
 | M5 · 进阶 | 漫画翻译任务、OCR Worker | 气泡翻译、框选问 AI、术语标注、语音灵感 |
 
-M1 完成后发布第一个公开预览版（v0.1），之后每个里程碑发一个小版本。
+M1 完成后发布第一个公开预览版（v0.1），之后每个里程碑发一个小版本。M4 的 Android App 以 MVP 形式提前交付（书架、阅读、漫画、设置，见 6.4）；同步、离线、后台播放、iOS 与桌面端仍属于 M4。
 
 # 16. 风险与对策
 
 | 风险 | 影响 | 对策 |
 |---|---|---|
 | foliate-js 接口变动 | 阅读引擎需要跟着改 | submodule 锁版本 + 适配层 + 构建期补丁校验 + 回归测试书库 |
-| Expo DOM 组件性能与通信延迟 | App 阅读翻页卡顿 | 翻页逻辑全部放在 DOM 内部完成，只异步上报进度；必要时改用手写 WebView |
+| Expo DOM 组件性能与通信延迟 | App 阅读翻页卡顿 | 翻页逻辑全部放在页面内部完成，只异步上报进度；Android MVP 已采用手写 WebView + 随 App 打包的单文件阅读页（6.4） |
 | 后台 TTS 平台限制 | 锁屏后朗读中断 | 统一改为音频流交给 track-player 播放 |
 | 视觉模型识别气泡不稳定 | 翻译错位 | 提供 OCR Worker 路线；支持手动调整气泡 |
 | SQLite 并发写 | 多用户同时写入时阻塞 | WAL + 单写入协程；规模大时切换 PostgreSQL |
@@ -304,6 +320,6 @@ M1 完成后发布第一个公开预览版（v0.1），之后每个里程碑发�
 | 编号 | 问题 | 建议 |
 |---|---|---|
 | T-01 | 开源许可证 | 已定：GPL-3.0 |
-| T-02 | iOS 是否上架 App Store | 先 TestFlight |
+| T-02 | iOS 是否上架 App Store | 未定；建议先 TestFlight。Android 先以 APK 分发（GitHub Actions / Releases），是否上架应用商店同样未定 |
 | T-03 | 默认推荐的云端 TTS 服务商 | 先做 OpenAI 兼容接口，再加其他 |
 | T-04 | 项目与组织名（GitHub、镜像名） | 与产品名一起定 |
