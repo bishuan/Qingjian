@@ -45,6 +45,8 @@ export default function ServerScreen() {
         returnKeyType="go"
         onSubmitEditing={() => void connect()}
         autoFocus={!saved}
+        clearable
+        clearLabel={t('mobile.clear')}
       />
       {error ? (
         <Text

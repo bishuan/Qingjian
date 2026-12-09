@@ -257,8 +257,9 @@ export const en: Messages = {
   },
   mobile: {
     serverTitle: 'Connect to a server',
-    serverDesc: 'Enter the address of your Qingjian server, e.g. http://192.168.1.10:8080.',
+    serverDesc: 'Enter the address of your Qingjian server.',
     serverLabel: 'Server address',
+    clear: 'Clear',
     serverPlaceholder: 'http://192.168.1.10:8080',
     connect: 'Connect',
     connecting: 'Connecting…',

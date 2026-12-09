@@ -237,8 +237,9 @@ export const zhCN = {
   },
   mobile: {
     serverTitle: '连接服务器',
-    serverDesc: '输入青简服务端的地址，例如 http://192.168.1.10:8080。',
+    serverDesc: '输入青简服务端的地址。',
     serverLabel: '服务器地址',
+    clear: '清空',
     serverPlaceholder: 'http://192.168.1.10:8080',
     connect: '连接',
     connecting: '正在连接…',

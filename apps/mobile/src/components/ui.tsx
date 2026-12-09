@@ -11,6 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { radius, type, usePalette } from '../theme'
+import { Icon } from './Icon'
 
 /** A glass panel: translucent surface, white hairline, soft shadow. */
 export function Glass({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -27,7 +28,9 @@ export function Glass({ children, style }: { children: ReactNode; style?: StyleP
           shadowOpacity: p.dark ? 0.4 : 0.14,
           shadowRadius: 20,
           shadowOffset: { width: 0, height: 10 },
-          elevation: 2,
+          // Android draws an elevation shadow through translucent fills (a grey box
+          // inside the card), so glass relies on its hairline there.
+          elevation: 0,
         },
         style,
       ]}
@@ -94,26 +97,47 @@ export function Button({
   )
 }
 
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+export function Field({
+  label,
+  clearable,
+  clearLabel,
+  ...props
+}: TextInputProps & { label: string; clearable?: boolean; clearLabel?: string }) {
   const p = usePalette()
+  const showClear = clearable && !!props.value
   return (
     <View style={{ gap: 6 }}>
       <Text style={[type.footnote, { color: p.text2 }]}>{label}</Text>
-      <TextInput
-        placeholderTextColor={p.text3}
-        autoCapitalize="none"
-        autoCorrect={false}
-        {...props}
-        style={[
-          type.body,
-          styles.input,
-          {
-            color: p.text1,
-            backgroundColor: p.dark ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.85)',
-            borderColor: p.line,
-          },
-        ]}
-      />
+      <View>
+        <TextInput
+          placeholderTextColor={p.text3}
+          autoCapitalize="none"
+          autoCorrect={false}
+          {...props}
+          style={[
+            type.body,
+            styles.input,
+            showClear && { paddingRight: 44 },
+            {
+              color: p.text1,
+              backgroundColor: p.dark ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.85)',
+              borderColor: p.line,
+            },
+          ]}
+        />
+        {showClear ? (
+          <Pressable
+            testID={props.testID ? `${props.testID}-clear` : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={clearLabel}
+            hitSlop={8}
+            onPress={() => props.onChangeText?.('')}
+            style={styles.clear}
+          >
+            <Icon name="x" size={18} color={p.text3} />
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   )
 }
@@ -249,6 +273,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  clear: {
+    position: 'absolute',
+    right: 4,
+    top: 0,
+    bottom: 0,
+    width: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     minHeight: 44,

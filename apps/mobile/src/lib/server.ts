@@ -11,7 +11,8 @@
  * Returns null when the input cannot be a server address.
  */
 export function normalizeServerUrl(input: string): string | null {
-  let s = input.trim()
+  // Chinese IMEs type full-width forms (ＨＴＴＰ：／／１０。０…): fold them to ASCII.
+  let s = input.normalize('NFKC').replace(/[。｡]/g, '.').trim()
   if (!s || /\s/.test(s)) return null
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
     if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s)) return null // mailto:, ftp: without //, …

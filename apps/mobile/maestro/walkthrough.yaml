@@ -26,8 +26,9 @@ env:
     timeout: 20000
 - takeScreenshot: 02-server-error
 - tapOn:
+    id: server-input-clear
+- tapOn:
     id: server-input
-- eraseText: 40
 - inputText: ${SERVER}
 - tapOn:
     id: server-connect

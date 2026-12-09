@@ -15,6 +15,9 @@ describe('normalizeServerUrl', () => {
     ['https://example.com/qingjian/api/books?x=1', 'https://example.com/qingjian'],
     ['https://example.com//reader//#/shelf', 'https://example.com/reader'],
     ['http://[::1]:8080', 'http://[::1]:8080'],
+    // Full-width input from a Chinese IME.
+    ['HTTP：／／10。0。2。2：18080', 'http://10.0.2.2:18080'],
+    ['１９２．１６８．１．１０：８０８０', 'http://192.168.1.10:8080'],
   ])('%s → %s', (input, out) => {
     expect(normalizeServerUrl(input)).toBe(out)
   })

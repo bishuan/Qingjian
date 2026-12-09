@@ -46,8 +46,7 @@ while IFS= read -r -d '' shot; do
   name="$(basename "$shot" .png)"
   if convert "$shot" -resize 432x -quality 70 "/tmp/qj-shot.jpg" 2>/dev/null; then
     echo "QJSHOT-BEGIN $name"
-    base64 -w 0 /tmp/qj-shot.jpg
-    echo
+    base64 -w 2000 /tmp/qj-shot.jpg
     echo "QJSHOT-END $name"
   fi
 done < <(find "$OUT" -name '*.png' -print0 | sort -z)
