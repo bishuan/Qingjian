@@ -112,12 +112,54 @@ func TestFB2MetadataAndCover(t *testing.T) {
 	}
 }
 
-func TestRARAnd7zComicsHaveNoReader(t *testing.T) {
+func copyFixture(t *testing.T, name, as string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "archive", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), as)
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestCBRAndCB7Comics(t *testing.T) {
+	// RAR 4, flat folder: natural page order, ComicInfo title and episode.
+	m, err := Parse(copyFixture(t, "store-rar4.cbr", "rar4.cbr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Format != FormatCBR || m.Type != TypeComic || m.Title != "Store Test" || m.PageCount != 5 ||
+		len(m.Cover) == 0 || m.CoverMime != "image/png" || len(m.Chapters) != 1 || m.Chapters[0].Title != "第 3 话 · Pages" {
+		t.Errorf("rar4: %+v", m)
+	}
+	// RAR 5 with Chinese folder names: one episode per folder.
+	m, err = Parse(copyFixture(t, "store-rar5.cbr", "两话.cbr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.PageCount != 4 || len(m.Chapters) != 2 || m.Chapters[0].Title != "第1话" || m.Chapters[1].PageCount != 2 || m.Title != "两话" {
+		t.Errorf("rar5: %+v %+v", m, m.Chapters)
+	}
+	// Solid 7z: "Ch.N" folders, natural order inside each.
+	m, err = Parse(copyFixture(t, "solid.cb7", "solid.cb7"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Format != FormatCB7 || m.PageCount != 4 || len(m.Chapters) != 2 || len(m.Cover) == 0 {
+		t.Errorf("cb7: %+v", m)
+	}
+	// Content decides, not the extension: a RAR text archive is not a comic.
+	if _, err := Parse(copyFixture(t, "rar5-solid.rar", "texts.cbr")); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("rar without images: %v", err)
+	}
 	for _, name := range []string{"a.cbr", "b.cb7"} {
 		p := filepath.Join(t.TempDir(), name)
 		_ = os.WriteFile(p, []byte("Rar!\x1a\x07\x00"), 0o644)
-		if _, err := Parse(p); !errors.Is(err, ErrNoReader) {
-			t.Fatalf("%s: %v", name, err)
+		if _, err := Parse(p); err == nil {
+			t.Fatalf("%s: truncated archive parsed", name)
 		}
 	}
 	if SuggestType(&Metadata{Format: FormatCBR}) != TypeComic {

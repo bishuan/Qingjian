@@ -46,10 +46,6 @@ const (
 // ErrUnsupported is returned for files whose format is not handled.
 var ErrUnsupported = errors.New("metadata: unsupported format")
 
-// ErrNoReader marks formats that are indexed (so they appear on the shelf and
-// keep their place in the library) but cannot be opened by any client yet.
-var ErrNoReader = errors.New("RAR / 7z 漫画暂不支持阅读，请转换为 CBZ")
-
 // Chapter is a TOC entry (EPUB/TXT) or a comic episode.
 type Chapter struct {
 	Title     string `json:"title"`
@@ -119,14 +115,12 @@ func Parse(path string) (*Metadata, error) {
 		m, err = ParseTXT(path)
 	case FormatPDF:
 		m, err = ParsePDF(path)
-	case FormatCBZ:
-		m, err = ParseCBZ(path)
+	case FormatCBZ, FormatCBR, FormatCB7:
+		m, err = ParseComic(path, FormatOf(path))
 	case FormatMOBI, FormatAZW3:
 		m, err = ParseMOBI(path)
 	case FormatFB2:
 		m, err = ParseFB2(path)
-	case FormatCBR, FormatCB7:
-		return nil, ErrNoReader
 	default:
 		return nil, ErrUnsupported
 	}

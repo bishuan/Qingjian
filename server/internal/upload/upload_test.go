@@ -65,6 +65,8 @@ func TestSniff(t *testing.T) {
 		".txt": []byte("第一章 开始\n很久以前。"),
 	}
 	ok[".TXT"] = []byte("\xff\xfe\x2c\x7b\x00\x4e") // UTF-16LE with BOM contains NULs
+	// Comic archives are read by content: mislabelled containers are accepted.
+	ok[".CBR"], ok[".Cb7"], ok[".CBZ"] = zip, []byte("Rar!\x1a\x07\x00"), []byte("7z\xbc\xaf\x27\x1c\x00\x04")
 	for ext, head := range ok {
 		if err := Sniff(ext, head); err != nil {
 			t.Errorf("%s: %v", ext, err)
@@ -73,8 +75,8 @@ func TestSniff(t *testing.T) {
 	exe := append([]byte("MZ\x90\x00"), make([]byte, 64)...)
 	var mm *MismatchError
 	for ext, head := range map[string][]byte{
-		".epub": exe, ".cbz": []byte("Rar!\x1a\x07\x00"), ".pdf": zip, ".mobi": zip, ".fb2": []byte("<html><body>"),
-		".txt": exe, ".cbr": zip, ".cb7": zip,
+		".epub": exe, ".zip": []byte("Rar!\x1a\x07\x00"), ".pdf": zip, ".mobi": zip, ".fb2": []byte("<html><body>"),
+		".txt": exe, ".cbr": exe, ".cb7": []byte("%PDF-1.4"), ".cbz": exe,
 	} {
 		if err := Sniff(ext, head); !errors.As(err, &mm) {
 			t.Errorf("%s: expected mismatch, got %v", ext, err)

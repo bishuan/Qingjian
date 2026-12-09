@@ -14,6 +14,7 @@ import (
 
 	"github.com/bishuan/Qingjian/server/internal/files"
 	"github.com/bishuan/Qingjian/server/internal/library"
+	"github.com/bishuan/Qingjian/server/internal/metadata"
 	"github.com/bishuan/Qingjian/server/internal/store"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -309,7 +310,7 @@ func (h *handlers) registerBooks(a huma.API) {
 			if err != nil {
 				return nil, err
 			}
-			if b.Format != "cbz" {
+			if !metadata.IsComicFormat(b.Format) {
 				return nil, huma.Error400BadRequest("不是漫画")
 			}
 			l, err := h.d.Files.ComicLayout(b)

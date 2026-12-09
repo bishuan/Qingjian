@@ -1,7 +1,6 @@
 package metadata
 
 import (
-	"archive/zip"
 	"fmt"
 	"image"
 	_ "image/gif"  // register decoders for DecodeConfig
@@ -14,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bishuan/Qingjian/server/internal/archive"
 	_ "golang.org/x/image/webp" // webp pages are common in CBZ
 )
 
@@ -165,34 +165,33 @@ func chapterTitle(dir string, n int) string {
 }
 
 // ParseCBZ reads a CBZ/ZIP comic.
-func ParseCBZ(p string) (*Metadata, error) {
-	zr, err := zip.OpenReader(p)
-	if err != nil {
-		return nil, fmt.Errorf("cbz: %w", err)
-	}
-	defer func() { _ = zr.Close() }()
-	return parseCBZ(&zr.Reader)
-}
+func ParseCBZ(p string) (*Metadata, error) { return ParseComic(p, FormatCBZ) }
 
-func parseCBZ(zr *zip.Reader) (*Metadata, error) {
-	z := newZipFS(zr)
+// ParseComic reads a comic archive (ZIP, RAR or 7z, detected from content)
+// and reports it as format.
+func ParseComic(p, format string) (*Metadata, error) {
+	a, err := archive.Open(p)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", format, err)
+	}
+	defer func() { _ = a.Close() }()
 	var names []string
 	var infoName string
-	for _, f := range zr.File {
-		names = append(names, f.Name)
-		if strings.EqualFold(path.Base(f.Name), "ComicInfo.xml") {
-			infoName = f.Name
+	for _, e := range a.Entries() {
+		names = append(names, e.Name)
+		if strings.EqualFold(path.Base(e.Name), "ComicInfo.xml") {
+			infoName = e.Name
 		}
 	}
 	layout := LayoutComic(names)
 	if len(layout.Pages) == 0 {
 		// A ZIP of EPUB-like content or other files is not a comic.
-		return nil, fmt.Errorf("cbz: no images: %w", ErrUnsupported)
+		return nil, fmt.Errorf("%s: no images: %w", format, ErrUnsupported)
 	}
-	m := &Metadata{Format: FormatCBZ, Type: TypeComic, PageCount: len(layout.Pages), Chapters: layout.Chapters}
+	m := &Metadata{Format: format, Type: TypeComic, PageCount: len(layout.Pages), Chapters: layout.Chapters}
 	coverIdx := 0
 	if infoName != "" {
-		if b, err := z.read(infoName, maxXMLSize); err == nil {
+		if b, err := archive.ReadAll(a, infoName, maxXMLSize); err == nil {
 			var ci ComicInfo
 			if err := unmarshalXML(b, &ci); err == nil {
 				applyComicInfo(m, &ci)
@@ -204,11 +203,11 @@ func parseCBZ(zr *zip.Reader) (*Metadata, error) {
 			}
 		}
 	}
-	if b, err := z.read(layout.Pages[coverIdx].Name, 30<<20); err == nil {
+	if b, err := archive.ReadAll(a, layout.Pages[coverIdx].Name, 30<<20); err == nil {
 		m.Cover = b
 		m.CoverMime = mimeOf(layout.Pages[coverIdx].Name)
 	}
-	if m.Direction != DirRTL && isWebtoon(z, layout.Pages) {
+	if m.Direction != DirRTL && isWebtoon(a, layout.Pages) {
 		m.Direction = DirTTB
 	}
 	return m, nil
@@ -255,18 +254,14 @@ func applyComicInfo(m *Metadata, ci *ComicInfo) {
 
 // isWebtoon samples up to five pages (skipping a leading cover) and reports
 // whether their median height/width ratio reaches WebtoonRatio.
-func isWebtoon(z *zipFS, pages []Page) bool {
+func isWebtoon(a archive.Archive, pages []Page) bool {
 	start := 0
 	if len(pages) > 1 {
 		start = 1
 	}
 	var ratios []float64
 	for i := start; i < len(pages) && len(ratios) < 5; i++ {
-		f, ok := z.files[pages[i].Name]
-		if !ok {
-			continue
-		}
-		rc, err := f.Open()
+		rc, err := a.Open(pages[i].Name)
 		if err != nil {
 			continue
 		}

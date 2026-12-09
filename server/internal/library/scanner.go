@@ -263,7 +263,7 @@ func (s *Scanner) scanFile(ctx context.Context, lib *store.Library, abs, rel, ha
 	b.Series, b.Lang, b.Direction, b.PageCount = md.Series, md.Lang, md.Direction, md.PageCount
 	for _, c := range md.Chapters {
 		href := c.Href
-		if md.Format == metadata.FormatCBZ {
+		if metadata.IsComicFormat(md.Format) {
 			href = fmt.Sprint(c.Start)
 		}
 		b.Chapters = append(b.Chapters, store.Chapter{Title: c.Title, Href: href, PageCount: c.PageCount})

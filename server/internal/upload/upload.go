@@ -163,12 +163,12 @@ func Sniff(ext string, head []byte) error {
 	detected := Detect(head)
 	ok := false
 	switch ext {
-	case ".epub", ".cbz", ".zip":
+	case ".epub", ".zip":
 		ok = bytes.HasPrefix(head, []byte("PK\x03\x04"))
-	case ".cbr":
-		ok = detected == "RAR"
-	case ".cb7":
-		ok = detected == "7z"
+	case ".cbz", ".cbr", ".cb7":
+		// Comic archives are read by content, and mislabelled ones (a ZIP
+		// named .cbr) are common, so any of the three containers is fine.
+		ok = bytes.HasPrefix(head, []byte("PK\x03\x04")) || detected == "RAR" || detected == "7z"
 	case ".pdf":
 		// Some generators put junk before the header; readers accept it in the first KiB.
 		ok = bytes.Contains(head[:min(len(head), 1024)], []byte("%PDF-"))

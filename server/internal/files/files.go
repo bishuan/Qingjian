@@ -1,9 +1,9 @@
 // Package files serves book content: safe path resolution inside libraries,
-// TXT→EPUB conversion, and comic pages scaled by width with an on-disk cache.
+// TXT→EPUB conversion, and comic pages (CBZ / CBR / CB7) scaled by width with
+// an on-disk cache.
 package files
 
 import (
-	"archive/zip"
 	"bytes"
 	"errors"
 	"fmt"
@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bishuan/Qingjian/server/internal/archive"
 	"github.com/bishuan/Qingjian/server/internal/imaging"
 	"github.com/bishuan/Qingjian/server/internal/metadata"
 	"github.com/bishuan/Qingjian/server/internal/store"
@@ -116,9 +117,12 @@ type PageInfo struct {
 type Layout struct {
 	Pages    []PageInfo
 	Chapters []metadata.Chapter
+	solid    bool // pages are served from the extraction cache
 }
 
-// ComicLayout lists the pages of a CBZ (cached per content hash).
+// ComicLayout lists the pages of a comic archive (cached per content hash).
+// Solid RAR / 7z archives can only be decoded in order, so their pages are
+// extracted to the page cache in the same single pass that measures them.
 func (s *Service) ComicLayout(b *store.Book) (*Layout, error) {
 	s.mu.Lock()
 	if l, ok := s.layouts[b.FileHash]; ok {
@@ -131,28 +135,50 @@ func (s *Service) ComicLayout(b *store.Book) (*Layout, error) {
 		if err != nil {
 			return nil, err
 		}
-		zr, err := zip.OpenReader(p)
+		a, err := archive.Open(p)
 		if err != nil {
 			return nil, err
 		}
-		defer func() { _ = zr.Close() }()
-		files := map[string]*zip.File{}
+		defer func() { _ = a.Close() }()
 		var names []string
-		for _, f := range zr.File {
-			files[f.Name] = f
-			names = append(names, f.Name)
+		for _, e := range a.Entries() {
+			names = append(names, e.Name)
 		}
 		cl := metadata.LayoutComic(names)
-		l := &Layout{Chapters: cl.Chapters}
+		l := &Layout{Chapters: cl.Chapters, solid: a.Solid()}
+		index := map[string]int{}
 		for i, pg := range cl.Pages {
-			info := PageInfo{N: i, Chapter: pg.Chapter, Name: pg.Name}
-			if rc, err := files[pg.Name].Open(); err == nil {
-				if cfg, _, err := image.DecodeConfig(rc); err == nil {
-					info.Width, info.Height = cfg.Width, cfg.Height
-				}
-				_ = rc.Close()
+			l.Pages = append(l.Pages, PageInfo{N: i, Chapter: pg.Chapter, Name: pg.Name})
+			index[pg.Name] = i
+		}
+		measure := func(i int, r io.Reader) {
+			if cfg, _, err := image.DecodeConfig(r); err == nil {
+				l.Pages[i].Width, l.Pages[i].Height = cfg.Width, cfg.Height
 			}
-			l.Pages = append(l.Pages, info)
+		}
+		if l.solid {
+			err = a.Walk(func(e archive.Entry, r io.Reader) error {
+				i, ok := index[e.Name]
+				if !ok {
+					return nil
+				}
+				data, err := io.ReadAll(io.LimitReader(r, archive.MaxEntrySize+1))
+				if err != nil || len(data) > archive.MaxEntrySize {
+					return nil // an unreadable page shows as broken, the rest still work
+				}
+				measure(i, bytes.NewReader(data))
+				return writeAtomic(s.rawPath(b.FileHash, i, e.Name), data)
+			})
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			for i, pg := range l.Pages {
+				if rc, err := a.Open(pg.Name); err == nil {
+					measure(i, rc)
+					_ = rc.Close()
+				}
+			}
 		}
 		s.mu.Lock()
 		s.layouts[b.FileHash] = l
@@ -168,6 +194,22 @@ func (s *Service) ComicLayout(b *store.Book) (*Layout, error) {
 		return nil, err
 	}
 	return v.(*Layout), nil
+}
+
+// rawPath is where an extracted page of a solid archive is cached.
+func (s *Service) rawPath(hash string, n int, name string) string {
+	return filepath.Join(s.cacheDir, "pages", hash, "raw", fmt.Sprintf("%d%s", n, strings.ToLower(path.Ext(name))))
+}
+
+func writeAtomic(p string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
 }
 
 // widthBuckets bound the number of cached variants per page.
@@ -214,7 +256,7 @@ func (s *Service) ComicPage(b *store.Book, n, w int) (*Page, error) {
 	}
 	key := fmt.Sprintf("page:%s:%d:%d", b.FileHash, n, w)
 	v, err, _ := s.group.Do(key, func() (any, error) {
-		raw, err := readEntry(b, info.Name)
+		raw, err := s.readPage(b, l, n)
 		if err != nil {
 			return nil, err
 		}
@@ -243,30 +285,41 @@ func (s *Service) ComicPage(b *store.Book, n, w int) (*Page, error) {
 	return v.(*Page), nil
 }
 
-func readEntry(b *store.Book, name string) ([]byte, error) {
+// readPage returns the original bytes of page n: straight from the archive,
+// or for solid archives from the extraction cache (re-extracting if the cache
+// was cleared).
+func (s *Service) readPage(b *store.Book, l *Layout, n int) ([]byte, error) {
+	name := l.Pages[n].Name
+	if l.solid {
+		cached := s.rawPath(b.FileHash, n, name)
+		if data, err := os.ReadFile(cached); err == nil {
+			return data, nil
+		}
+		s.mu.Lock()
+		delete(s.layouts, b.FileHash)
+		s.mu.Unlock()
+		if _, err := s.ComicLayout(b); err != nil {
+			return nil, err
+		}
+		return os.ReadFile(cached)
+	}
 	p, err := BookPath(b)
 	if err != nil {
 		return nil, err
 	}
-	zr, err := zip.OpenReader(p)
+	a, err := archive.Open(p)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = zr.Close() }()
-	for _, f := range zr.File {
-		if f.Name == name {
-			if f.UncompressedSize64 > 100<<20 {
-				return nil, imaging.ErrTooLarge
-			}
-			rc, err := f.Open()
-			if err != nil {
-				return nil, err
-			}
-			defer func() { _ = rc.Close() }()
-			return io.ReadAll(io.LimitReader(rc, 100<<20))
-		}
+	defer func() { _ = a.Close() }()
+	data, err := archive.ReadAll(a, name, archive.MaxEntrySize)
+	if errors.Is(err, archive.ErrTooLarge) {
+		return nil, imaging.ErrTooLarge
 	}
-	return nil, ErrPageRange
+	if errors.Is(err, archive.ErrNotFound) {
+		return nil, ErrPageRange
+	}
+	return data, err
 }
 
 func mimeOf(name string) string {
