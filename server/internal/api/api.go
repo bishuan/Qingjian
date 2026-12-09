@@ -21,6 +21,12 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+func init() {
+	// Every list in this API is always present (never null), which keeps the
+	// generated TypeScript types simple.
+	huma.DefaultArrayNullable = false
+}
+
 // SessionCookie is the name of the session cookie.
 const SessionCookie = "qj_session"
 

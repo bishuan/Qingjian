@@ -65,7 +65,10 @@ func VerifyPassword(pw, encoded string) (bool, error) {
 	if err != nil {
 		return false, ErrBadHash
 	}
-	got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want)))
+	if len(want) == 0 || len(want) > 128 {
+		return false, ErrBadHash
+	}
+	got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want))) //nolint:gosec // bounded above
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 

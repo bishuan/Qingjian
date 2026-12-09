@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
@@ -83,7 +84,7 @@ func (s *Store) UpsertBook(ctx context.Context, b *Book) error {
 		switch {
 		case err == nil:
 			b.ID = id
-		case err == sql.ErrNoRows:
+		case errors.Is(err, sql.ErrNoRows):
 			b.ID = NewID()
 			b.AddedAt = now
 		default:

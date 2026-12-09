@@ -3,6 +3,7 @@ package files
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"image"
 	"image/jpeg"
 	"os"
@@ -84,7 +85,7 @@ func TestComicPagesScaledAndCached(t *testing.T) {
 	if c, _, _ := image.DecodeConfig(bytes.NewReader(orig.Data)); c.Width != 1600 {
 		t.Fatal("w=0 must return the original")
 	}
-	if _, err := s.ComicPage(b, 3, 0); err != ErrPageRange {
+	if _, err := s.ComicPage(b, 3, 0); !errors.Is(err, ErrPageRange) {
 		t.Fatalf("want ErrPageRange, got %v", err)
 	}
 }

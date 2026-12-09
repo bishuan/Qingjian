@@ -114,6 +114,16 @@ func SplitText(text string, partSize int) []TextSection {
 	return out
 }
 
+// promoteTitle turns a leading line that repeats the book title into the
+// first section's heading (common in TXT files: "书名\n\n正文…").
+func promoteTitle(secs []TextSection, title string) []TextSection {
+	if len(secs) > 0 && secs[0].Title == "" && len(secs[0].Paras) > 1 && strings.TrimSpace(secs[0].Paras[0]) == title {
+		secs[0].Title = title
+		secs[0].Paras = secs[0].Paras[1:]
+	}
+	return secs
+}
+
 func readTXT(path string) (string, string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -135,7 +145,7 @@ func ParseTXT(path string) (*Metadata, error) {
 	}
 	m := &Metadata{Format: FormatTXT, Encoding: enc, Lang: guessLang(text)}
 	m.Title, m.Authors = titleAuthorFromName(TitleFromFilename(path))
-	for i, s := range SplitText(text, 20000) {
+	for i, s := range promoteTitle(SplitText(text, 20000), m.Title) {
 		if s.Title != "" {
 			m.Chapters = append(m.Chapters, Chapter{Title: s.Title, Href: fmt.Sprintf("text/c%04d.xhtml", i)})
 		}
@@ -193,7 +203,7 @@ func TXTToEPUB(path string, w io.Writer) error {
 	}
 	title, authors := titleAuthorFromName(TitleFromFilename(path))
 	return BuildEPUB(w, EPUBSpec{Title: title, Authors: authors, Lang: firstNonEmpty(guessLang(text), "und"),
-		Sections: SplitText(text, 20000)})
+		Sections: promoteTitle(SplitText(text, 20000), title)})
 }
 
 func firstNonEmpty(a ...string) string {
@@ -283,15 +293,15 @@ func BuildEPUB(w io.Writer, s EPUBSpec) error {
 			return err
 		}
 		item := fmt.Sprintf("c%04d", i)
-		manifest.WriteString(fmt.Sprintf(`<item id="%s" href="%s" media-type="application/xhtml+xml"/>`+"\n", item, name))
-		spine.WriteString(fmt.Sprintf(`<itemref idref="%s"/>`+"\n", item))
+		fmt.Fprintf(&manifest, `<item id="%s" href="%s" media-type="application/xhtml+xml"/>`+"\n", item, name)
+		fmt.Fprintf(&spine, `<itemref idref="%s"/>`+"\n", item)
 		label := sec.Title
 		if label == "" {
 			label = s.Title
 		}
-		nav.WriteString(fmt.Sprintf(`<li><a href="%s">%s</a></li>`+"\n", name, esc(label)))
-		ncx.WriteString(fmt.Sprintf(`<navPoint id="n%d" playOrder="%d"><navLabel><text>%s</text></navLabel><content src="%s"/></navPoint>`+"\n",
-			i+1, i+1, esc(label), name))
+		fmt.Fprintf(&nav, `<li><a href="%s">%s</a></li>`+"\n", name, esc(label))
+		fmt.Fprintf(&ncx, `<navPoint id="n%d" playOrder="%d"><navLabel><text>%s</text></navLabel><content src="%s"/></navPoint>`+"\n",
+			i+1, i+1, esc(label), name)
 	}
 	if err := put("OEBPS/nav.xhtml", `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>

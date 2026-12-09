@@ -52,8 +52,11 @@ type LogoutOutput struct {
 }
 
 func (h *handlers) cookie(token string, maxAge time.Duration) http.Cookie {
-	return http.Cookie{Name: SessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
-		Secure: h.d.Config.SecureCookies, MaxAge: int(maxAge.Seconds())}
+	// Secure is configurable: self-hosted instances often run on plain HTTP in a LAN.
+	return http.Cookie{ //nolint:gosec // G124: Secure follows the secure_cookies setting
+		Name: SessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: h.d.Config.SecureCookies, MaxAge: int(maxAge.Seconds()),
+	}
 }
 
 func (h *handlers) session(u *store.User, token string) *SessionOutput {

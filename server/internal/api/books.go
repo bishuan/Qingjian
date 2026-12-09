@@ -289,7 +289,12 @@ func (h *handlers) registerBooks(a huma.API) {
 			}
 			out.Body.Chapters = make([]Chapter, 0, len(l.Chapters))
 			for i, c := range l.Chapters {
-				out.Body.Chapters = append(out.Body.Chapters, Chapter{Index: i, Title: c.Title, Href: strconv.Itoa(c.Start), PageCount: c.PageCount})
+				title := c.Title
+				// Titles indexed at scan time include ComicInfo (e.g. "第 3 话 · 鸟居的另一边").
+				if len(b.Chapters) == len(l.Chapters) && b.Chapters[i].Title != "" {
+					title = b.Chapters[i].Title
+				}
+				out.Body.Chapters = append(out.Body.Chapters, Chapter{Index: i, Title: title, Href: strconv.Itoa(c.Start), PageCount: c.PageCount})
 			}
 			out.Body.Direction = b.Direction
 			return out, nil

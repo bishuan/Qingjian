@@ -3,6 +3,7 @@ package library
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/jpeg"
 	"os"
@@ -250,10 +251,10 @@ func TestManagerAddValidatesAndWatches(t *testing.T) {
 	defer m.Close()
 	<-m.scanDone // initial scan of the fixture library
 
-	if _, err := m.Add(ctx, "", "relative/path", "", true); err != ErrNotAbsolute {
+	if _, err := m.Add(ctx, "", "relative/path", "", true); !errors.Is(err, ErrNotAbsolute) {
 		t.Fatalf("want ErrNotAbsolute, got %v", err)
 	}
-	if _, err := m.Add(ctx, "", filepath.Join(f.root, "nope"), "", true); err != ErrNotDir {
+	if _, err := m.Add(ctx, "", filepath.Join(f.root, "nope"), "", true); !errors.Is(err, ErrNotDir) {
 		t.Fatalf("want ErrNotDir, got %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(f.root, "inner"), 0o755); err != nil {

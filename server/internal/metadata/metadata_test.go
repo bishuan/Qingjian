@@ -221,6 +221,20 @@ func TestTXTGBKChapters(t *testing.T) {
 	}
 }
 
+func TestTXTTitleLineBecomesHeading(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "背影.txt")
+	if err := os.WriteFile(p, []byte("背影\n\n我与父亲不相见已二年余了。\n第二段。\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Parse(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Chapters) != 1 || m.Chapters[0].Title != "背影" {
+		t.Fatalf("chapters %+v", m.Chapters)
+	}
+}
+
 func TestTXTWithoutHeadingsIsChunked(t *testing.T) {
 	var sb strings.Builder
 	for i := 0; i < 50; i++ {
