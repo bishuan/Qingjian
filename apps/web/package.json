@@ -15,6 +15,7 @@
   "dependencies": {
     "@qingjian/api": "workspace:*",
     "@qingjian/comic": "workspace:*",
+    "@qingjian/core": "workspace:*",
     "@qingjian/i18n": "workspace:*",
     "@qingjian/reader": "workspace:*",
     "@qingjian/tokens": "workspace:*",
