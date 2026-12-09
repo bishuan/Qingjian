@@ -146,7 +146,10 @@ export function UploadPanel() {
   const finished = items.filter((i) => isFinished(i.state))
   const running = finished.length < items.length
   const count = (st: UploadItem['state']) => items.filter((i) => i.state === st).length
-  const failed = count('failed') + count('interrupted')
+  const interrupted = count('interrupted')
+  // interrupted rows wait for the file to be picked again: counted apart from failures
+  const failed = count('failed')
+  const attention = failed + interrupted
   const totalBytes = items
     .filter((i) => i.state !== 'failed' && i.state !== 'canceled')
     .reduce((n, i) => n + i.size, 0)
@@ -161,15 +164,16 @@ export function UploadPanel() {
       aria-live="polite"
     >
       <header className={s.head}>
-        <span className={`${s.headIcon} ${running ? '' : failed ? s.warn : s.ok}`}>
-          {running ? <i className={s.spinner} /> : <Icon name={failed ? 'info' : 'check'} size={18} />}
+        <span className={`${s.headIcon} ${running ? '' : attention ? s.warn : s.ok}`}>
+          {running ? <i className={s.spinner} /> : <Icon name={attention ? 'info' : 'check'} size={18} />}
         </span>
         <div className={s.headText}>
           <b>{running ? t('import.panelTitle') : t('import.panelDone')}</b>
           <small data-testid="upload-summary">
             {running
               ? t('import.panelCount', { done: finished.length, total: items.length })
-              : t('import.summary', { created: count('created'), exists: count('exists'), failed })}
+              : t('import.summary', { created: count('created'), exists: count('exists'), failed }) +
+                (interrupted ? t('import.summaryInterrupted', { count: interrupted }) : '')}
           </small>
         </div>
         <button

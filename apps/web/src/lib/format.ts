@@ -28,6 +28,16 @@ export function matchFilter(b: Book, f: ShelfFilter): boolean {
 
 export const percent = (x: number | undefined): number => Math.round((x ?? 0) * 100)
 
+/**
+ * Reader header: "title · chapter", without repeating a chapter that only
+ * restates the title (a TXT book is one chapter named after the file).
+ */
+export function readerTitle(title: string | undefined, chapter: string | undefined): string {
+  const t = title?.trim() ?? ''
+  const c = chapter?.trim() ?? ''
+  return c && c !== t ? [t, c].filter(Boolean).join(' · ') : t
+}
+
 /** DRD §11 time format: 刚刚 / 今天 14:32 / 昨天 / 12月8日. */
 export function relativeTime(ms: number, now = Date.now()): string {
   if (!ms) return ''

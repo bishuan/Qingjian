@@ -1,6 +1,6 @@
 import type { Book } from '@qingjian/api'
 import { describe, expect, it } from 'vitest'
-import { badgeOf, coverColors, greetingKey, localDay, matchFilter, relativeTime } from './format'
+import { badgeOf, coverColors, greetingKey, localDay, matchFilter, readerTitle, relativeTime } from './format'
 
 const book = (p: Partial<Book>): Book =>
   ({
@@ -50,5 +50,20 @@ describe('format helpers', () => {
     expect(badgeOf(book({ type: 'comic', direction: 'ttb' }))?.text).toBe('条漫')
     expect(badgeOf(book({ type: 'novel' }))).toBeNull()
     expect(coverColors('呐喊')).toEqual(coverColors('呐喊'))
+  })
+})
+
+describe('readerTitle', () => {
+  it('joins title and chapter', () => {
+    expect(readerTitle('呐喊', '孔乙己')).toBe('呐喊 · 孔乙己')
+  })
+  it('drops a chapter that repeats the title', () => {
+    expect(readerTitle('背影', '背影')).toBe('背影')
+    expect(readerTitle('背影', ' 背影 ')).toBe('背影')
+  })
+  it('handles missing parts', () => {
+    expect(readerTitle(undefined, '第一章')).toBe('第一章')
+    expect(readerTitle('呐喊', undefined)).toBe('呐喊')
+    expect(readerTitle(undefined, undefined)).toBe('')
   })
 })

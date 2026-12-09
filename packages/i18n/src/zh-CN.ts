@@ -88,6 +88,7 @@ export const zhCN = {
     close: '关闭',
     open: '打开',
     summary: '新增 {{created}} · 已存在 {{exists}} · 失败 {{failed}}',
+    summaryInterrupted: ' · 中断 {{count}}',
     kinds: {
       program: '可执行程序',
       archive: '压缩包',

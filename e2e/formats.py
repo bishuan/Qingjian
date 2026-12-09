@@ -14,7 +14,9 @@ library and the e2e fixtures, e.g.
 Usage: python3 e2e/formats.py [--base URL] [--out DIR] [--scale 2] [--prefix m1-] [--trace]
 """
 import re
+import time
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect
 
 from common import (covers_loaded, frame_with, images_loaded, parse_args, progress_saved, reader_ready,
@@ -26,6 +28,26 @@ a = parse_args('formats')
 INKED = """c => { try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
   let dark = 0; for (let i = 0; i < d.length; i += 4 * 61) if (d[i] < 140) dark++
   return dark > 200 } catch { return false } }"""
+
+
+def inked_frames(page, n, timeout=20_000):
+    """Waits until at least n book frames (one per page of a spread) show ink."""
+    deadline = time.monotonic() + timeout / 1000
+    while True:
+        inked = 0
+        for f in page.frames:
+            if f is page.main_frame or f.is_detached():
+                continue
+            try:
+                if f.evaluate(f"() => [...document.querySelectorAll('#canvas canvas')].some({INKED})"):
+                    inked += 1
+            except PlaywrightError:
+                continue
+        if inked >= n:
+            return
+        if time.monotonic() > deadline:
+            raise TimeoutError(f'only {inked} of {n} spread pages rendered')
+        page.wait_for_timeout(100)  # polling a canvas, not a fixed delay before acting
 
 
 def book(page, title):
@@ -60,11 +82,13 @@ with run(a) as r:
     expect(f.locator('.textLayer')).to_contain_text('Down the Rabbit-Hole')
     expect(page.get_by_test_id('page-label')).to_have_text('第 1 / 3 页')
     fit_width = f.evaluate("() => document.querySelector('#canvas canvas').width")
-    r.shot('pdf-01-text')
     # two-page layout by default: page 1 alone, then pages 2–3 side by side
+    # (the screenshot shows the full spread rather than page 1 beside a blank half)
     page.keyboard.press('ArrowRight')
     expect(page.get_by_test_id('page-label')).to_have_text('第 2 / 3 页')
     frame_with(page, '.textLayer span', where="e => e.textContent.includes('Caucus-Race')")
+    inked_frames(page, 2)
+    r.shot('pdf-01-text')
 
     # 3. single page + outline: Chapter III is the last page; then back to I
     page.get_by_test_id('aa-btn').click()
@@ -111,6 +135,10 @@ with run(a) as r:
     f = frame_with(page, '#canvas canvas', where=INKED)
     expect(page.get_by_test_id('page-label')).to_have_text('第 1 / 3 页')
     assert f.locator('.textLayer span').count() == 0, 'a scan has no text layer'
+    # screenshot a full spread (pages 2–3) rather than page 1 next to a blank half
+    page.keyboard.press('ArrowRight')
+    expect(page.get_by_test_id('page-label')).to_have_text('第 2 / 3 页')
+    inked_frames(page, 2)
     r.shot('pdf-02-scan')
     back_to_shelf(page)
     covers_loaded(page)

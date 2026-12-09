@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { AppearanceControls, ThemeControls } from '../components/AppearanceControls'
 import { Icon } from '../components/Icon'
 import { api, putCover, unwrap } from '../lib/api'
-import { percent } from '../lib/format'
+import { percent, readerTitle } from '../lib/format'
 import { bookQuery, keys, useBookmarks, useSaveProgress } from '../lib/queries'
 import { useSettings, useUI } from '../lib/store'
 import s from './Reader.module.css'
@@ -207,7 +207,7 @@ export function ReaderPage() {
         >
           <Icon name="toc" size={20} />
         </button>
-        <div className={s.title}>{[book?.title, loc?.chapter].filter(Boolean).join(' · ')}</div>
+        <div className={s.title}>{readerTitle(book?.title, loc?.chapter)}</div>
         <button
           className={`icon-btn ${marked ? 'on' : ''}`}
           onClick={() => void toggleBookmark()}

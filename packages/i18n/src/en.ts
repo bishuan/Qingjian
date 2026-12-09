@@ -105,6 +105,7 @@ export const en: Messages = {
     close: 'Close',
     open: 'Open',
     summary: '{{created}} added · {{exists}} existing · {{failed}} failed',
+    summaryInterrupted: ' · {{count}} interrupted',
     kinds: {
       program: 'a program',
       archive: 'an archive',

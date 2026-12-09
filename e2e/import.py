@@ -6,7 +6,10 @@
   .exe renamed to .epub (rejected) → cancel one upload → reload mid-upload and
   after finishing (the panel survives) → add a library with the directory browser.
 
-Usage: python3 e2e/import.py [--base URL] [--out DIR] [--scale 2] [--trace]
+Usage: python3 e2e/import.py [--base URL] [--out DIR] [--scale 2] [--prefix m1-] [--trace]
+
+With --prefix, steps that have a milestone name are saved under it (for
+example m1-upload-reload-01.png); the rest become <prefix>import-NN-*.png.
 Requires: pip install playwright && playwright install chromium
 """
 import base64
@@ -74,8 +77,8 @@ with run(a) as r:
     cdp = r.ctx.new_cdp_session(page)
     cdp.send('Network.enable')
 
-    def shot(page, name):
-        r.shot(f'import-{name}', page)
+    def shot(page, name, milestone=None):
+        r.shot(milestone if milestone and a.prefix else f'import-{name}', page)
 
     # 1. first run → admin → empty shelf
     setup_admin(r)
@@ -172,10 +175,11 @@ with run(a) as r:
     expect(items).to_have_count(7)
     for i, st in enumerate(['created', 'created', 'exists', 'failed', 'canceled', 'interrupted', 'interrupted']):
         expect(items.nth(i)).to_have_attribute('data-state', st)
+    expect(panel.get_by_test_id('upload-summary')).to_have_text('新增 2 · 已存在 1 · 失败 1 · 中断 2')
     expect(items.nth(5).get_by_test_id('upload-status')).to_contain_text('重新选择文件')
     expect(items.nth(5).get_by_test_id('upload-reselect')).to_be_visible()
     items.nth(6).scroll_into_view_if_needed()
-    shot(page, '07b-reload-interrupted')
+    shot(page, '07b-reload-interrupted', milestone='upload-reload-01')
     # the row has its own hidden picker (the shelf has another file input)
     items.nth(5).get_by_test_id('upload-reselect-input').set_input_files(STAR)
     expect(items.nth(5)).to_have_attribute('data-state', 'created', timeout=30000)
