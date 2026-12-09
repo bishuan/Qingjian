@@ -1,4 +1,6 @@
 # docker compose up -d   →   http://localhost:8080
+#                            (Kiri: http://qingjian.kiri.localhost)
+name: qingjian
 services:
   qingjian:
     image: ghcr.io/bishuan/qingjian:latest

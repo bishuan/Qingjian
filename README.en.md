@@ -60,6 +60,15 @@ Or use [`docker-compose.yml`](docker-compose.yml) (mounts the example library):
 docker compose up -d
 ```
 
+### Kiri
+
+[Kiri](https://runkiri.com) speaks the Docker API, Compose and buildx, so the `docker run` / `docker compose` commands above work unchanged; no separate image is needed. Kiri gives each container a name address, so after starting you can also open <http://qingjian.kiri.localhost> without remembering the port. The image ships amd64 and arm64, so Apple silicon Macs run it natively.
+
+```bash
+docker context use kiri   # already the default after installing Kiri
+docker compose up -d      # or: kiri run -d --name qingjian -v ~/Books:/books:ro -v qingjian-data:/data ghcr.io/bishuan/qingjian:latest
+```
+
 ### Binary
 
 ```bash

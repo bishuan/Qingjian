@@ -60,6 +60,15 @@ docker run -d --name qingjian -p 8080:8080 \
 docker compose up -d
 ```
 
+### Kiri
+
+[Kiri](https://runkiri.com) 兼容 Docker API、Compose 和 buildx，上面的 `docker run` / `docker compose` 命令在 Kiri 里原样可用，不需要另外的镜像。Kiri 会给容器分配名字地址，所以启动后也可以直接打开 <http://qingjian.kiri.localhost>，不用记端口。镜像同时提供 amd64 和 arm64，Apple 芯片的 Mac 直接运行原生 arm64 版本。
+
+```bash
+docker context use kiri   # 安装 Kiri 后默认已切换，可跳过
+docker compose up -d      # 或 kiri run -d --name qingjian -v ~/Books:/books:ro -v qingjian-data:/data ghcr.io/bishuan/qingjian:latest
+```
+
 ### 二进制
 
 ```bash
