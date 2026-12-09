@@ -122,11 +122,14 @@ const files = new Map<string, File>()
 const controllers = new Map<string, AbortController>()
 let limitsRef: UploadLimits = { maxBytes: DEFAULT_MAX_BYTES, extensions: DEFAULT_EXTENSIONS }
 let uploader: Uploader = uploadBook
-let onResult: (r: UploadResult) => void = () => {}
+let onResult: (r: UploadResult, file: File) => void = () => {}
 let seq = 0
 
 /** Test hook and app wiring: what runs the upload and who hears about results. */
-export function configureUploads(opts: { uploader?: Uploader; onResult?: (r: UploadResult) => void }): void {
+export function configureUploads(opts: {
+  uploader?: Uploader
+  onResult?: (r: UploadResult, file: File) => void
+}): void {
   if (opts.uploader) uploader = opts.uploader
   if (opts.onResult) onResult = opts.onResult
 }
@@ -170,7 +173,7 @@ export const useUploads = create<Uploads>()((set, get) => {
         broken: !!res.book.error,
       })
       set((s) => ({ fresh: { ...s.fresh, [res.book.id]: Date.now() } }))
-      onResult(res)
+      onResult(res, file)
     } catch (e) {
       if (e instanceof UploadAbortedError) patch(id, { state: 'canceled' })
       else patch(id, { state: 'failed', error: uploadError(e, limitsRef.maxBytes) })

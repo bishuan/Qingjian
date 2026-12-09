@@ -14,7 +14,8 @@ export interface FoliateBook {
   sections: { id?: string; linear?: string }[]
   dir?: string
   transformTarget?: EventTarget
-  rendition?: { layout?: string }
+  rendition?: { layout?: string; spread?: string }
+  getCover?(): Promise<Blob | null>
 }
 
 export interface FoliateLocation {
@@ -31,7 +32,7 @@ export interface FoliateRenderer extends HTMLElement {
   setStyles?(css: string): void
   next(): Promise<void>
   prev(): Promise<void>
-  getContents(): { doc: Document; index: number }[]
+  getContents?(): { doc: Document; index?: number }[]
 }
 
 export interface FoliateView extends HTMLElement {

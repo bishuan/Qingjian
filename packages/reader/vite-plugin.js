@@ -3,11 +3,48 @@
 // resolves its own assets (pdf.js worker, cmaps, fonts) relative to
 // import.meta.url; bundling would break those URLs. Scripts stay same-origin,
 // so the strict CSP (script-src 'self') still holds.
+//
+// foliate-js vendors pdf.js without its WebAssembly decoders, so scanned PDFs
+// (JPEG 2000 / JBIG2 images) and CMYK colour profiles would not render. The
+// matching pdfjs-dist release supplies them at <base>vendor/pdfjs/{wasm,iccs}/.
 import { cpSync, existsSync, readFileSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const FOLIATE_DIR = normalize(join(dirname(fileURLToPath(import.meta.url)), '../../vendor/foliate-js'))
+const HERE = dirname(fileURLToPath(import.meta.url))
+export const FOLIATE_DIR = normalize(join(HERE, '../../vendor/foliate-js'))
+const PDFJS_DIST = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
+/** Extra pdf.js assets: URL path under the foliate base → directory on disk. */
+const PDFJS_EXTRAS = {
+  'vendor/pdfjs/wasm': join(PDFJS_DIST, 'wasm'),
+  'vendor/pdfjs/iccs': join(PDFJS_DIST, 'iccs'),
+}
+
+/** Fails the build when pdfjs-dist does not match the pdf.js inside foliate-js. */
+function checkPDFJSVersion() {
+  const vendored = /pdfjsVersion = ([\d.]+)/.exec(
+    readFileSync(join(FOLIATE_DIR, 'vendor/pdfjs/pdf.mjs'), 'utf8'),
+  )?.[1]
+  const dist = JSON.parse(readFileSync(join(PDFJS_DIST, 'package.json'), 'utf8')).version
+  if (vendored !== dist) {
+    throw new Error(
+      `pdfjs-dist ${dist} does not match the pdf.js ${vendored} vendored by foliate-js; pin pdfjs-dist@${vendored}`,
+    )
+  }
+}
+
+/** Maps a URL path under the foliate base to a file on disk, or null. */
+function resolveAsset(rel) {
+  for (const [prefix, dir] of Object.entries(PDFJS_EXTRAS)) {
+    if (rel.startsWith(`/${prefix}/`)) {
+      const file = normalize(join(dir, rel.slice(prefix.length + 2)))
+      return file.startsWith(dir + sep) ? file : null
+    }
+  }
+  const file = normalize(join(FOLIATE_DIR, rel))
+  return file.startsWith(FOLIATE_DIR + sep) ? file : null
+}
 const SKIP = new Set([
   '.gitattributes',
   '.gitignore',
@@ -29,6 +66,7 @@ const TYPES = {
   '.pfb': 'application/octet-stream',
   '.ttf': 'font/ttf',
   '.wasm': 'application/wasm',
+  '.icc': 'application/vnd.iccprofile',
   '.map': 'application/json',
 }
 
@@ -42,13 +80,13 @@ export function foliate({ base = '/foliate/' } = {}) {
       if (!existsSync(join(FOLIATE_DIR, 'view.js'))) {
         throw new Error('vendor/foliate-js is empty: run `git submodule update --init`')
       }
+      checkPDFJSVersion()
     },
     configureServer(server) {
       server.middlewares.use(base, (req, res, next) => {
         const rel = decodeURIComponent((req.url ?? '/').split('?')[0])
-        const file = normalize(join(FOLIATE_DIR, rel))
-        if (!file.startsWith(FOLIATE_DIR + sep) || !existsSync(file) || !statSync(file).isFile())
-          return next()
+        const file = resolveAsset(rel)
+        if (!file || !existsSync(file) || !statSync(file).isFile()) return next()
         res.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
         res.end(readFileSync(file))
       })
@@ -61,6 +99,9 @@ export function foliate({ base = '/foliate/' } = {}) {
           return !SKIP.has(name) && !src.endsWith('.map')
         },
       })
+      for (const [prefix, dir] of Object.entries(PDFJS_EXTRAS)) {
+        cpSync(dir, join(outDir, base, prefix), { recursive: true })
+      }
     },
   }
 }

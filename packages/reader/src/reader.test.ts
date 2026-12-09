@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { BOOK_CSP, DEFAULT_THEME, clampFontSize, injectCSP, isHTMLType, themeCSS } from './index'
+import {
+  BOOK_CSP,
+  DEFAULT_THEME,
+  clampFontSize,
+  injectCSP,
+  isHTMLType,
+  pageFraction,
+  themeCSS,
+} from './index'
 
 describe('themeCSS', () => {
   it('applies DRD reading theme colours, size and spacing', () => {
@@ -41,5 +49,14 @@ describe('book CSP', () => {
     expect(injectCSP('body{}', 'text/css')).toBe('body{}')
     expect(isHTMLType('application/xhtml+xml; charset=utf-8')).toBe(true)
     expect(isHTMLType('image/png')).toBe(false)
+  })
+})
+
+describe('pageFraction (fixed layout)', () => {
+  it('reports the start of the visible page, and the last page as finished', () => {
+    expect(pageFraction(0, 214)).toBe(0)
+    expect(pageFraction(33, 214)).toBeCloseTo(33 / 214)
+    expect(pageFraction(213, 214)).toBe(1)
+    expect(pageFraction(0, 1)).toBe(1)
   })
 })

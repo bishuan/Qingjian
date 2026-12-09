@@ -1,5 +1,6 @@
-export { Reader } from './reader'
-export type { Location, OpenOptions, ReaderEvents, ReaderOptions, TOCItem } from './reader'
+export { Reader, pageFraction } from './reader'
+export type { Location, OpenOptions, ReaderEvents, ReaderOptions, Spread, TOCItem, Zoom } from './reader'
+export { coverFromPDFFile, loadPDFJS, openPDF, renderPDFCover, type PDFDocument } from './pdf'
 export {
   DEFAULT_THEME,
   FONT_SIZE,

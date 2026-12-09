@@ -17,7 +17,9 @@ var dist embed.FS
 // CSP allows scripts only from our own origin, so scripts inside EPUB
 // content (rendered by foliate-js in blob: iframes that inherit this policy)
 // never execute. Styles may be inline because book CSS is injected.
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; " +
+// 'wasm-unsafe-eval' lets pdf.js compile its WebAssembly image decoders
+// (JPEG 2000, JBIG2); it does not allow eval() of JavaScript.
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' blob:; " +
 	"img-src 'self' blob: data:; font-src 'self' blob: data:; media-src 'self' blob:; " +
 	"frame-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"

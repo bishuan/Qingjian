@@ -9,9 +9,28 @@ const SPACINGS: Spacing[] = ['compact', 'standard', 'loose']
 /** 字号 14–26 / 字体 / 行距 / 背景 / 翻页 (PRD F-RD-06), shared by the reader popover and Settings. */
 export function AppearanceControls() {
   const { t } = useTranslation()
-  const { reader, flow, setReader, setFlow } = useSettings()
+  const { flow, setFlow } = useSettings()
   return (
     <div>
+      <FontControls />
+      <ThemeControls />
+      <div className="set-label">{t('reader.flow')}</div>
+      <div className="segc">
+        {(['paginated', 'scrolled'] as const).map((f) => (
+          <button key={f} className={flow === f ? 'on' : ''} onClick={() => setFlow(f)}>
+            {t(`reader.${f}`)}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function FontControls() {
+  const { t } = useTranslation()
+  const { reader, setReader } = useSettings()
+  return (
+    <>
       <div className="set-label" style={{ marginTop: 0 }}>
         {t('reader.fontSize')}
       </div>
@@ -58,7 +77,19 @@ export function AppearanceControls() {
           </button>
         ))}
       </div>
-      <div className="set-label">{t('reader.background')}</div>
+    </>
+  )
+}
+
+/** Reading background (纸白 / 护眼 / 羊皮 / 夜间), also used by the PDF view. */
+export function ThemeControls({ first = false }: { first?: boolean }) {
+  const { t } = useTranslation()
+  const { reader, setReader } = useSettings()
+  return (
+    <>
+      <div className="set-label" style={first ? { marginTop: 0 } : undefined}>
+        {t('reader.background')}
+      </div>
       <div className="themes">
         {(Object.keys(THEMES) as ThemeName[]).map((k) => (
           <div key={k}>
@@ -76,14 +107,6 @@ export function AppearanceControls() {
           </div>
         ))}
       </div>
-      <div className="set-label">{t('reader.flow')}</div>
-      <div className="segc">
-        {(['paginated', 'scrolled'] as const).map((f) => (
-          <button key={f} className={flow === f ? 'on' : ''} onClick={() => setFlow(f)}>
-            {t(`reader.${f}`)}
-          </button>
-        ))}
-      </div>
-    </div>
+    </>
   )
 }

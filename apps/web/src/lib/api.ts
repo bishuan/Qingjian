@@ -1,4 +1,4 @@
-import { ApiError, createApi, unwrap } from '@qingjian/api'
+import { ApiError, createApi, unwrap, urls } from '@qingjian/api'
 
 let onUnauthorized: () => void = () => {}
 
@@ -11,6 +11,18 @@ export function setUnauthorizedHandler(fn: () => void): void {
 export const api = createApi({ onUnauthorized: () => onUnauthorized() })
 
 export { ApiError, unwrap }
+
+/** Uploads a client-rendered cover for a book that has none (PDF). */
+export async function putCover(bookId: string, image: Blob): Promise<void> {
+  const res = await fetch(urls.cover(bookId), {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': image.type || 'image/jpeg' },
+    body: image,
+  })
+  // 409: another device already provided one.
+  if (!res.ok && res.status !== 409) throw new ApiError(res.status, res.statusText || 'cover upload failed')
+}
 
 export const isUnauthorized = (e: unknown): boolean => e instanceof ApiError && e.status === 401
 

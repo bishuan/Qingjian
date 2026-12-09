@@ -279,11 +279,14 @@ func (s *Scanner) scanFile(ctx context.Context, lib *store.Library, abs, rel, ha
 	mj, _ := json.Marshal(meta)
 	b.MetaJSON = string(mj)
 	if len(md.Cover) > 0 {
-		if err := s.saveCover(hash, md.Cover); err != nil {
+		if err := SaveCover(s.coversDir, hash, md.Cover); err != nil {
 			s.log.Warn("scan: cover", "path", rel, "err", err)
 		} else {
 			b.CoverID = hash
 		}
+	} else if _, err := os.Stat(CoverPath(s.coversDir, hash)); err == nil {
+		// A cover rendered client-side earlier (PDF) for the same content.
+		b.CoverID = hash
 	}
 	if err := s.st.UpsertBook(ctx, b); err != nil {
 		return err
@@ -296,12 +299,14 @@ func (s *Scanner) scanFile(ctx context.Context, lib *store.Library, abs, rel, ha
 	return nil
 }
 
-func (s *Scanner) saveCover(hash string, img []byte) error {
+// SaveCover stores a 600px-wide JPEG thumbnail of img as the cover of the
+// content hash.
+func SaveCover(coversDir, hash string, img []byte) error {
 	thumb, err := imaging.Thumbnail(img, 600, 85)
 	if err != nil {
 		return err
 	}
-	p := CoverPath(s.coversDir, hash)
+	p := CoverPath(coversDir, hash)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}

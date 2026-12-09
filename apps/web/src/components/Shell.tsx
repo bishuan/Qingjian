@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next'
 import { FILTERS, matchFilter, type ShelfFilter } from '../lib/format'
 import { keys, useBooks } from '../lib/queries'
 import { configureUploads } from '../lib/uploads'
+import { putCover } from '../lib/api'
+import { coverFromPDFFile } from '@qingjian/reader'
 import { Ambient } from './Ambient'
 import { Icon } from './Icon'
 import { Logo } from './Logo'
@@ -29,10 +31,17 @@ export function Shell() {
   // Every finished upload refreshes the shelf (and the library counts).
   useEffect(() => {
     configureUploads({
-      onResult: () => {
+      onResult: (r, file) => {
         void qc.invalidateQueries({ queryKey: keys.books })
         void qc.invalidateQueries({ queryKey: keys.libraries })
         void qc.invalidateQueries({ queryKey: keys.uploadSettings })
+        // PDFs have no embedded cover the server can read: render page 1 here.
+        if (r.book.format === 'pdf' && !r.book.hasCover) {
+          void coverFromPDFFile(file)
+            .then((blob) => blob && putCover(r.book.id, blob))
+            .then(() => qc.invalidateQueries({ queryKey: keys.books }))
+            .catch((e: unknown) => console.warn('cover', e))
+        }
       },
     })
   }, [qc])

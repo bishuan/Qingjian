@@ -1,5 +1,6 @@
 import { injectCSP, isHTMLType } from './csp'
 import { loadFoliate, type FoliateLocation, type FoliateTOCItem, type FoliateView } from './foliate'
+import { makePDFBook, openPDF, type PDFTint } from './pdf'
 import { DEFAULT_THEME, THEMES, themeCSS, type Flow, type ReaderTheme } from './theme'
 
 export interface TOCItem {
@@ -17,7 +18,10 @@ export interface Location {
   chapter: string
   /** Current TOC entry href, if any. */
   chapterHref: string
-  /** Approximate page numbers (foliate "locations", 1500 chars each). */
+  /**
+   * Page numbers: real pages for fixed-layout books (PDF), otherwise
+   * foliate "locations" of 1500 characters each.
+   */
   page: number
   totalPages: number
   /** Estimated minutes left in the section / book (at foliate's default speed). */
@@ -37,7 +41,17 @@ export interface ReaderEvents {
 export interface OpenOptions {
   /** CFI to resume from. */
   lastLocation?: string | null
+  /** Book format from the server (`pdf` opens through pdf.js with Range requests). */
+  format?: string
 }
+
+/** Zoom of a fixed-layout (PDF) book: fit modes or an absolute scale (1 = 100%). */
+export type Zoom = 'fit-page' | 'fit-width' | number
+/** Two pages side by side when the window is wide enough, or always one. */
+export type Spread = 'auto' | 'none'
+
+const ZOOM_MIN = 0.25
+const ZOOM_MAX = 5
 
 export interface ReaderOptions {
   /** Where the foliate-js files are served (default `/foliate/`). */
@@ -63,6 +77,8 @@ export class Reader {
   #foliateBase: string
   #listeners = new Map<keyof ReaderEvents, Set<Listener<never>>>()
   #location: Location | null = null
+  #zoom: Zoom = 'fit-page'
+  #spread: Spread = 'auto'
 
   constructor(container: HTMLElement, opts: ReaderOptions = {}) {
     this.element = container
@@ -92,8 +108,11 @@ export class Reader {
     this.element.append(view)
     this.#view = view
 
-    let input: string | Blob | File = source
-    if (typeof source === 'string') {
+    let input: string | Blob | File | Record<string, unknown> = source
+    if (opts.format === 'pdf') {
+      input = await makePDFBook(await openPDF(source, this.#foliateBase), this.#foliateBase)
+      if (this.#spread === 'none') (input.rendition as Record<string, unknown>).spread = 'none'
+    } else if (typeof source === 'string') {
       // Fetch ourselves (same-origin, with the session cookie) and pass a File
       // so foliate-js picks the right parser from the name/type.
       const res = await fetch(source, { credentials: 'same-origin' })
@@ -103,7 +122,7 @@ export class Reader {
       input = new File([await res.blob()], name, { type })
     }
 
-    await view.open(input)
+    await view.open(input as Blob)
     // Inject the book CSP into every (X)HTML resource before it is rendered.
     view.book.transformTarget?.addEventListener('data', (e: Event) => {
       const detail = (e as CustomEvent<{ data: unknown; type: string }>).detail
@@ -120,6 +139,7 @@ export class Reader {
     )
     this.#applyLayout()
     this.#applyTheme()
+    this.#applyZoom()
     await view.init({ lastLocation: opts.lastLocation ?? null, showTextStart: !opts.lastLocation })
   }
 
@@ -143,6 +163,67 @@ export class Reader {
 
   get location(): Location | null {
     return this.#location
+  }
+
+  /** Whether pages have a fixed layout (PDF, fixed-layout EPUB, comics). */
+  get fixedLayout(): boolean {
+    return this.#view?.book.rendition?.layout === 'pre-paginated'
+  }
+
+  /** Renders the first page or the book's cover image, if the format can. */
+  async cover(): Promise<Blob | null> {
+    return (await this.#view?.book.getCover?.()) ?? null
+  }
+
+  get zoom(): Zoom {
+    return this.#zoom
+  }
+
+  /** Sets the zoom of a fixed-layout book. */
+  setZoom(zoom: Zoom): void {
+    this.#zoom = typeof zoom === 'number' ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) : zoom
+    this.#applyZoom()
+  }
+
+  /** Zooms in (> 1) or out (< 1) relative to the current scale. */
+  zoomBy(factor: number): void {
+    this.setZoom(this.#currentScale() * factor)
+  }
+
+  /** The scale currently in effect, measured from the rendered page. */
+  #currentScale(): number {
+    if (typeof this.#zoom === 'number') return this.#zoom
+    const doc = this.#view?.renderer?.getContents?.()[0]?.doc
+    const frame = doc?.defaultView?.frameElement as HTMLElement | null | undefined
+    const meta = doc?.querySelector('meta[name="viewport"]')?.getAttribute('content') ?? ''
+    const width = Number(/width=([\d.]+)/.exec(meta)?.[1])
+    const shown = frame?.getBoundingClientRect().width
+    return width && shown ? shown / width : 1
+  }
+
+  get spread(): Spread {
+    return this.#spread
+  }
+
+  /** Shows one page or two side by side (fixed layout only). */
+  async setSpread(spread: Spread): Promise<void> {
+    if (spread === this.#spread) return
+    this.#spread = spread
+    const view = this.#view
+    if (!view || !this.fixedLayout) return
+    const rendition = (view.book.rendition ??= {}) as { spread?: string }
+    rendition.spread = spread === 'none' ? 'none' : undefined
+    const index = view.lastLocation?.section?.current ?? 0
+    // Re-split the pages into spreads, then force a fresh render: the renderer
+    // skips a jump to the spread number it already shows.
+    const r = view.renderer as unknown as {
+      open(b: unknown): void
+      goToSpread(i: number, side: string, reason?: string): Promise<void>
+    }
+    r.open(view.book)
+    const other = index > 0 ? 0 : Math.min(1, view.book.sections.length - 1)
+    await r.goToSpread(other, 'left')
+    await view.goTo(index)
   }
 
   /** Goes to a CFI, an href or a section index. */
@@ -189,6 +270,24 @@ export class Reader {
     const r = this.#view?.renderer
     r?.setStyles?.(themeCSS(this.#theme))
     this.element.style.setProperty('--rd-bg', THEMES[this.#theme.name].bg)
+    for (const { doc } of r?.getContents?.() ?? []) this.#tint(doc)
+  }
+
+  /** Tints a fixed-layout page for the reading theme (PDF pages are white). */
+  #tint(doc: Document | undefined): void {
+    if (!doc?.documentElement || !this.fixedLayout) return
+    const tint: PDFTint = this.#theme.name
+    doc.documentElement.dataset.tint = tint
+    doc.documentElement.style.setProperty('--qj-bg', THEMES[this.#theme.name].bg)
+  }
+
+  #applyZoom(): void {
+    const r = this.#view?.renderer
+    if (!r || !this.fixedLayout) return
+    r.setAttribute('zoom', String(this.#zoom))
+    // Keep zoomed-in pages scrollable to their left/top edges.
+    r.style.justifyContent = 'safe center'
+    r.style.alignItems = 'safe center'
   }
 
   #applyLayout(): void {
@@ -202,13 +301,14 @@ export class Reader {
   }
 
   #onRelocate(d: FoliateLocation): void {
+    const fixed = this.fixedLayout && !!d.section
     const loc: Location = {
       cfi: d.cfi ?? '',
-      fraction: d.fraction ?? 0,
+      fraction: fixed ? pageFraction(d.section!.current, d.section!.total) : (d.fraction ?? 0),
       chapter: (d.tocItem?.label ?? '').trim(),
       chapterHref: d.tocItem?.href ?? '',
-      page: (d.location?.current ?? 0) + 1,
-      totalPages: d.location?.total ?? 0,
+      page: (fixed ? d.section!.current : (d.location?.current ?? 0)) + 1,
+      totalPages: fixed ? d.section!.total : (d.location?.total ?? 0),
       minutesLeftInSection: Math.max(0, Math.round(d.time?.section ?? 0)),
     }
     this.#location = loc
@@ -216,6 +316,7 @@ export class Reader {
   }
 
   #onLoad({ doc, index }: { doc: Document; index: number }): void {
+    this.#tint(doc)
     const frame = doc.defaultView?.frameElement as HTMLElement | null
     doc.addEventListener('click', (e: MouseEvent) => {
       if (e.defaultPrevented || (e.target as Element | null)?.closest?.('a[href]')) return
@@ -238,6 +339,13 @@ export class Reader {
     this.#emit('load', { index })
   }
 }
+
+/**
+ * Progress at the start of page `index` (0-based) of `total`; the last page
+ * counts as finished.
+ */
+export const pageFraction = (index: number, total: number): number =>
+  total <= 1 || index >= total - 1 ? 1 : Math.max(0, index) / total
 
 const langString = (x: unknown): string => {
   if (!x) return ''

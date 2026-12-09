@@ -1,12 +1,12 @@
 import { urls } from '@qingjian/api'
-import { Reader, type Location, type TOCItem } from '@qingjian/reader'
+import { Reader, type Location, type Spread, type TOCItem, type Zoom } from '@qingjian/reader'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AppearanceControls } from '../components/AppearanceControls'
+import { AppearanceControls, ThemeControls } from '../components/AppearanceControls'
 import { Icon } from '../components/Icon'
-import { api, unwrap } from '../lib/api'
+import { api, putCover, unwrap } from '../lib/api'
 import { percent } from '../lib/format'
 import { bookQuery, keys, useBookmarks, useSaveProgress } from '../lib/queries'
 import { useSettings, useUI } from '../lib/store'
@@ -23,7 +23,7 @@ export function ReaderPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { data: book, error: bookError } = useQuery(bookQuery(bookId))
-  const { reader: theme, flow, setReader, deviceId } = useSettings()
+  const { reader: theme, flow, setReader, deviceId, pdf: pdfView, setPDF } = useSettings()
   const showToast = useUI((u) => u.showToast)
   const save = useSaveProgress(bookId)
   const { data: bm } = useBookmarks(bookId)
@@ -33,6 +33,8 @@ export function ReaderPage() {
   const [loc, setLoc] = useState<Location | null>(null)
   const [toc, setToc] = useState<TOCItem[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  /** Fixed-layout book (PDF): real pages, zoom instead of font settings. */
+  const [fixed, setFixed] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
   const [tab, setTab] = useState<'toc' | 'bookmarks' | 'notes'>('toc')
   const [immersive, setImmersive] = useState(false)
@@ -72,6 +74,9 @@ export function ReaderPage() {
       maxInlineSize: 680,
     })
     engineRef.current = engine
+    const { zoom, spread } = useSettings.getState().pdf
+    engine.setZoom(zoom)
+    void engine.setSpread(spread)
     let cancelled = false
     engine.on('relocate', (l) => {
       setLoc(l)
@@ -86,11 +91,13 @@ export function ReaderPage() {
     })
     engine.on('key', ({ key }) => onKeyRef.current(key))
     engine
-      .open(urls.file(book.id), { lastLocation: book.progress?.locator })
+      .open(urls.file(book.id), { lastLocation: book.progress?.locator, format: book.format })
       .then(() => {
         if (cancelled) return
         setToc(engine.toc)
+        setFixed(engine.fixedLayout)
         setState('ready')
+        if (book.format === 'pdf' && !book.hasCover) void uploadCover(book.id, engine, qc)
       })
       .catch((e: unknown) => {
         console.error(e)
@@ -117,6 +124,8 @@ export function ReaderPage() {
     }
   }, [theme.name])
   useEffect(() => engineRef.current?.setLayout({ flow }), [flow])
+  useEffect(() => engineRef.current?.setZoom(pdfView.zoom), [pdfView.zoom])
+  useEffect(() => void engineRef.current?.setSpread(pdfView.spread), [pdfView.spread])
   useEffect(() => {
     const onHide = () => document.visibilityState === 'hidden' && flushRef.current()
     document.addEventListener('visibilitychange', onHide)
@@ -134,6 +143,15 @@ export function ReaderPage() {
     else if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') void e?.next()
     else if (key === 'Escape') setPanel(null)
     else if (meta && key.toLowerCase() === 'b') setPanel((p) => (p === 'toc' ? null : 'toc'))
+    else if (e?.fixedLayout && (key === '+' || key === '=')) zoomBy(1.25)
+    else if (e?.fixedLayout && key === '-') zoomBy(0.8)
+    else if (e?.fixedLayout && key === '0') setPDF({ zoom: 'fit-page' })
+  }
+  const zoomBy = (factor: number) => {
+    const e = engineRef.current
+    if (!e) return
+    e.zoomBy(factor)
+    setPDF({ zoom: e.zoom })
   }
   const onKeyRef = useRef(onKey)
   onKeyRef.current = onKey
@@ -173,7 +191,7 @@ export function ReaderPage() {
 
   return (
     <div
-      className={`${s.reader} rd-${theme.name} ${night ? 'dark' : ''} ${immersive ? s.immersive : ''}`}
+      className={`${s.reader} rd-${theme.name} ${night ? 'dark' : ''} ${immersive ? s.immersive : ''} ${fixed ? s.fixed : ''}`}
       data-testid="reader"
     >
       <div className={s.top}>
@@ -251,6 +269,9 @@ export function ReaderPage() {
             ))}
           </div>
           <div className="drawer-body">
+            {tab === 'toc' && state === 'ready' && !toc.length ? (
+              <div className={s.empty}>{t('reader.noToc')}</div>
+            ) : null}
             {tab === 'toc'
               ? toc.map((it, i) => {
                   const cur = !!currentHref && it.href === currentHref
@@ -296,13 +317,29 @@ export function ReaderPage() {
 
         {panel === 'settings' ? (
           <div className={`pop ${s.popover}`} role="dialog" aria-label={t('reader.settings')}>
-            <AppearanceControls />
+            {fixed ? (
+              <PDFControls
+                zoom={pdfView.zoom}
+                spread={pdfView.spread}
+                onZoom={(zoom) => setPDF({ zoom })}
+                onZoomBy={zoomBy}
+                onSpread={(spread) => setPDF({ spread })}
+              />
+            ) : (
+              <AppearanceControls />
+            )}
           </div>
         ) : null}
       </div>
 
       <div className={s.foot}>
-        <span>{loc?.totalPages ? t('reader.page', { page: loc.page }) : '\u00a0'}</span>
+        <span data-testid="page-label">
+          {!loc?.totalPages
+            ? '\u00a0'
+            : fixed
+              ? t('reader.pageOf', { page: loc.page, total: loc.totalPages })
+              : t('reader.page', { page: loc.page })}
+        </span>
         <input
           type="range"
           className="range"
@@ -322,7 +359,69 @@ export function ReaderPage() {
           aria-label="progress"
           data-testid="progress"
         />
-        <span>{t('reader.percentLeft', { percent: pct, minutes: loc?.minutesLeftInSection ?? 0 })}</span>
+        <span data-testid="percent">
+          {fixed
+            ? `${pct}%`
+            : t('reader.percentLeft', { percent: pct, minutes: loc?.minutesLeftInSection ?? 0 })}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/** Uploads page 1 of a PDF as its shelf cover (the server cannot render PDFs). */
+async function uploadCover(id: string, engine: Reader, qc: ReturnType<typeof useQueryClient>) {
+  try {
+    const blob = await engine.cover()
+    if (!blob) return
+    await putCover(id, blob)
+    void qc.invalidateQueries({ queryKey: keys.books })
+  } catch (e) {
+    console.warn('cover', e)
+  }
+}
+
+function PDFControls(props: {
+  zoom: Zoom
+  spread: Spread
+  onZoom(z: Zoom): void
+  onZoomBy(f: number): void
+  onSpread(s: Spread): void
+}) {
+  const { t } = useTranslation()
+  const { zoom, spread } = props
+  return (
+    <div data-testid="pdf-controls">
+      <ThemeControls first />
+      <div className="set-label">{t('reader.pdf.layout')}</div>
+      <div className="segc">
+        {(['none', 'auto'] as const).map((v) => (
+          <button key={v} className={spread === v ? 'on' : ''} onClick={() => props.onSpread(v)}>
+            {t(v === 'none' ? 'reader.pdf.single' : 'reader.pdf.double')}
+          </button>
+        ))}
+      </div>
+      <div className="set-label">{t('reader.pdf.fit')}</div>
+      <div className="segc">
+        {(['fit-page', 'fit-width'] as const).map((v) => (
+          <button key={v} className={zoom === v ? 'on' : ''} onClick={() => props.onZoom(v)}>
+            {t(v === 'fit-page' ? 'reader.pdf.fitPage' : 'reader.pdf.fitWidth')}
+          </button>
+        ))}
+      </div>
+      <div className="set-label">{t('reader.pdf.zoom')}</div>
+      <div className="fs-row">
+        <button className="step" onClick={() => props.onZoomBy(0.8)} aria-label={t('reader.pdf.zoomOut')}>
+          −
+        </button>
+        <div className="val" data-testid="zoom">
+          {typeof zoom === 'number'
+            ? `${Math.round(zoom * 100)}%`
+            : t(zoom === 'fit-page' ? 'reader.pdf.fitPage' : 'reader.pdf.fitWidth')}
+        </div>
+        <button className="step" onClick={() => props.onZoomBy(1.25)} aria-label={t('reader.pdf.zoomIn')}>
+          +
+        </button>
       </div>
     </div>
   )

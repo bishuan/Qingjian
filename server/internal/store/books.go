@@ -167,6 +167,17 @@ func (s *Store) MoveBook(ctx context.Context, id, libraryID, path string, size, 
 	return err
 }
 
+// SetCoverIfMissing sets the cover of a book that has none. It reports
+// whether the book was updated.
+func (s *Store) SetCoverIfMissing(ctx context.Context, id, coverID string) (bool, error) {
+	res, err := s.w.ExecContext(ctx, `UPDATE books SET cover_id = ?, updated_at = ? WHERE id = ? AND cover_id = ''`, coverID, Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // TouchBook updates size/mtime of an unchanged-content file and clears missing.
 func (s *Store) TouchBook(ctx context.Context, id string, size, modTime int64) error {
 	_, err := s.w.ExecContext(ctx, `UPDATE books SET size = ?, mod_time = ?, missing = 0 WHERE id = ?`, size, modTime, id)

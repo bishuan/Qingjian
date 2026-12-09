@@ -136,7 +136,11 @@ export interface paths {
         };
         /** Cover thumbnail (JPEG, 600px wide) */
         get: operations["getCover"];
-        put?: never;
+        /**
+         * Provide a cover for a book that has none
+         * @description PDF covers are rendered by the client (pdf.js decodes JPEG 2000 / JBIG2 scans the server cannot) and uploaded here once. Accepts JPEG, PNG or WebP up to 5 MiB; refused with 409 when the book already has a cover.
+         */
+        put: operations["setCover"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1219,6 +1223,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    setCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
             };
         };
     };

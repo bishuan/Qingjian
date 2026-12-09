@@ -158,6 +158,8 @@ func serveFile(ctx huma.Context, p, name, mime, etag string, maxAge time.Duratio
 	http.ServeContent(w, r, name, st.ModTime(), f)
 }
 
+const maxCoverBytes = 5 << 20
+
 var formatMime = map[string]string{
 	"epub": "application/epub+zip",
 	"txt":  "text/plain; charset=utf-8",
@@ -241,6 +243,33 @@ func (h *handlers) registerBooks(a huma.API) {
 			return &huma.StreamResponse{Body: func(hc huma.Context) {
 				serveFile(hc, p, "cover.jpg", "image/jpeg", b.CoverID, 7*24*time.Hour)
 			}}, nil
+		})
+
+	huma.Register(a, huma.Operation{OperationID: "setCover", Method: http.MethodPut, Path: "/api/books/{id}/cover",
+		Summary:     "Provide a cover for a book that has none",
+		Description: "PDF covers are rendered by the client (pdf.js decodes JPEG 2000 / JBIG2 scans the server cannot) and uploaded here once. Accepts JPEG, PNG or WebP up to 5 MiB; refused with 409 when the book already has a cover.",
+		Tags:        tags, Security: secUser, MaxBodyBytes: maxCoverBytes, DefaultStatus: http.StatusNoContent},
+		func(ctx context.Context, in *struct {
+			ID      string `path:"id"`
+			RawBody []byte `contentType:"image/jpeg"`
+		}) (*struct{}, error) {
+			b, err := h.loadBook(ctx, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			if b.CoverID != "" {
+				return nil, huma.Error409Conflict("这本书已有封面")
+			}
+			if len(in.RawBody) == 0 {
+				return nil, huma.Error400BadRequest("空的图片")
+			}
+			if err := library.SaveCover(h.d.Covers, b.FileHash, in.RawBody); err != nil {
+				return nil, huma.Error422UnprocessableEntity("无法识别的图片", err)
+			}
+			if _, err := h.d.Store.SetCoverIfMissing(ctx, b.ID, b.FileHash); err != nil {
+				return nil, internal(h.d, err)
+			}
+			return nil, nil
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "getBookFile", Method: http.MethodGet, Path: "/api/books/{id}/file",

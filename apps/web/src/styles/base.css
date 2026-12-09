@@ -400,7 +400,7 @@ a {
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: 0.05em;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .cover i {
   position: relative;

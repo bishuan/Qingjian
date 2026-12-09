@@ -1,5 +1,5 @@
 import type { ReadMode } from '@qingjian/comic'
-import { DEFAULT_THEME, type Flow, type ReaderTheme } from '@qingjian/reader'
+import { DEFAULT_THEME, type Flow, type ReaderTheme, type Spread, type Zoom } from '@qingjian/reader'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
@@ -11,6 +11,8 @@ export interface Settings {
   reader: ReaderTheme
   flow: Flow
   comic: { bg: ComicBg; double: boolean; fit: ComicFit }
+  /** Fixed-layout (PDF) view: zoom and one/two pages. */
+  pdf: { zoom: Zoom; spread: Spread }
   /** Reading mode remembered per work (F-CM-02). */
   comicModes: Record<string, ReadMode>
   /** Device id sent with progress updates. */
@@ -19,6 +21,7 @@ export interface Settings {
   setReader(p: Partial<ReaderTheme>): void
   setFlow(f: Flow): void
   setComic(p: Partial<Settings['comic']>): void
+  setPDF(p: Partial<Settings['pdf']>): void
   setComicMode(bookId: string, m: ReadMode): void
 }
 
@@ -34,15 +37,22 @@ export const useSettings = create<Settings>()(
       reader: DEFAULT_THEME,
       flow: 'paginated',
       comic: { bg: 'black', double: true, fit: 'screen' },
+      pdf: { zoom: 'fit-page', spread: 'auto' },
       comicModes: {},
       deviceId: newDeviceId(),
       setDarkMode: (darkMode) => set({ darkMode }),
       setReader: (p) => set((s) => ({ reader: { ...s.reader, ...p } })),
       setFlow: (flow) => set({ flow }),
       setComic: (p) => set((s) => ({ comic: { ...s.comic, ...p } })),
+      setPDF: (p) => set((s) => ({ pdf: { ...s.pdf, ...p } })),
       setComicMode: (id, m) => set((s) => ({ comicModes: { ...s.comicModes, [id]: m } })),
     }),
-    { name: 'qingjian.settings', version: 1 },
+    {
+      name: 'qingjian.settings',
+      version: 1,
+      // Settings saved before a key existed keep its default.
+      merge: (saved, current) => ({ ...current, ...(saved as Partial<Settings>) }),
+    },
   ),
 )
 
