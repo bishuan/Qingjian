@@ -13,7 +13,7 @@ import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-export const FOLIATE_DIR = normalize(join(HERE, '../../vendor/foliate-js'))
+export const FOLIATE_DIR = normalize(join(HERE, 'vendor/foliate-js'))
 const PDFJS_DIST = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
 /** Extra pdf.js assets: URL path under the foliate base → directory on disk. */
 const PDFJS_EXTRAS = {
@@ -78,7 +78,7 @@ export function foliate({ base = '/foliate/' } = {}) {
     configResolved(cfg) {
       outDir = join(cfg.root, cfg.build.outDir)
       if (!existsSync(join(FOLIATE_DIR, 'view.js'))) {
-        throw new Error('vendor/foliate-js is empty: run `git submodule update --init`')
+        throw new Error('packages/reader/vendor/foliate-js is empty: run `git submodule update --init`')
       }
       checkPDFJSVersion()
     },

@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage build of the single Qingjian binary (Web UI embedded).
 # Multi-arch: docker buildx build --platform linux/amd64,linux/arm64 -f deploy/Dockerfile .
+# Build context is the repository root; its ignore file is deploy/Dockerfile.dockerignore.
 # The Go stage cross-compiles natively (CGO disabled), so no emulation is needed.
 
 ARG GO_VERSION=1.27
@@ -10,7 +11,7 @@ ARG NODE_VERSION=22
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS web
 WORKDIR /src
 RUN corepack enable
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json eslint.config.js ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY apps/web/package.json apps/web/
 COPY packages/api/package.json packages/api/
 COPY packages/comic/package.json packages/comic/
@@ -20,21 +21,21 @@ COPY packages/tokens/package.json packages/tokens/
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
 COPY apps apps
 COPY packages packages
-COPY vendor/foliate-js vendor/foliate-js
 RUN pnpm build
 
 # ---- Go binary ----
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS server
 ARG TARGETOS TARGETARCH VERSION=0.1.0
 WORKDIR /src
-COPY go.mod go.sum go.work ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY server/go.mod server/go.sum server/
+RUN --mount=type=cache,target=/go/pkg/mod cd server && go mod download
 COPY server server
 COPY --from=web /src/apps/web/dist server/internal/webui/dist
+WORKDIR /src/server
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X github.com/bishuan/Qingjian/server/pkg/engine.Version=${VERSION}" \
-      -o /out/qingjian ./server/cmd/qingjian
+      -o /out/qingjian ./cmd/qingjian
 
 # ---- runtime ----
 FROM alpine:3.22

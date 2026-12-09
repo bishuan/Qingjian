@@ -9,7 +9,7 @@ export default tseslint.config(
     ignores: [
       '**/dist/**',
       '**/node_modules/**',
-      'vendor/**',
+      '**/vendor/**',
       'server/**',
       'packages/api/src/schema.d.ts',
       '**/*.config.js',

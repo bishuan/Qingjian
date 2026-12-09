@@ -1,3 +1,6 @@
 packages:
   - apps/*
   - packages/*
+
+# Was .npmrc (auto-install-peers=true); also pnpm's default.
+autoInstallPeers: true

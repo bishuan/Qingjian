@@ -1,3 +1,3 @@
-[submodule "vendor/foliate-js"]
-	path = vendor/foliate-js
+[submodule "packages/reader/vendor/foliate-js"]
+	path = packages/reader/vendor/foliate-js
 	url = https://github.com/johnfactotum/foliate-js

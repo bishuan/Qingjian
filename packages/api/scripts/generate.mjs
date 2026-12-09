@@ -1,6 +1,6 @@
 // Regenerates src/schema.d.ts from openapi.json.
 // With --from-server, first re-exports openapi.json from the Go server
-// (`go run ./server/cmd/qingjian openapi`), so the TS types always match the
+// (`go run ./cmd/qingjian openapi` in server/), so the TS types always match the
 // handlers. CI runs this and fails if the committed files differ.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -12,9 +12,9 @@ const pkg = join(dirname(fileURLToPath(import.meta.url)), '..')
 const specPath = join(pkg, 'openapi.json')
 
 if (process.argv.includes('--from-server')) {
-  const repo = join(pkg, '../..')
-  const spec = execFileSync('go', ['run', './server/cmd/qingjian', 'openapi'], {
-    cwd: repo,
+  const server = join(pkg, '../../server')
+  const spec = execFileSync('go', ['run', './cmd/qingjian', 'openapi'], {
+    cwd: server,
     maxBuffer: 32 << 20,
   })
   writeFileSync(specPath, spec)

@@ -16,31 +16,35 @@ jobs:
   go:
     name: Go · test & lint
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-          cache: true
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - name: sqlc generated code is up to date
         env:
           SQLC_VERSION: 1.31.1
         run: |
           curl -sSfL "https://github.com/sqlc-dev/sqlc/releases/download/v${SQLC_VERSION}/sqlc_${SQLC_VERSION}_linux_amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP" sqlc
-          (cd server && "$RUNNER_TEMP/sqlc" generate)
-          git diff --exit-code server/internal/store/sqlcdb
-          test -z "$(git status --porcelain server/internal/store/sqlcdb)"
+          "$RUNNER_TEMP/sqlc" generate
+          git diff --exit-code internal/store/sqlcdb
+          test -z "$(git status --porcelain internal/store/sqlcdb)"
       - name: go vet
-        run: go vet ./server/...
+        run: go vet ./...
       - name: go test
-        run: go test -race -count=1 ./server/...
+        run: go test -race -count=1 ./...
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:
           version: latest
-          args: ./server/...
+          working-directory: server
+          args: ./...
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./server/...
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   web:
     name: Web · lint, test & build
@@ -51,8 +55,8 @@ jobs:
           submodules: recursive
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-          cache: true
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -78,8 +82,8 @@ jobs:
           submodules: recursive
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-          cache: true
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

@@ -1,0 +1,14 @@
+# Ignore file for deploy/Dockerfile (BuildKit reads <Dockerfile>.dockerignore);
+# the build context is the repository root.
+**/node_modules
+**/dist
+!server/internal/webui/dist/.gitkeep
+**/.git
+**/.turbo
+bin
+data
+tmp
+screenshots
+e2e-results
+e2e
+examples

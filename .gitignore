@@ -11,6 +11,17 @@ bin/
 *.tsbuildinfo
 .turbo/
 coverage/
+.eslintcache
+
+# go: stray binaries from `go build` in server/, test/profile output,
+# local workspace files (server/ is a standalone module)
+/server/qingjian
+/server/cmd/qingjian/qingjian
+*.test
+*.out
+*.prof
+go.work
+go.work.sum
 
 # runtime data
 /data/
@@ -40,3 +51,9 @@ test-results/
 # python
 __pycache__/
 *.pyc
+.venv/
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*

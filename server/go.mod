@@ -1,4 +1,4 @@
-module github.com/bishuan/Qingjian
+module github.com/bishuan/Qingjian/server
 
 go 1.27.5
 
