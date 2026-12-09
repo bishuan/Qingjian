@@ -1,0 +1,133 @@
+<p align="center">
+  <img src="apps/web/public/favicon.svg" width="88" height="88" alt="青简 logo" />
+</p>
+
+<h1 align="center">青简</h1>
+
+<p align="center">读得慢一点 · 想得深一点<br/>开源、可自托管的小说与漫画阅读器</p>
+
+<p align="center">
+  <a href="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml/badge.svg" /></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue" /></a>
+  <a href="https://github.com/bishuan/Qingjian/pkgs/container/qingjian"><img alt="Docker" src="https://img.shields.io/badge/docker-ghcr.io%2Fbishuan%2Fqingjian-2C47B5" /></a>
+</p>
+
+<p align="center"><b>中文</b> · <a href="README.en.md">English</a></p>
+
+---
+
+青简把本地书库里的**小说、专业书和漫画**放进同一个书架：一条 `docker run` 跑在你的 NAS / VPS / 本机上，书籍和阅读记录只存在你自己的服务器里，默认不发出任何遥测。
+
+> 当前版本：**v0.1（M1 · 能读）**。AI 助读、划线笔记、听书、App 与桌面端在后续里程碑推出，见 [路线图](#路线图)。
+
+## 截图
+
+| 书架 | 小说阅读 |
+|---|---|
+| ![书架](docs/images/shelf.png) | ![阅读页](docs/images/reader.png) |
+| **日漫 · 双页（从右到左）** | **条漫 · 上下滑动** |
+| ![日漫双页](docs/images/comic-manga.jpg) | ![条漫](docs/images/comic-webtoon.jpg) |
+
+<!-- 截图位：更新界面后用 `make e2e` 重新生成，然后挑选替换 docs/images/ 下的图片 -->
+
+## 功能（M1）
+
+- **书架**：继续阅读卡片、今日阅读环形进度、全部 / 在读 / 漫画 / 小说 / 专业 / 已读完筛选、⌘K 搜索、无封面时自动生成纯色字体封面、专业书与日漫 / 彩漫 / 条漫角标。
+- **书库**：在设置里添加服务器上的书籍目录；fsnotify 实时监听 + 定时全量校验（适配 NAS 网络盘）；按内容哈希去重，文件改名 / 移动后阅读进度不丢。
+- **格式**：EPUB（OPF 元数据、目录、封面）、TXT（自动识别 UTF-8 / GBK / Big5 与章节，服务端转为 EPUB）、CBZ / ZIP 漫画（ComicInfo.xml、按子文件夹或「第 N 话 / Ch.N」分话）、PDF（基本信息，客户端用 pdf.js 渲染）。
+- **小说阅读**：基于 [foliate-js](https://github.com/johnfactotum/foliate-js)；纸白 / 护眼 / 羊皮 / 夜间四种主题，字号 14–26、宋体 / 楷体 / 黑体、三档行距、翻页或滚动；目录与书签；进度以 EPUB CFI 记录并同步到服务端。
+- **漫画阅读**：条漫 / 翻页 / 日漫三种模式（每部作品单独记住，高宽比 ≥ 2.5 自动判为条漫、日文元数据自动判为日漫），单页 / 双页（日漫右页在前），30 / 40 / 30 点击区与 1.8 秒引导、反向页码滑杆、缩略图条、选话、预加载后 5 页；服务端按宽度缩放并缓存页面。
+- **安全**：首次启动引导创建管理员；argon2id 密码；会话令牌只存哈希；登录限流；书籍内容在 iframe 中渲染，CSP 禁止书内脚本；书库路径防穿越。
+- **部署**：单个 Go 二进制（Web 界面内嵌）同一端口提供 Web 与 API；SQLite（WAL，纯 Go 无 CGO）；amd64 / arm64 镜像。
+
+## 快速开始
+
+### Docker（推荐）
+
+```bash
+docker run -d --name qingjian -p 8080:8080 \
+  -v /volume1/books:/books:ro \
+  -v /volume1/qingjian:/data \
+  ghcr.io/bishuan/qingjian:latest
+```
+
+打开 <http://localhost:8080>，按引导创建管理员账号。挂载到 `/books` 的目录会自动登记为书库，也可以在「设置 → 书库管理」里添加其他目录。
+
+或者使用仓库里的 [`docker-compose.yml`](docker-compose.yml)（默认挂载示例书库）：
+
+```bash
+docker compose up -d
+```
+
+### 二进制
+
+```bash
+QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
+```
+
+### 配置
+
+环境变量优先，其次读取 `<数据目录>/config.yaml`（Docker 中为 `/data/config.yaml`，示例见 [`deploy/config.example.yaml`](deploy/config.example.yaml)）。
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `QJ_LISTEN` | `:8080` | 监听地址 |
+| `QJ_DATA_DIR` | `./data`（Docker：`/data`） | 数据库、封面、缓存所在目录 |
+| `QJ_CONFIG` | `<数据目录>/config.yaml` | 配置文件路径 |
+| `QJ_CACHE_DIR` | `<数据目录>/cache` | 页面缩放与 TXT 转换缓存 |
+| `QJ_LIBRARIES` | 空（Docker：`/books`） | 启动时自动登记的书库目录，多个用 `:` 分隔 |
+| `QJ_SCAN_INTERVAL` | `30m` | 定时全量校验间隔，`0` 关闭 |
+| `QJ_WATCH` | `true` | 是否用 fsnotify 监听文件变化 |
+| `QJ_MULTI_USER` | `false` | 多用户模式（默认单用户） |
+| `QJ_SESSION_TTL` | `720h` | 登录有效期 |
+| `QJ_SECURE_COOKIES` | `false` | 在 HTTPS 反向代理后面时设为 `true` |
+| `QJ_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+
+HTTPS 建议交给反向代理，见 [`deploy/Caddyfile.example`](deploy/Caddyfile.example) 与 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)。
+
+## 开发
+
+需要 Go ≥ 1.26、Node 22、pnpm。
+
+```bash
+git clone --recurse-submodules https://github.com/bishuan/Qingjian.git
+cd Qingjian
+make deps      # 拉取 foliate-js 子模块并安装依赖
+make dev       # Go 服务端 :8080 + Vite :5173（自动挂载 examples/library）
+make test      # go test + vitest
+make build     # 构建 Web 并嵌入，产出 bin/qingjian
+```
+
+| 目录 | 内容 |
+|---|---|
+| `server/` | Go 服务端：`cmd/qingjian` 入口，`internal/*` 各模块，`pkg/engine` 可供桌面端内嵌的服务端核心 |
+| `apps/web/` | React 19 + Vite + TanStack Router / Query + Zustand |
+| `packages/reader/` | 阅读引擎：foliate-js 适配层（主题、CSP、事件） |
+| `packages/comic/` | 漫画翻页逻辑（方向、双页、条漫判定、点击区） |
+| `packages/api/` | 由 OpenAPI 生成的 TS 类型与客户端（`make openapi` 重新生成） |
+| `packages/tokens/` | 设计 Token → CSS 变量 |
+| `packages/i18n/` | 中文（默认）/ 英文文案 |
+| `vendor/foliate-js/` | git submodule（锁定 commit） |
+| `examples/library/` | 示例书库：鲁迅《呐喊》选篇（EPUB）、朱自清《背影》（TXT）、三部原创示例漫画（CBZ） |
+| `deploy/` | Dockerfile、反向代理与配置示例 |
+| `docs/` | PRD、DRD、技术方案 |
+
+API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.json`）。
+
+贡献方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 路线图
+
+| 里程碑 | 内容 |
+|---|---|
+| **M1 · 能读**（当前） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
+| M2 · 读懂 | AI 助读（OpenAI 兼容接口）、划线、笔记、灵感、导出 Markdown |
+| M3 · 能听 | 系统语音与云端音色、句子高亮 |
+| M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线 |
+| M5 · 进阶 | 漫画 AI 翻译、框选问 AI、术语标注 |
+
+## 致谢与许可
+
+- 阅读引擎：[foliate-js](https://github.com/johnfactotum/foliate-js)（MIT）。
+- 示例书库中的文字作品均为公有领域，文本取自[中文维基文库](https://zh.wikisource.org/)；示例漫画为本项目原创（AI 生成画面），仅用于演示。
+- 青简以 [GNU AGPL-3.0](LICENSE) 发布。

@@ -1,0 +1,133 @@
+<p align="center">
+  <img src="apps/web/public/favicon.svg" width="88" height="88" alt="Qingjian logo" />
+</p>
+
+<h1 align="center">Qingjian 青简</h1>
+
+<p align="center">Read slower · think deeper<br/>An open-source, self-hosted reader for novels and comics</p>
+
+<p align="center">
+  <a href="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml/badge.svg" /></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue" /></a>
+  <a href="https://github.com/bishuan/Qingjian/pkgs/container/qingjian"><img alt="Docker" src="https://img.shields.io/badge/docker-ghcr.io%2Fbishuan%2Fqingjian-2C47B5" /></a>
+</p>
+
+<p align="center"><a href="README.md">中文</a> · <b>English</b></p>
+
+---
+
+Qingjian puts the **novels, technical books and comics** in your own folders on one shelf. One `docker run` on your NAS, VPS or laptop; books and reading data stay on your server, and nothing is sent anywhere by default.
+
+> Current release: **v0.1 (M1 — "Read")**. AI-assisted reading, highlights and notes, text-to-speech, mobile and desktop apps come in later milestones — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
+
+## Screenshots
+
+| Library | Reading |
+|---|---|
+| ![Library](docs/images/shelf.png) | ![Reader](docs/images/reader.png) |
+| **Manga · two-page spread, right to left** | **Webtoon · vertical scroll** |
+| ![Manga](docs/images/comic-manga.jpg) | ![Webtoon](docs/images/comic-webtoon.jpg) |
+
+<!-- Screenshot slots: regenerate with `make e2e` and replace the files in docs/images/ -->
+
+## Features (M1)
+
+- **Library shelf** — continue-reading card, today's reading ring, filters (all / reading / comics / fiction / pro / finished), ⌘K search, generated covers for books without one, badges for pro books and manga / colour / webtoon comics.
+- **Libraries** — add folders on the server; fsnotify watching plus a periodic full scan (network drives on NAS often miss inotify); de-duplication by content hash, so renaming or moving a file keeps your progress.
+- **Formats** — EPUB (OPF metadata, TOC, cover), TXT (UTF-8 / GBK / Big5 and chapter detection; converted to EPUB on the server), CBZ / ZIP comics (ComicInfo.xml, episodes from sub-folders or "第N话 / Ch.N" names), PDF (basic metadata; rendered client-side by pdf.js).
+- **Novel reader** — built on [foliate-js](https://github.com/johnfactotum/foliate-js); paper / green / sepia / night themes, font size 14–26, serif / kai / sans fonts, three line spacings, paged or scrolled; contents and bookmarks; positions stored as EPUB CFIs and synced to the server.
+- **Comic reader** — webtoon / paged / manga modes (remembered per work; aspect ratio ≥ 2.5 selects webtoon, Japanese metadata selects manga), single or double page (manga shows the right page first), 30 / 40 / 30 tap zones with a 1.8 s guide, reversed slider in manga mode, thumbnails, episode list, preloading of the next 5 pages; pages are scaled and cached by width on the server.
+- **Security** — first-run admin setup; argon2id passwords; only hashes of session tokens are stored; login rate limiting; book content renders in iframes under a CSP that blocks book scripts; library paths are confined against traversal.
+- **Deployment** — a single Go binary (Web UI embedded) serves Web and API on one port; SQLite in WAL mode (pure Go, no CGO); amd64 / arm64 images.
+
+## Quick start
+
+### Docker (recommended)
+
+```bash
+docker run -d --name qingjian -p 8080:8080 \
+  -v /volume1/books:/books:ro \
+  -v /volume1/qingjian:/data \
+  ghcr.io/bishuan/qingjian:latest
+```
+
+Open <http://localhost:8080> and create the administrator account. The folder mounted at `/books` is registered automatically; add more under Settings → Libraries.
+
+Or use [`docker-compose.yml`](docker-compose.yml) (mounts the example library):
+
+```bash
+docker compose up -d
+```
+
+### Binary
+
+```bash
+QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
+```
+
+### Configuration
+
+Environment variables win over `<data dir>/config.yaml` (`/data/config.yaml` in Docker; see [`deploy/config.example.yaml`](deploy/config.example.yaml)).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `QJ_LISTEN` | `:8080` | Listen address |
+| `QJ_DATA_DIR` | `./data` (Docker: `/data`) | Database, covers and cache |
+| `QJ_CONFIG` | `<data dir>/config.yaml` | Config file |
+| `QJ_CACHE_DIR` | `<data dir>/cache` | Scaled pages and TXT conversions |
+| `QJ_LIBRARIES` | empty (Docker: `/books`) | Folders registered at start-up, `:`-separated |
+| `QJ_SCAN_INTERVAL` | `30m` | Periodic full scan, `0` disables |
+| `QJ_WATCH` | `true` | Watch folders with fsnotify |
+| `QJ_MULTI_USER` | `false` | Multi-user mode (single-user by default) |
+| `QJ_SESSION_TTL` | `720h` | Session lifetime |
+| `QJ_SECURE_COOKIES` | `false` | Set to `true` behind an HTTPS reverse proxy |
+| `QJ_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+
+Put HTTPS in a reverse proxy: [`deploy/Caddyfile.example`](deploy/Caddyfile.example), [`deploy/nginx.conf.example`](deploy/nginx.conf.example).
+
+## Development
+
+Requires Go ≥ 1.26, Node 22 and pnpm.
+
+```bash
+git clone --recurse-submodules https://github.com/bishuan/Qingjian.git
+cd Qingjian
+make deps      # foliate-js submodule + JS dependencies
+make dev       # Go server on :8080 + Vite on :5173 (serves examples/library)
+make test      # go test + vitest
+make build     # build the Web UI, embed it, produce bin/qingjian
+```
+
+| Path | Contents |
+|---|---|
+| `server/` | Go server: `cmd/qingjian` entry point, `internal/*` modules, `pkg/engine` (embeddable server core for the desktop app) |
+| `apps/web/` | React 19 + Vite + TanStack Router / Query + Zustand |
+| `packages/reader/` | Reading engine: adapter over foliate-js (themes, CSP, events) |
+| `packages/comic/` | Comic paging rules (direction, spreads, webtoon detection, tap zones) |
+| `packages/api/` | TS types and client generated from OpenAPI (`make openapi`) |
+| `packages/tokens/` | Design tokens → CSS variables |
+| `packages/i18n/` | Chinese (default) / English strings |
+| `vendor/foliate-js/` | git submodule, pinned commit |
+| `examples/library/` | Sample library: Lu Xun (EPUB), Zhu Ziqing (TXT), three original sample comics (CBZ) |
+| `deploy/` | Dockerfile, reverse-proxy and config examples |
+| `docs/` | PRD, design requirements, architecture (Chinese) |
+
+API reference: `/api/docs` on a running server (OpenAPI 3.1 at `/api/openapi.json`).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute.
+
+## Roadmap
+
+| Milestone | Scope |
+|---|---|
+| **M1 · Read** (current) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
+| M2 · Understand | AI-assisted reading (OpenAI-compatible), highlights, notes, ideas, Markdown export |
+| M3 · Listen | System and cloud voices, sentence highlighting |
+| M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline |
+| M5 · Beyond | AI comic translation, ask-AI on a panel, term annotations |
+
+## Credits & license
+
+- Reading engine: [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT).
+- Texts in the example library are in the public domain, taken from [Chinese Wikisource](https://zh.wikisource.org/); the sample comics are original to this project (AI-generated art), for demonstration only.
+- Qingjian is released under the [GNU AGPL-3.0](LICENSE).

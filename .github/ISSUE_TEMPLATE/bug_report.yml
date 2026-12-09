@@ -1,0 +1,47 @@
+name: Bug 报告 / Bug report
+description: 某个功能没有按预期工作 · Something is not working
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！安全问题请不要在这里提交，见 SECURITY.md。
+        Thanks! Do not report security issues here — see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 · What happened
+      description: 以及你期望发生什么 · and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 · Steps to reproduce
+      placeholder: |
+        1. 打开 …
+        2. 点击 …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本 · Version
+      description: 设置 → 账号 中的版本号，或镜像 tag
+    validations:
+      required: true
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: 部署方式 · Deployment
+      options: [Docker, 二进制 Binary, 源码 From source, 其他 Other]
+  - type: input
+    id: browser
+    attributes:
+      label: 浏览器 · Browser
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图 · Logs / screenshots
+      description: 服务端日志（QJ_LOG_LEVEL=debug）或浏览器控制台输出
+      render: text

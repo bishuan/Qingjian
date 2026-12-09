@@ -1,0 +1,296 @@
+---
+title: 青简 · 阅读器
+subtitle: 技术方案
+version: v1.0
+date: 2026-12-09
+---
+
+# 1. 文档信息
+
+| 项目 | 内容 |
+|---|---|
+| 文档类型 | 技术方案（架构与选型） |
+| 版本 / 日期 | v1.0 · 2026-12-09 |
+| 对应文档 | 青简-PRD v1.1、青简-DRD v1.1、UI 设计规范 v1.0 |
+| 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
+| 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
+
+# 2. 目标与约束
+
+| 目标 | 技术含义 |
+|---|---|
+| 开源可自托管 | 一条 `docker run` 就能跑起来；单二进制；能在低配 NAS（ARM64、1GB 内存）上运行 |
+| 本地优先 | 客户端断网时可读、可记笔记，联网后再同步；服务端不在线时客户端也能用 |
+| 五端一致 | Web、iOS、Android、Windows / macOS / Linux 桌面共用阅读引擎、业务逻辑和设计 Token |
+| 隐私 | 书籍和笔记只存放在用户自己的服务器；AI / TTS Key 加密存储；默认不发出任何遥测 |
+| 可贡献 | 单仓库，一条命令起开发环境，接口有类型约束，测试覆盖关键路径 |
+
+# 3. 总体架构
+
+<div class="arch">
+<div class="row"><div class="box c">Web<br><small>React + Vite</small></div><div class="box c">iOS / Android<br><small>Expo（RN）</small></div><div class="box c">桌面端<br><small>Wails v3 + React</small></div></div>
+<div class="row"><div class="box s wide">共享包：阅读引擎（foliate-js 封装）· 核心逻辑 · 同步引擎 · API 客户端 · 设计 Token</div></div>
+<div class="arrow">HTTPS · REST（OpenAPI）+ SSE ｜ 同步：pull / push</div>
+<div class="row"><div class="box g wide">青简服务端（Go 单二进制）<br><small>认证 · 书库扫描 · 元数据 · 文件与缩略图 · 同步 · OPDS · AI 代理 · TTS 代理 · 任务队列</small></div></div>
+<div class="row"><div class="box d">SQLite（WAL）<br><small>可选 PostgreSQL</small></div><div class="box d">书库目录<br><small>只读挂载</small></div><div class="box d">数据目录<br><small>缓存 / 缩略图 / 音频</small></div><div class="box o">可选 Worker<br><small>Python · 漫画 OCR</small></div></div>
+<div class="arrow">外部（用户自配）：OpenAI 兼容 LLM / 视觉模型 · 云端 TTS</div>
+</div>
+
+**桌面端**把服务端核心作为 Go 库内嵌：单机启动即是一个完整的本地服务端，也可以登录远端服务端同步，复用同一套代码。
+
+# 4. 技术栈总表
+
+| 层 | 选型 | 理由 |
+|---|---|---|
+| 语言 | Go 1.26+；TypeScript 5（strict） | Wails v3 需要 Go 1.26+ |
+| HTTP / API | chi 路由 + huma v2 | 在 Go 代码里定义接口并自动生成 OpenAPI 3.1 |
+| 数据库 | SQLite（modernc.org/sqlite，无 CGO）；可选 PostgreSQL | 无 CGO 方便交叉编译出多架构镜像 |
+| SQL 层 | sqlc + goose 迁移 | 类型安全、无运行时 ORM，SQLite / PG 两套方言 |
+| 任务队列 | 进程内队列，持久化到 SQLite jobs 表 | 不额外依赖 Redis |
+| 文件监听 | fsnotify + 定时全量校验 | NAS 上网络盘的 inotify 不可靠，靠定时扫描兜底 |
+| 压缩包 | archive/zip、rardecode、sevenzip | CBZ / CBR / CB7 |
+| 图片 | 纯 Go 缩放 + 可选 libvips 构建标签 | 默认镜像不依赖 CGO |
+| Monorepo | pnpm workspace + Turborepo；Go workspace | 一个仓库管理所有端 |
+| Web | React 19 + Vite + TanStack Router + TanStack Query + Zustand | 路由类型安全、服务端缓存、轻量状态 |
+| 样式 | CSS 变量（来自 tokens.json）+ CSS Modules | 与 DRD 的 Token 一一对应 |
+| App | Expo（当前稳定 SDK）+ Expo Router + expo-sqlite + expo-image + FlashList | 原生列表与图片性能 |
+| App 阅读区 | Expo DOM 组件（'use dom'）承载阅读引擎 | Web 与 App 用同一个阅读引擎 |
+| App 音频 | react-native-track-player | 后台播放、锁屏控制 |
+| 桌面 | Wails v3（系统 WebView）+ 复用 Web 前端 | 体积小，复用 Web |
+| 阅读引擎 | foliate-js（git submodule 锁定版本） | 支持 EPUB / MOBI / AZW3 / FB2 / CBZ / PDF |
+| 客户端本地库 | Web：IndexedDB（Dexie）；App：expo-sqlite；桌面：内嵌服务端的 SQLite | 离线可用 |
+| 国际化 | i18next（zh-CN 默认，en） | 面向开源社区 |
+| 测试 | Go test + testcontainers；Vitest；Playwright；Maestro（App E2E） | 覆盖各端 |
+
+# 5. 仓库结构
+
+```
+qingjian/
+├─ apps/
+│  ├─ web/            React + Vite
+│  ├─ mobile/         Expo（iOS / Android）
+│  └─ desktop/        Wails v3，前端复用 apps/web 构建产物
+├─ packages/
+│  ├─ reader/         阅读引擎：foliate-js 封装、主题、分页、高亮、TTS 分句
+│  ├─ comic/          漫画数据与翻页逻辑（方向、双页、预加载）
+│  ├─ core/           领域模型、状态、业务规则（平台无关）
+│  ├─ sync/           同步引擎（本地变更日志、pull / push、冲突处理）
+│  ├─ api/            由 OpenAPI 生成的 TS 客户端与类型
+│  ├─ tokens/         设计 Token → CSS 变量 / RN 主题
+│  └─ i18n/
+├─ server/
+│  ├─ cmd/qingjian/   服务端入口
+│  ├─ internal/       各模块（见第 7 章）
+│  └─ pkg/engine/     可被桌面端内嵌的服务端核心
+├─ workers/ocr/       可选 Python Worker
+├─ vendor/foliate-js/ submodule
+├─ deploy/            Dockerfile、compose、反向代理示例
+└─ docs/              文档站（PRD / DRD / 架构 / API）
+```
+
+# 6. 客户端设计
+
+## 6.1 阅读引擎（packages/reader）
+
+- 封装 foliate-js 的 `foliate-view`，对外提供统一接口：`open(file|url)`、`goTo(cfi)`、`next/prev`、`setTheme`、`setLayout`、`highlight(cfi, style)`、`getTTSSegments()`、事件 `relocate / select / load`。
+- 阅读主题、字号、行距通过注入 CSS 实现，映射 DRD 第 4.1 和 4.2 节。
+- 位置统一用 **EPUB CFI**；TXT 先转换为单章 EPUB 再打开，保证所有格式都用同一种定位方式。
+- 安全：所有书籍内容在 iframe 中渲染，CSP 只允许 `'self'` 脚本，书内 JS 一律不执行。
+- 风险控制：foliate-js 官方说明 API 仍可能变化，所以用 submodule 锁定 commit，并在 packages/reader 内做适配层，业务代码不直接依赖它。
+
+## 6.2 漫画（packages/comic）
+
+| 端 | 渲染 |
+|---|---|
+| Web / 桌面 | 自研 React 组件：单页 / 双页、RTL / LTR、条漫虚拟滚动（IntersectionObserver） |
+| App | 原生实现：翻页用 PagerView，条漫用 FlashList + expo-image（磁盘缓存、预加载后 5 页） |
+
+共享逻辑：页序、方向、双页拼合规则、点击区域判定（30 / 40 / 30）、默认模式判断（高宽比 ≥ 2.5 判为条漫）。图片从服务端按尺寸取：`/pages/{n}?w=1080`，服务端缓存缩放结果。
+
+## 6.3 Web
+
+- SPA，可安装为 PWA；Service Worker 缓存应用壳和已打开的书。
+- 由服务端直接托管静态文件（嵌入 Go 二进制），一个端口同时提供 Web 和 API。
+
+## 6.4 App（Expo）
+
+- 书架、笔记、灵感、设置、漫画、播放器为原生页面；小说阅读区为 DOM 组件，通过 native actions 与原生层通信（选中文字、划线、翻页事件、进度上报）。
+- 书籍文件下载到 App 沙盒，可离线阅读；本地库为 expo-sqlite，表结构与服务端同步模型一致。
+- TTS：系统语音用 expo-speech；云端音色由服务端合成音频，交给 track-player 播放（支持后台和锁屏）。
+- 分发：EAS Build。GitHub Releases 提供 Android APK；iOS 先走 TestFlight，是否上架另行决定。
+
+## 6.5 桌面端（Wails v3）
+
+- 前端直接复用 apps/web；Go 层内嵌 `server/pkg/engine`，启动本地服务端（只监听本机，不开放端口），数据放在用户目录。
+- 两种模式：**本地模式**（单机，书库指向本地文件夹）、**连接模式**（登录远端服务端，本地缓存加同步）。
+- 平台能力：系统托盘、全局快捷键、文件关联（双击 .epub / .cbz 直接打开）、自动更新（Wails 内置 updater）。
+
+# 7. 服务端设计
+
+## 7.1 模块
+
+| 模块 | 职责 |
+|---|---|
+| auth | 用户、登录、会话令牌、API Token（给 OPDS 和第三方客户端用）；可选 OIDC |
+| library | 书库（目录）管理、扫描、文件变更监听、去重（按内容哈希） |
+| metadata | 解析 EPUB / MOBI / FB2 / PDF / CBZ 元数据与封面；ComicInfo.xml；手动编辑 |
+| files | 文件下载（支持 Range）、漫画页面与缩略图（按宽度缓存） |
+| reading | 进度、书签、阅读时长统计 |
+| notes | 划线、笔记、灵感、标签、导出 Markdown |
+| sync | 增量同步接口、变更游标、墓碑记录 |
+| ai | 服务商配置、提示词模板、SSE 流式代理、漫画翻译任务与结果缓存 |
+| tts | 服务商适配、分句合成、音频缓存 |
+| jobs | 扫描、缩略图、OCR、批量翻译等后台任务；可重试，可看进度 |
+| opds | OPDS 1.2 / 2.0 目录，兼容 KOReader 等第三方阅读器 |
+| admin | 用户管理、系统设置、存储占用、日志 |
+
+## 7.2 多用户
+
+- 首次启动进入引导页，创建管理员。默认**单用户模式**：隐藏用户管理，体验与个人应用一致。
+- 开启多用户后，书库可设为共享或私有；进度、笔记、灵感、AI 配置按用户隔离。
+- 角色：admin / member。密码用 argon2id；会话为不透明令牌（存哈希），App 可选择长期记住登录。
+
+## 7.3 数据模型（核心表）
+
+| 表 | 关键字段 |
+|---|---|
+| users | id, name, password_hash, role, created_at |
+| libraries | id, name, path, kind（books / comics / mixed）, shared |
+| books | id, library_id, type（novel / pro / comic）, format, title, authors, series, lang, direction, file_path, file_hash, size, cover_id, meta_json |
+| chapters | id, book_id, idx, title, href（漫画为话，含页数） |
+| progress | user_id, book_id, locator（CFI 或页码）, percent, device_id, updated_at |
+| bookmarks | id, user_id, book_id, locator, label, updated_at, deleted_at |
+| annotations | id, user_id, book_id, kind（highlight / note / ai）, locator, quote, body, color, tags, image_id（漫画分格截图）, updated_at, deleted_at |
+| ideas | id, user_id, book_id?, locator?, kind（text / voice / sticky）, body, audio_id, updated_at, deleted_at |
+| reading_sessions | user_id, book_id, started_at, seconds |
+| ai_providers | id, user_id, base_url, model, api_key_enc, vision_model |
+| ai_cache | key（内容哈希 + 指令 + 模型）, result, created_at |
+| comic_translations | book_id, page, lang, bubbles_json, model |
+| changes | seq, user_id, entity, entity_id, op, at |
+| jobs | id, kind, payload, status, progress, error, attempts |
+
+所有用户数据的主键都是客户端生成的 UUIDv7，离线新建的记录同步时不会冲突。
+
+# 8. 同步方案
+
+**模型**：客户端本地库是主库，服务端是汇合点。每次本地写入都记一条变更（实体、id、字段、时间戳），联网时批量推送。
+
+| 接口 | 说明 |
+|---|---|
+| `POST /sync/push` | 上传本地变更；按记录比较 `updated_at`（混合逻辑时钟），较新的生效 |
+| `GET /sync/pull?since={seq}` | 返回 seq 之后的所有变更和新游标；删除以墓碑形式下发 |
+| `GET /events`（SSE） | 其他设备有变更时通知客户端立即拉取 |
+
+冲突规则：
+
+- **进度**：取时间最新的；如果另一台设备的位置更靠前，客户端提示「在 iPhone 上读到第 52 页，是否跳转？」
+- **笔记 / 灵感**：按字段比较，最新的胜出；正文同时被修改时保留两份，并标记为冲突副本。
+- **删除**：墓碑保留 90 天。
+
+书籍文件本身不进同步日志，客户端按需下载并缓存。WebDAV 作为**备份目标**保留（导出 / 导入完整数据包），不再作为主同步方式。
+
+# 9. AI 方案
+
+- **服务商抽象**：OpenAI 兼容协议（base_url + model + key），可以接入 OpenAI、DeepSeek、通义、本地 Ollama 等；文本模型和视觉模型分别配置。
+- **Key 安全**：Key 只存在服务端，用 AES-256-GCM 加密（主密钥来自环境变量或首次启动生成的数据目录文件）；客户端永远拿不到明文。桌面本地模式下的 Key 存系统钥匙串。
+- **调用链路**：客户端 → `POST /ai/chat`（引用原文、指令、上下文）→ 服务端组装提示词 → 流式返回（SSE）。提示词模板以版本化文件放在仓库里，社区可以参与改进。
+- **隐私**：默认只发送选中文字、书名和章节标题；「本章总结」需要整章内容，会先提示用户。
+- **缓存**：相同的内容 + 指令 + 模型命中 ai_cache，不重复计费。
+- **漫画翻译**：
+  1. 默认用视觉模型：传入页面图片，要求返回 JSON（气泡框坐标、原文、译文、竖排与否），客户端按坐标叠加译文。
+  2. 可选 Python Worker：先用本地模型检测文本区域并 OCR（如 comic-text-detector、manga-ocr），再交给文本模型翻译，成本更低，也可以完全离线（配合本地 LLM）。
+  3. 结果写入 comic_translations；「翻译整话」作为后台任务执行，带进度。
+- **框选问 AI**：客户端裁切选区图片后上传，附带作品名和已读话数，后端在提示词里约束「不剧透未读内容」。
+
+# 10. TTS 方案
+
+| 来源 | 实现 |
+|---|---|
+| 系统语音（离线） | Web / 桌面：Web Speech API；App：expo-speech |
+| 云端音色 | 服务端 tts 模块对接 OpenAI 兼容 TTS、Azure 等服务商，或自托管模型；按句合成并缓存 |
+
+- 分句来自 foliate-js 的 TTS 模块（输出 SSML 片段，带位置信息），播放时可以精确高亮当前句并自动翻页。
+- 预取：播放当前句时并行合成后 3 句，减少停顿。
+- App 后台播放：所有音频都交给 track-player 统一管理；系统语音在后台受限时，提示用户改用云端音色。
+
+# 11. 部署
+
+| 方式 | 说明 |
+|---|---|
+| Docker（推荐） | `ghcr.io/qingjian/qingjian`，支持 amd64 / arm64；挂载 `/books`（只读）和 `/data` |
+| 二进制 | GitHub Releases 提供 Linux / macOS / Windows 单文件 |
+| 桌面应用 | 自带服务端，不需要单独部署 |
+
+```
+docker run -d -p 8080:8080 \
+  -v /volume1/books:/books:ro \
+  -v /volume1/qingjian:/data \
+  ghcr.io/qingjian/qingjian:latest
+```
+
+- 配置：环境变量优先，其次 `/data/config.yaml`。
+- 数据目录：`db.sqlite`、`cache/`（缩略图、页面）、`audio/`、`backups/`；内置每日自动备份数据库，保留 7 份。
+- HTTPS：建议放在反向代理（Caddy / Nginx）后面，仓库提供配置示例。
+- 资源目标：空闲内存 ≤ 80MB；扫描 10,000 本书 ≤ 10 分钟（NAS 机械硬盘）。
+
+# 12. 安全
+
+- 书库路径一律规范化，并校验在库目录之内，防止路径穿越；书库目录只读挂载。
+- 书籍内容用 CSP + iframe 沙箱隔离；上传文件校验类型和大小。
+- 登录和 AI 接口限流；管理接口只对 admin 开放。
+- 依赖扫描（govulncheck、npm audit）放进 CI；漏洞报告流程写进 SECURITY.md。
+
+# 13. 工程化与开源
+
+| 项目 | 规范 |
+|---|---|
+| 许可证 | 建议 AGPL-3.0（防止被闭源改成 SaaS）；如果更看重被广泛采用，可改用 MIT，待定 |
+| 分支与提交 | main 为主干，功能分支走 PR；Conventional Commits |
+| 版本 | 语义化版本；各端统一版本号；Changesets 生成变更日志 |
+| CI（GitHub Actions） | lint（golangci-lint、ESLint、Prettier）→ 单元测试 → OpenAPI 与 TS 类型一致性检查 → Playwright E2E → 构建镜像 |
+| 发布 | GoReleaser（二进制 + Docker）、Wails 打包签名、EAS Build |
+| 文档 | 文档站包含安装、配置、API 参考（由 OpenAPI 生成）、贡献指南 |
+| 社区文件 | README（中 / 英）、CONTRIBUTING、CODE_OF_CONDUCT、SECURITY、Issue / PR 模板 |
+| 开发环境 | `pnpm dev` 同时启动服务端（air 热重载）和 Web；提供示例书库（公版书和原创示例漫画） |
+
+# 14. 测试策略
+
+| 层 | 工具 | 重点 |
+|---|---|---|
+| 服务端单元 / 集成 | go test、testcontainers（PG） | 扫描、元数据解析、同步冲突、权限 |
+| 共享包 | Vitest | 同步引擎、漫画翻页逻辑、CFI 工具 |
+| Web E2E | Playwright | PRD 第 5 章关键流程、各阅读主题截图对比 |
+| App E2E | Maestro | 书架 → 阅读 → 划线 → 笔记；漫画三种模式 |
+| 兼容性样本 | 测试书库 | EPUB 2 / 3、竖排、固定版式、损坏文件、超大漫画 |
+
+# 15. 里程碑
+
+| 里程碑 | 服务端 | 客户端 |
+|---|---|---|
+| M1 · 能读 | 书库扫描、元数据、文件服务、认证 | Web 书架与阅读、漫画三种模式、本地进度 |
+| M2 · 读懂 | 笔记 / 灵感 API、AI 代理（文本） | AI 助读、划线、笔记、灵感、导出 |
+| M3 · 能听 | TTS 代理与缓存 | 听书（Web）、句子高亮 |
+| M4 · 多端 | 同步接口、SSE、OPDS | Expo App（含后台播放）、Wails 桌面端、离线与同步 |
+| M5 · 进阶 | 漫画翻译任务、OCR Worker | 气泡翻译、框选问 AI、术语标注、语音灵感 |
+
+M1 完成后发布第一个公开预览版（v0.1），之后每个里程碑发一个小版本。
+
+# 16. 风险与对策
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| foliate-js 接口变动 | 阅读引擎需要跟着改 | submodule 锁版本 + 适配层 + 回归测试书库 |
+| Expo DOM 组件性能与通信延迟 | App 阅读翻页卡顿 | 翻页逻辑全部放在 DOM 内部完成，只异步上报进度；必要时改用手写 WebView |
+| 后台 TTS 平台限制 | 锁屏后朗读中断 | 统一改为音频流交给 track-player 播放 |
+| 视觉模型识别气泡不稳定 | 翻译错位 | 提供 OCR Worker 路线；支持手动调整气泡 |
+| SQLite 并发写 | 多用户同时写入时阻塞 | WAL + 单写入协程；规模大时切换 PostgreSQL |
+| 三套 UI 工作量 | 进度慢 | Web 与桌面共用；共享包承担业务逻辑；App 只写界面层 |
+
+# 17. 待确认
+
+| 编号 | 问题 | 建议 |
+|---|---|---|
+| T-01 | 开源许可证 | AGPL-3.0 |
+| T-02 | iOS 是否上架 App Store | 先 TestFlight |
+| T-03 | 默认推荐的云端 TTS 服务商 | 先做 OpenAI 兼容接口，再加其他 |
+| T-04 | 项目与组织名（GitHub、镜像名） | 与产品名一起定 |
