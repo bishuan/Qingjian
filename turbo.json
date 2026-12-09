@@ -20,6 +20,11 @@
     "dev": {
       "cache": false,
       "persistent": true
+    },
+    "@qingjian/mobile#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.ts", "../web/src/assets/icons/**"],
+      "outputs": ["src/generated/**"]
     }
   }
 }

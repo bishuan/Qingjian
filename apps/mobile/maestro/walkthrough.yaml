@@ -1,0 +1,255 @@
+# Android E2E walkthrough (CI job "Android · E2E"): server address → first-run
+# setup → shelf → read a novel and turn a page → resume → comics (翻页 / 日漫 /
+# 条漫) → admin delete → settings (dark mode, English). Screenshots are
+# reviewed by hand; scripts/android-e2e.sh fails the run on any JS error in logcat.
+appId: io.github.bishuan.qingjian
+env:
+  SERVER: http://10.0.2.2:18080
+  PASSWORD: qingjian-e2e
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: server-input
+    timeout: 60000
+- takeScreenshot: 01-server
+# A wrong address first: the probe must say so instead of moving on.
+- tapOn:
+    id: server-input
+- inputText: http://10.0.2.2:1
+- tapOn:
+    id: server-connect
+- extendedWaitUntil:
+    visible:
+      id: server-error
+    timeout: 20000
+- takeScreenshot: 02-server-error
+- tapOn:
+    id: server-input
+- eraseText: 40
+- inputText: ${SERVER}
+- tapOn:
+    id: server-connect
+- extendedWaitUntil:
+    visible:
+      id: login-confirm
+    timeout: 30000
+- takeScreenshot: 03-setup
+- tapOn:
+    id: login-password
+- inputText: ${PASSWORD}
+- tapOn:
+    id: login-confirm
+- inputText: ${PASSWORD}
+- hideKeyboard
+- takeScreenshot: 04-setup-filled
+- tapOn:
+    id: login-submit
+- extendedWaitUntil:
+    visible:
+      id: book-呐喊（选）
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 05-shelf
+
+# Novel: open, turn a page inside the reading engine, open the menu, contents and appearance.
+- tapOn:
+    id: filter-novel
+- takeScreenshot: 06-shelf-novels
+- tapOn:
+    id: book-呐喊（选）
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- waitForAnimationToEnd
+- takeScreenshot: 07-reader
+- tapOn:
+    point: 92%,50%
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*[1-9][0-9]?%"
+    timeout: 15000
+- takeScreenshot: 08-reader-next-page
+- tapOn:
+    point: 50%,50%
+- extendedWaitUntil:
+    visible:
+      id: reader-toc
+    timeout: 10000
+- takeScreenshot: 09-reader-menu
+- tapOn:
+    id: reader-toc
+- extendedWaitUntil:
+    visible:
+      id: reader-toc-sheet
+    timeout: 10000
+- takeScreenshot: 10-reader-toc
+- pressKey: back
+- tapOn:
+    id: reader-appearance
+- extendedWaitUntil:
+    visible:
+      id: reader-theme-sepia
+    timeout: 10000
+- tapOn:
+    id: reader-theme-sepia
+- tapOn:
+    id: reader-font-larger
+- waitForAnimationToEnd
+- takeScreenshot: 11-reader-appearance-sepia
+- pressKey: back
+- tapOn:
+    id: reader-back
+# Progress was reported to the server: the shelf offers to continue the book.
+- extendedWaitUntil:
+    visible:
+      id: shelf-continue
+    timeout: 20000
+- takeScreenshot: 12-shelf-continue
+- tapOn:
+    id: shelf-continue
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*[1-9][0-9]?%"
+    timeout: 45000
+- takeScreenshot: 13-reader-resumed
+- pressKey: back
+
+# PDF through the same engine (pdf.js).
+- tapOn:
+    id: book-Alice.*
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- waitForAnimationToEnd
+- takeScreenshot: 14-reader-pdf
+- pressKey: back
+
+# Comics: native paging, 日漫 (right to left) and the vertical strip.
+- tapOn:
+    id: filter-comic
+- takeScreenshot: 15-shelf-comics
+- tapOn:
+    id: book-星海拾荒者
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+      text: ".*1 / 2"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 16-comic
+- tapOn:
+    point: 90%,50%
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+      text: ".*2 / 2"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: 17-comic-next-page
+- tapOn:
+    point: 50%,50%
+- extendedWaitUntil:
+    visible:
+      id: comic-mode-scroll
+    timeout: 10000
+- takeScreenshot: 18-comic-menu
+- tapOn:
+    id: comic-back
+- tapOn:
+    id: book-狐灯夜行
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+    timeout: 30000
+# 日漫: the left side turns to the next page.
+- tapOn:
+    point: 10%,50%
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+      text: ".*2 / 3"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: 19-comic-rtl
+- pressKey: back
+- tapOn:
+    id: book-雨停之前
+- extendedWaitUntil:
+    visible:
+      id: comic-strip
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 20-comic-strip
+- swipe:
+    direction: UP
+- waitForAnimationToEnd
+- takeScreenshot: 21-comic-strip-scrolled
+- pressKey: back
+
+# Admin: long-press a book to remove it from the shelf (F-SH-09).
+- longPressOn:
+    id: book-星海拾荒者（RAR）
+- extendedWaitUntil:
+    visible:
+      id: book-menu-remove
+    timeout: 10000
+- takeScreenshot: 22-shelf-book-menu
+- tapOn:
+    id: book-menu-remove
+# Android alert: the last button (删除) is the positive one.
+- extendedWaitUntil:
+    visible:
+      id: android:id/button1
+    timeout: 10000
+- takeScreenshot: 23-shelf-remove-confirm
+- tapOn:
+    id: android:id/button1
+- extendedWaitUntil:
+    notVisible:
+      id: book-星海拾荒者（RAR）
+    timeout: 15000
+- takeScreenshot: 24-shelf-removed
+
+# Settings: server, account, theme, language, version.
+- tapOn:
+    id: tab-settings
+- extendedWaitUntil:
+    visible:
+      id: settings-version
+    timeout: 10000
+- takeScreenshot: 25-settings
+- tapOn:
+    id: settings-theme-dark
+- waitForAnimationToEnd
+- takeScreenshot: 26-settings-dark
+- tapOn:
+    id: tab-shelf
+- waitForAnimationToEnd
+- takeScreenshot: 27-shelf-dark
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: settings-language-en
+- waitForAnimationToEnd
+- takeScreenshot: 28-settings-english
+- tapOn:
+    id: settings-language-system
+- tapOn:
+    id: settings-theme-system
+- tapOn:
+    id: settings-logout
+- tapOn:
+    id: android:id/button1
+- extendedWaitUntil:
+    visible:
+      id: login-submit
+    timeout: 15000
+- takeScreenshot: 29-login

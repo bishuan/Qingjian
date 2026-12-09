@@ -6,3 +6,6 @@ packages/api/openapi.json
 packages/api/src/schema.d.ts
 *.md
 examples/
+apps/mobile/src/generated/
+apps/mobile/android/
+apps/mobile/.expo/

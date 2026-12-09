@@ -1,0 +1,92 @@
+// Expo config for the 青简 Android app. `expo prebuild --platform android`
+// generates android/ from this (the directory is not committed).
+const { withAppBuildGradle } = require('expo/config-plugins')
+const pkg = require('./package.json')
+
+const BRAND = '../../assets/brand'
+
+/**
+ * Release signing from the environment (CI secrets), falling back to the
+ * debug key so a build without secrets still produces an installable APK:
+ *   QJ_UPLOAD_STORE_FILE, QJ_UPLOAD_STORE_PASSWORD, QJ_UPLOAD_KEY_ALIAS, QJ_UPLOAD_KEY_PASSWORD
+ */
+const withReleaseSigning = (config) =>
+  withAppBuildGradle(config, (cfg) => {
+    let src = cfg.modResults.contents
+    if (src.includes('QJ_UPLOAD_STORE_FILE')) return cfg
+    const signing = /signingConfigs \{\n(\s*)debug \{/
+    if (!signing.test(src)) throw new Error('withReleaseSigning: signingConfigs block not found')
+    src = src.replace(
+      signing,
+      (_, indent) => `signingConfigs {
+${indent}release {
+${indent}    if (System.getenv('QJ_UPLOAD_STORE_FILE')) {
+${indent}        storeFile file(System.getenv('QJ_UPLOAD_STORE_FILE'))
+${indent}        storePassword System.getenv('QJ_UPLOAD_STORE_PASSWORD')
+${indent}        keyAlias System.getenv('QJ_UPLOAD_KEY_ALIAS')
+${indent}        keyPassword System.getenv('QJ_UPLOAD_KEY_PASSWORD')
+${indent}    }
+${indent}}
+${indent}debug {`,
+    )
+    const release = /(buildTypes \{[\s\S]*?release \{[\s\S]*?)signingConfig signingConfigs\.debug/
+    if (!release.test(src)) throw new Error('withReleaseSigning: release buildType not found')
+    src = src.replace(
+      release,
+      (_, head) =>
+        `${head}signingConfig System.getenv('QJ_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug`,
+    )
+    cfg.modResults.contents = src
+    return cfg
+  })
+
+/** @type {import('expo/config').ExpoConfig} */
+const config = {
+  name: '青简',
+  slug: 'qingjian',
+  scheme: 'qingjian',
+  version: pkg.version,
+  orientation: 'portrait',
+  icon: `${BRAND}/icon-1024.png`,
+  userInterfaceStyle: 'automatic',
+  backgroundColor: '#F6F5F1',
+  android: {
+    package: 'io.github.bishuan.qingjian',
+    // CI passes the run number so every build installs over the previous one.
+    versionCode: Number(process.env.QJ_VERSION_CODE) || 1,
+    adaptiveIcon: {
+      foregroundImage: `${BRAND}/icon-maskable-1024.png`,
+      backgroundColor: '#6DB0A5',
+    },
+    predictiveBackGestureEnabled: false,
+    softwareKeyboardLayoutMode: 'resize',
+  },
+  plugins: [
+    'expo-router',
+    'expo-secure-store',
+    'expo-localization',
+    [
+      'expo-splash-screen',
+      {
+        image: `${BRAND}/icon-rounded-1024.png`,
+        imageWidth: 112,
+        backgroundColor: '#F6F5F1',
+        dark: { image: `${BRAND}/icon-rounded-1024.png`, backgroundColor: '#141517' },
+      },
+    ],
+    [
+      'expo-build-properties',
+      {
+        android: {
+          // Self-hosted servers usually live on plain HTTP in the LAN.
+          usesCleartextTraffic: true,
+          buildArchs: ['armeabi-v7a', 'arm64-v8a', 'x86_64'],
+        },
+      },
+    ],
+    withReleaseSigning,
+  ],
+  experiments: { typedRoutes: false },
+}
+
+module.exports = config
