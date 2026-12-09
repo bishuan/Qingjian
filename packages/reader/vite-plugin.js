@@ -51,6 +51,32 @@ export const FOLIATE_PATCHES = {
       '    expand() {\n        const { documentElement } = this.document',
       '    expand() {\n        if (!this.#loaded) return\n        const { documentElement } = this.document',
     ],
+    [
+      '    get document() {\n        return this.#iframe.contentDocument\n    }\n    async load(',
+      '    get document() {\n        return this.#iframe.contentDocument\n    }\n    get loaded() {\n        return this.#loaded\n    }\n    async load(',
+    ],
+    // The same window hits the Paginator itself: render() → #scrollToAnchor →
+    // #afterScroll walks doc.body ("createTreeWalker … parameter 1 is not of
+    // type 'Node'"), and getBackground() reads doc.body's computed style. All of
+    // these run again once the new View has loaded (#display scrolls to the
+    // anchor, setStyles re-reads the background), so skipping them is safe.
+    [
+      '    render() {\n        if (!this.#view) return',
+      '    render() {\n        if (!this.#view?.loaded) return',
+    ],
+    [
+      '    #afterScroll(reason) {\n        const range',
+      '    #afterScroll(reason) {\n        if (!this.#view?.loaded) return\n        const range',
+    ],
+    ['const getBackground = doc => {\n', "const getBackground = doc => {\n    if (!doc?.body) return ''\n"],
+    [
+      '            if (!this.#view) return\n            this.#background.style.background = getBackground(this.#view.document)',
+      '            if (!this.#view?.loaded) return\n            this.#background.style.background = getBackground(this.#view.document)',
+    ],
+    [
+      '        requestAnimationFrame(() =>\n            this.#background.style.background = getBackground(this.#view.document))',
+      '        requestAnimationFrame(() => {\n            if (this.#view?.loaded) this.#background.style.background = getBackground(this.#view.document)\n        })',
+    ],
   ],
 }
 
