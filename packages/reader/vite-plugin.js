@@ -7,7 +7,7 @@
 // foliate-js vendors pdf.js without its WebAssembly decoders, so scanned PDFs
 // (JPEG 2000 / JBIG2 images) and CMYK colour profiles would not render. The
 // matching pdfjs-dist release supplies them at <base>vendor/pdfjs/{wasm,iccs}/.
-import { cpSync, existsSync, readFileSync, statSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,6 +19,49 @@ const PDFJS_DIST = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/pa
 const PDFJS_EXTRAS = {
   'vendor/pdfjs/wasm': join(PDFJS_DIST, 'wasm'),
   'vendor/pdfjs/iccs': join(PDFJS_DIST, 'iccs'),
+}
+
+/**
+ * Local fixes to the pinned foliate-js, applied when its files are served or
+ * copied (the submodule itself stays pristine). Each entry is an exact
+ * find → replace; a find that no longer matches fails loudly, so bumping the
+ * pin forces a review of every patch.
+ */
+export const FOLIATE_PATCHES = {
+  'paginator.js': [
+    // A new View replaces the old one before its iframe has loaded. A resize of
+    // the paginator in that window (e.g. the reader relayout when switching
+    // books) calls render(), which styles doc.documentElement / doc.body of a
+    // document still being parsed: "Cannot destructure property 'style' of
+    // 'el' as it is null". Rendering before load is pointless anyway; the load
+    // handler renders with the real layout.
+    [
+      '    #layout = {}\n    constructor({ container, onExpand }) {',
+      '    #layout = {}\n    #loaded = false\n    constructor({ container, onExpand }) {',
+    ],
+    [
+      "                this.#iframe.style.display = 'block'\n                this.render(layout)",
+      "                this.#iframe.style.display = 'block'\n                this.#loaded = true\n                this.render(layout)",
+    ],
+    [
+      '    render(layout) {\n        if (!layout) return',
+      '    render(layout) {\n        if (!layout || !this.#loaded) return',
+    ],
+    [
+      '    expand() {\n        const { documentElement } = this.document',
+      '    expand() {\n        if (!this.#loaded) return\n        const { documentElement } = this.document',
+    ],
+  ],
+}
+
+/** Applies FOLIATE_PATCHES[rel] to `source`; throws if a patch does not apply. */
+export function patchFoliate(rel, source) {
+  let out = source
+  for (const [find, replace] of FOLIATE_PATCHES[rel] ?? []) {
+    if (out.split(find).length !== 2) throw new Error(`foliate-js patch no longer applies to ${rel}: ${find}`)
+    out = out.replace(find, () => replace)
+  }
+  return out
 }
 
 /** Fails the build when pdfjs-dist does not match the pdf.js inside foliate-js. */
@@ -81,6 +124,8 @@ export function foliate({ base = '/foliate/' } = {}) {
         throw new Error('packages/reader/vendor/foliate-js is empty: run `git submodule update --init`')
       }
       checkPDFJSVersion()
+      for (const rel of Object.keys(FOLIATE_PATCHES))
+        patchFoliate(rel, readFileSync(join(FOLIATE_DIR, rel), 'utf8'))
     },
     configureServer(server) {
       server.middlewares.use(base, (req, res, next) => {
@@ -88,7 +133,13 @@ export function foliate({ base = '/foliate/' } = {}) {
         const file = resolveAsset(rel)
         if (!file || !existsSync(file) || !statSync(file).isFile()) return next()
         res.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream')
-        res.end(readFileSync(file))
+        const patched =
+          file.startsWith(FOLIATE_DIR + sep) && FOLIATE_PATCHES[file.slice(FOLIATE_DIR.length + 1)]
+        res.end(
+          patched
+            ? patchFoliate(file.slice(FOLIATE_DIR.length + 1), readFileSync(file, 'utf8'))
+            : readFileSync(file),
+        )
       })
     },
     closeBundle() {
@@ -99,6 +150,10 @@ export function foliate({ base = '/foliate/' } = {}) {
           return !SKIP.has(name) && !src.endsWith('.map')
         },
       })
+      for (const rel of Object.keys(FOLIATE_PATCHES)) {
+        const dest = join(outDir, base, rel)
+        writeFileSync(dest, patchFoliate(rel, readFileSync(join(FOLIATE_DIR, rel), 'utf8')))
+      }
       for (const [prefix, dir] of Object.entries(PDFJS_EXTRAS)) {
         cpSync(dir, join(outDir, base, prefix), { recursive: true })
       }
