@@ -1,6 +1,6 @@
 module github.com/bishuan/Qingjian
 
-go 1.26.10
+go 1.27.5
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0

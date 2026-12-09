@@ -1081,7 +1081,7 @@
     "description": "Self-hosted reader server. Authenticate with the `qj_session` cookie (set by /api/setup and /api/auth/login) or an `Authorization: Bearer \u003ctoken\u003e` header.",
     "license": {
       "name": "GPL-3.0-only",
-      "url": "https://www.gnu.org/licenses/agpl-3.0.html"
+      "url": "https://www.gnu.org/licenses/gpl-3.0.html"
     },
     "title": "青简 Qingjian API",
     "version": "0.1.0-dev"
