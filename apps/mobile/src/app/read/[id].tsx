@@ -47,7 +47,8 @@ export default function ReaderScreen() {
   const server = useSession((s) => s.server) ?? ''
   const token = useSession((s) => s.token) ?? ''
   const { reader: theme, setReader, deviceId } = useSettings()
-  const { data: book, error: bookError } = useBook(id)
+  // Wait for a fresh copy: the resume position must not come from a stale cache.
+  const { data: book, error: bookError, isFetchedAfterMount } = useBook(id)
   const save = useSaveProgress(id)
   const web = useRef<WebView<object>>(null)
 
@@ -69,7 +70,7 @@ export default function ReaderScreen() {
   // The page is built once per book: later theme changes are sent as commands.
   const initialTheme = useRef(theme)
   const source = useMemo(() => {
-    if (!book) return null
+    if (!book || !isFetchedAfterMount) return null
     return {
       html: readerDocument(READER_HTML, {
         fileUrl: urls.file(book.id),
@@ -81,7 +82,7 @@ export default function ReaderScreen() {
       baseUrl: `${server}/`,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book?.id, server, token])
+  }, [book?.id, isFetchedAfterMount, server, token])
 
   const send = useCallback((cmd: ToReader) => web.current?.injectJavaScript(commandScript(cmd)), [])
   useEffect(() => {

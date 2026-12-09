@@ -1,4 +1,4 @@
-import type { Book } from '@qingjian/api'
+import type { Book, BookDetail } from '@qingjian/api'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap, useApi } from './api'
 import type { ProgressBody } from './progress'
@@ -52,6 +52,24 @@ export function useSaveProgress(id: string) {
   return useMutation({
     mutationFn: (body: ProgressBody) =>
       unwrap(api.PUT('/api/books/{id}/progress', { params: { path: { id } }, body })),
+    // Reopening the book must start where it was left, even before the save
+    // round-trips (as on the Web).
+    onMutate: (body) => {
+      qc.setQueryData(keys.book(id), (old: BookDetail | undefined) =>
+        old
+          ? {
+              ...old,
+              progress: {
+                locator: body.locator,
+                percent: body.percent,
+                chapter: body.chapter,
+                finished: old.progress?.finished ?? false,
+                updatedAt: body.updatedAt,
+              },
+            }
+          : old,
+      )
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.books })
       void qc.invalidateQueries({ queryKey: keys.book(id) })

@@ -6,10 +6,9 @@
 #
 #   APK=path/to.apk OUT=dir apps/mobile/scripts/android-e2e.sh
 set -euo pipefail
-cd "$(dirname "$0")/.."
 APK="$(realpath "${APK:?APK=path to the APK}")"
 OUT="$(realpath -m "${OUT:-maestro-out}")"
-FLOW="$PWD/maestro/walkthrough.yaml"
+FLOW="$(realpath "$(dirname "$0")/../maestro/walkthrough.yaml")"
 mkdir -p "$OUT"
 
 adb wait-for-device

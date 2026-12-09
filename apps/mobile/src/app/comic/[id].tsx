@@ -50,7 +50,7 @@ export default function ComicScreen() {
   const server = useSession((s) => s.server) ?? ''
   const token = useSession((s) => s.token)
   const { comicModes, setComicMode, deviceId } = useSettings()
-  const { data: book, error: bookError } = useBook(id)
+  const { data: book, error: bookError, isFetchedAfterMount } = useBook(id)
   const { data: layout, error: pagesError } = usePages(id)
   const save = useSaveProgress(id)
 
@@ -77,8 +77,9 @@ export default function ComicScreen() {
   const [page, setPage] = useState<number | null>(null)
   const [menu, setMenu] = useState(false)
   useEffect(() => {
-    if (page === null && book && layout) setPage(comicResumePage(book.progress?.locator, layout.pages.length))
-  }, [book, layout, page])
+    if (page === null && book && isFetchedAfterMount && layout)
+      setPage(comicResumePage(book.progress?.locator, layout.pages.length))
+  }, [book, isFetchedAfterMount, layout, page])
   const cur = page ?? 0
 
   // Preload the next pages (技术方案 §6.2: 5 ahead) into the disk cache.
