@@ -18,10 +18,10 @@ const settingsApi = getRouteApi('/auth/shell/settings')
 const authApi = getRouteApi('/auth')
 
 const CATS: { k: SettingsTab; icon: string; color: string; label: string }[] = [
-  { k: 'libraries', icon: 'books', color: '#3A5BD9', label: 'settings.libraries' },
-  { k: 'appearance', icon: 'type', color: '#E8A23A', label: 'settings.appearance' },
-  { k: 'comic', icon: 'image', color: '#C2410C', label: 'settings.comic' },
-  { k: 'account', icon: 'user', color: '#2E9E6B', label: 'settings.account' },
+  { k: 'libraries', icon: 'books', color: 'var(--brand-600)', label: 'settings.libraries' },
+  { k: 'appearance', icon: 'type', color: '#C99545', label: 'settings.appearance' },
+  { k: 'comic', icon: 'image', color: '#C46A4E', label: 'settings.comic' },
+  { k: 'account', icon: 'user', color: '#6C86B8', label: 'settings.account' },
 ]
 
 export function SettingsPage() {
@@ -189,7 +189,7 @@ function Libraries() {
               const scanning = st.status === 'running' || st.status === 'queued'
               return (
                 <div className="row" key={l.id}>
-                  <span className="ri" style={{ background: '#3A5BD9' }}>
+                  <span className="ri" style={{ background: 'var(--brand-600)' }}>
                     <Icon name="books" size={18} />
                   </span>
                   <div className="rt">

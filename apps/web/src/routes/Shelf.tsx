@@ -1,12 +1,14 @@
-import type { Book } from '@qingjian/api'
+import { type Book, urls } from '@qingjian/api'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
+import sparkles from '../assets/icons/ic_sparkles.svg'
+import { useCoverTint } from '../components/Ambient'
 import { Cover } from '../components/Cover'
 import { Icon } from '../components/Icon'
 import { DropOverlay, ImportButton, useAddFiles, useFileDrop } from '../components/Import'
-import { FILTERS, greetingKey, matchFilter, percent } from '../lib/format'
+import { FILTERS, coverColors, greetingKey, matchFilter, percent } from '../lib/format'
 import { useBooks, useStats } from '../lib/queries'
 import { useUI } from '../lib/store'
 import { useUploads } from '../lib/uploads'
@@ -89,6 +91,17 @@ export function ShelfPage() {
   const hero =
     books.find((b) => b.progress && !b.progress.finished && !b.error) ?? books.find((b) => !b.error)
   const open = (b: Book) => void navigate(bookPath(b))
+
+  // Let the continue-reading cover tint the ambient light behind the glass.
+  const tint = useCoverTint(
+    hero?.hasCover ? urls.cover(hero.id) : null,
+    hero ? coverColors(hero.title)[0] : null,
+  )
+  const setAmbientTint = useUI((u) => u.setAmbientTint)
+  useEffect(() => {
+    setAmbientTint(tint)
+    return () => setAmbientTint(null)
+  }, [tint, setAmbientTint])
   const greeting = t(`greeting.${greetingKey(new Date().getHours())}`, { name: me.user.name })
   const todayPct = stats ? Math.min(100, Math.round((stats.todayMinutes / stats.goalMinutes) * 100)) : 0
 
@@ -142,9 +155,7 @@ export function ShelfPage() {
                   {t('shelf.listen')}
                 </button>
                 <button className="wbtn ghost" onClick={() => showToast(t('nav.soon'))}>
-                  <span className={s.ai}>
-                    <Icon name="sparkles" size={18} />
-                  </span>
+                  <span className={s.ai} style={{ ['--icon' as string]: `url("${sparkles}")` }} />
                   {t('shelf.aiGuide')}
                 </button>
               </div>

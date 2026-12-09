@@ -48,8 +48,74 @@ a {
   text-decoration: none;
 }
 :focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+::selection {
+  background: var(--hl);
+}
+
+/* ---------- frosted glass (毛玻璃) ----------
+ * Chrome only (sidebar, bars, cards, menus, dialogs, toasts) — never the
+ * reading surface. Recipes come from @qingjian/tokens (--glass-*); the
+ * fallbacks below swap them for solid surfaces when blur is unsupported or the
+ * user asks for less transparency. */
+.glass,
+.glass-strong,
+.glass-dark {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--sh-glass);
+}
+.glass-strong {
+  background: var(--glass-bg-strong);
+}
+.glass-dark {
+  background: var(--glass-dark-bg);
+  border-color: var(--glass-dark-border);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-bg: var(--glass-solid);
+    --glass-bg-strong: var(--glass-solid);
+    --glass-dark-bg: var(--glass-dark-solid);
+    --glass-dark-bg-strong: var(--glass-dark-solid);
+  }
+  .dark {
+    --glass-bg: var(--glass-dark-solid);
+    --glass-bg-strong: var(--glass-dark-solid);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-bg: var(--glass-solid);
+    --glass-bg-strong: var(--glass-solid);
+    --glass-dark-bg: var(--glass-dark-solid);
+    --glass-dark-bg-strong: var(--glass-dark-solid);
+    --glass-blur: none;
+  }
+  .dark {
+    --glass-bg: var(--glass-dark-solid);
+    --glass-bg-strong: var(--glass-dark-solid);
+  }
+}
+
+/* Ambient light behind the app chrome: a few large, soft colour fields so the
+ * glass has something to refract. Plain gradients (no filter) — cheap to paint. */
+.ambient {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(44vmax 38vmax at 2% 0%, var(--amb-1), transparent 68%),
+    radial-gradient(34vmax 24vmax at 34% 22%, var(--amb-cover, transparent), transparent 70%),
+    radial-gradient(38vmax 32vmax at 96% 6%, var(--amb-3), transparent 70%),
+    radial-gradient(44vmax 36vmax at 78% 104%, var(--amb-2), transparent 68%),
+    radial-gradient(34vmax 30vmax at 14% 96%, var(--amb-3), transparent 70%), var(--bg);
 }
 
 /* ---------- icons ---------- */
@@ -82,19 +148,19 @@ a {
 
 /* ---------- logo ---------- */
 .logo {
-  width: 88px;
-  height: 88px;
-  border-radius: 22px;
-  background: linear-gradient(160deg, #4a6bea, #2c47b5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 16px 32px -10px rgba(58, 91, 217, 0.55);
+  display: block;
   flex: none;
+  border-radius: 22.5%;
+  box-shadow:
+    0 10px 24px -10px rgba(47, 110, 103, 0.55),
+    0 1px 2px rgba(30, 60, 55, 0.12);
 }
-.logo svg {
-  width: 59%;
-  height: 59%;
+.logo > svg,
+.logo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
 }
 
 /* ---------- buttons ---------- */
@@ -113,22 +179,27 @@ a {
 .wbtn.pri {
   background: var(--primary);
   color: #fff;
+  box-shadow:
+    0 6px 16px -8px rgba(47, 110, 103, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
-.wbtn.pri:hover:not(:disabled) {
+.wbtn.pri:hover:not(:disabled),
+.wbtn.pri:active:not(:disabled) {
   background: var(--primary-pressed);
 }
 .wbtn.sec {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(30, 60, 55, 0.1);
 }
 .wbtn.sec:hover:not(:disabled) {
-  background: var(--fill);
+  background: rgba(255, 255, 255, 0.9);
 }
 .wbtn.ghost {
   color: var(--text-2);
 }
 .wbtn.ghost:hover:not(:disabled) {
-  background: var(--fill);
+  background: rgba(90, 158, 150, 0.1);
+  color: var(--text-1);
 }
 .wbtn.danger {
   color: var(--danger);
@@ -149,9 +220,12 @@ a {
   color: var(--text-1);
   flex: none;
 }
-.icon-btn:hover,
-.icon-btn.on {
+.icon-btn:hover {
   background: rgba(127, 127, 127, 0.12);
+}
+.icon-btn.on {
+  background: rgba(90, 158, 150, 0.16);
+  color: var(--primary-text);
 }
 
 /* ---------- chips & segmented ---------- */
@@ -159,18 +233,29 @@ a {
   height: 32px;
   padding: 0 14px;
   border-radius: 16px;
-  background: var(--fill);
-  font: 500 13px/32px var(--f-ui);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 1px 2px rgba(30, 60, 55, 0.05);
+  font: 500 13px/30px var(--f-ui);
   color: var(--text-2);
   white-space: nowrap;
   flex: none;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 .chip:hover {
   color: var(--text-1);
+  background: var(--glass-bg-strong);
 }
 .chip.on {
-  background: var(--text-1);
-  color: var(--bg);
+  background: rgba(90, 158, 150, 0.18);
+  border-color: rgba(90, 158, 150, 0.42);
+  color: var(--primary-text);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 .chip em {
   font-style: normal;
@@ -180,7 +265,7 @@ a {
 }
 .segc {
   display: flex;
-  background: var(--fill);
+  background: rgba(118, 118, 108, 0.1);
   border-radius: 10px;
   padding: 2px;
   height: 36px;
@@ -206,32 +291,25 @@ a {
 .bar {
   height: 3px;
   border-radius: 2px;
-  background: var(--fill);
+  background: rgba(90, 158, 150, 0.16);
   overflow: hidden;
 }
 .bar > i {
   display: block;
   height: 100%;
-  background: var(--primary);
+  background: linear-gradient(90deg, var(--brand-100), var(--accent) 35%);
   border-radius: 2px;
 }
+/* ring is masked to a band, so it sits on glass without a white disc */
 .ring {
   --p: 0;
   width: 56px;
   height: 56px;
   border-radius: 50%;
-  background: conic-gradient(var(--primary) calc(var(--p) * 1%), var(--fill) 0);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: conic-gradient(var(--accent) calc(var(--p) * 1%), rgba(90, 158, 150, 0.16) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5.5px), #000 calc(100% - 5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5.5px), #000 calc(100% - 5px));
   flex: none;
-}
-.ring::after {
-  content: '';
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: var(--surface);
 }
 /* low specificity on purpose so page modules can size it */
 .range {
@@ -242,8 +320,8 @@ a {
   border-radius: 2px;
   background: linear-gradient(
     to var(--dir, right),
-    var(--primary) calc(var(--v, 0) * 1%),
-    var(--track, var(--fill)) calc(var(--v, 0) * 1%)
+    var(--accent) calc(var(--v, 0) * 1%),
+    var(--track, rgba(90, 158, 150, 0.18)) calc(var(--v, 0) * 1%)
   );
   cursor: pointer;
 }
@@ -359,7 +437,7 @@ a {
   padding: 0 6px;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.92);
-  color: var(--primary-pressed);
+  color: var(--primary-text);
   font: 600 11px/18px var(--f-ui);
   font-style: normal;
   letter-spacing: 0;
@@ -392,8 +470,9 @@ a {
 }
 .field input:focus,
 .field select:focus {
-  border-color: var(--primary);
+  border-color: var(--accent);
   background: var(--surface);
+  box-shadow: 0 0 0 3px rgba(90, 158, 150, 0.18);
 }
 .form-error {
   font-size: 13px;
@@ -403,10 +482,13 @@ a {
 
 /* ---------- settings groups (iOS-style) ---------- */
 .group {
-  background: var(--surface);
-  border-radius: var(--r-m);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-l);
   overflow: hidden;
-  box-shadow: 0 0 0 1px var(--line);
+  box-shadow: var(--sh-glass);
 }
 .group-t {
   margin: 0 0 8px;
@@ -428,7 +510,7 @@ a {
   top: 0;
   left: 16px;
   right: 0;
-  border-top: 0.5px solid var(--line);
+  border-top: 1px solid rgba(30, 60, 55, 0.07);
 }
 .row .ri {
   width: 28px;
@@ -506,7 +588,7 @@ a {
   font: 14px var(--f-serif);
 }
 .theme-dot.on {
-  border: 2px solid var(--primary);
+  border: 2px solid var(--accent);
   box-shadow: inset 0 0 0 2px var(--surface);
 }
 .fs-row {
@@ -533,10 +615,13 @@ a {
   z-index: 25;
   width: var(--layout-popover);
   padding: 20px;
-  border-radius: 14px;
-  background: var(--surface);
+  border-radius: var(--r-l);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
   color: var(--text-1);
-  box-shadow: var(--sh-pop);
+  box-shadow: 0 18px 50px -12px rgba(30, 60, 55, 0.28);
   animation: popIn 0.18s ease;
 }
 @keyframes popIn {
@@ -547,17 +632,22 @@ a {
 }
 .drawer {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  top: 8px;
+  bottom: 8px;
+  left: 14px;
   width: 320px;
-  background: var(--surface);
+  border-radius: var(--r-xl);
+  border: 1px solid var(--glass-border);
+  overflow: hidden;
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   color: var(--text-1);
-  box-shadow: var(--sh-pop);
+  box-shadow: 0 24px 60px -18px rgba(30, 60, 55, 0.3);
   z-index: 20;
   display: flex;
   flex-direction: column;
-  transform: translateX(-105%);
+  transform: translateX(calc(-100% - 24px));
   visibility: hidden;
   transition:
     transform var(--motion-push),
@@ -597,16 +687,17 @@ a {
   color: var(--text-1);
 }
 .toc-item:hover {
-  background: var(--fill);
+  background: rgba(127, 127, 127, 0.1);
 }
 .toc-item.cur {
-  color: var(--primary);
+  color: var(--primary-text);
+  background: rgba(90, 158, 150, 0.14);
   font-weight: 600;
 }
 .toc-item small {
   margin-left: auto;
   font-size: 12px;
-  color: var(--primary);
+  color: var(--primary-text);
   flex: none;
 }
 .toc-item.d1 {
@@ -622,10 +713,15 @@ a {
   left: 50%;
   bottom: 96px;
   transform: translateX(-50%);
-  background: rgba(28, 29, 31, 0.92);
-  color: #fff;
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 12px 32px -10px rgba(30, 60, 55, 0.3);
+  color: var(--text-1);
   font-size: 13px;
-  padding: 10px 16px;
+  font-weight: 500;
+  padding: 10px 18px;
   border-radius: 20px;
   z-index: 100;
   white-space: nowrap;
@@ -698,7 +794,9 @@ a {
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: var(--bg);
+  background:
+    radial-gradient(60vmax 50vmax at 20% 10%, var(--amb-1), transparent 70%),
+    radial-gradient(50vmax 40vmax at 90% 100%, var(--amb-2), transparent 70%), var(--bg);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -710,9 +808,7 @@ a {
   pointer-events: none;
 }
 .splash .logo {
-  width: 96px;
-  height: 96px;
-  border-radius: 24px;
+  box-shadow: 0 24px 48px -18px rgba(47, 110, 103, 0.6);
 }
 .splash h1 {
   margin-top: 24px;
@@ -734,7 +830,8 @@ a {
   height: 28px;
   padding: 0 12px;
   border-radius: 14px;
-  background: var(--fill);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
   font-size: 12px;
   color: var(--text-2);
 }
@@ -765,4 +862,32 @@ a {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ---------- dark UI: the few light-only translucent fills ---------- */
+.dark .wbtn.sec {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.dark .wbtn.sec:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+.dark .chip.on {
+  background: rgba(124, 194, 184, 0.18);
+  border-color: rgba(124, 194, 184, 0.4);
+}
+.dark .segc {
+  background: rgba(255, 255, 255, 0.07);
+}
+.dark .ambient {
+  background:
+    radial-gradient(46vmax 40vmax at 4% 2%, var(--amb-1), transparent 68%),
+    radial-gradient(44vmax 36vmax at 78% 104%, var(--amb-2), transparent 68%),
+    radial-gradient(34vmax 30vmax at 18% 92%, var(--amb-3), transparent 70%), var(--bg);
+}
+.dark .wbtn.pri {
+  color: #0e1f1c;
+}
+.dark .wbtn.pri:hover:not(:disabled) {
+  color: #0e1f1c;
 }

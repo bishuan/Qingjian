@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { FILTERS, matchFilter, type ShelfFilter } from '../lib/format'
 import { keys, useBooks } from '../lib/queries'
 import { configureUploads } from '../lib/uploads'
+import { Ambient } from './Ambient'
 import { Icon } from './Icon'
 import { Logo } from './Logo'
 import s from './Shell.module.css'
@@ -38,6 +39,7 @@ export function Shell() {
 
   return (
     <div className={s.app}>
+      <Ambient />
       <aside className={s.side}>
         <div className={s.brand}>
           <Logo size={32} />

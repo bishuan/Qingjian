@@ -421,8 +421,7 @@ export function ComicPage() {
 
       {panel ? <div className={s.scrim} style={{ top: 56 }} onClick={() => setPanel(null)} /> : null}
       <aside
-        className={`drawer ${panel === 'episodes' ? 'on' : ''}`}
-        style={{ top: 56 }}
+        className={`drawer ${s.epDrawer} ${panel === 'episodes' ? 'on' : ''}`}
         aria-hidden={panel !== 'episodes'}
       >
         <div className="drawer-h">

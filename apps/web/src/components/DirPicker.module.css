@@ -3,7 +3,7 @@
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(0, 0, 0, 0.32);
+  background: rgba(30, 60, 55, 0.14);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -21,10 +21,16 @@
   height: min(600px, calc(100vh - 48px));
   display: flex;
   flex-direction: column;
-  border-radius: var(--r-xl);
-  background: var(--surface);
-  box-shadow: var(--sh-pop);
+  border-radius: 24px;
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 30px 80px -24px rgba(24, 44, 41, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
   outline: none;
+  overflow: hidden;
   animation: popIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .head {
@@ -41,7 +47,7 @@
   width: 28px;
   height: 28px;
   border-radius: var(--r-s);
-  background: #3a5bd9;
+  background: linear-gradient(150deg, #6db0a5, var(--brand-600));
   color: #fff;
   display: flex;
   align-items: center;
@@ -53,7 +59,7 @@
   align-items: center;
   gap: 2px;
   padding: 4px 16px 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid rgba(30, 60, 55, 0.08);
   font-size: 13px;
   color: var(--text-3);
 }
@@ -82,7 +88,8 @@
   opacity: 1;
   color: var(--text-1);
   font-weight: 600;
-  background: var(--primary-weak);
+  background: var(--primary-tint);
+  color: var(--primary-text);
 }
 .list {
   flex: 1;
@@ -101,7 +108,7 @@
   color: var(--text-3);
 }
 .item:hover {
-  background: var(--fill);
+  background: rgba(255, 255, 255, 0.6);
 }
 .fi {
   width: 30px;
@@ -111,7 +118,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--fill);
+  background: rgba(118, 118, 108, 0.1);
   color: var(--text-2);
 }
 .fi.folder {
@@ -156,7 +163,8 @@
   align-items: center;
   gap: 8px;
   padding: 12px 16px 16px 20px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid rgba(30, 60, 55, 0.08);
+  background: rgba(255, 255, 255, 0.35);
 }
 .cur {
   flex: 1;

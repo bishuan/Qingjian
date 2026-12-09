@@ -32,7 +32,7 @@ date: 2026-12-09
 | 项目 | 规定 |
 |---|---|
 | 名称 | 青简（暂定），取「青竹简册」之意 |
-| Logo | 三根竹简 + 两道编绳；App 图标为圆角方形，主色渐变 #4A6BEA → #2C47B5，竹简白色依次 100% / 82% / 64% 不透明 |
+| Logo | 毛玻璃质感的手执毛笔、悬于翻开的书页之上，明亮青瓷色。App 图标为圆角方形（母版与各平台尺寸见 `assets/brand/`，由 `scripts/brand-icons.py` 生成）；≤ 32px（favicon、侧栏）改用简化标识：白色毛笔 + 翻开的书剪影，底为青瓷渐变 #A8D8CC → #6DB0A5 → #4A948B |
 | Slogan | 读得慢一点 · 想得深一点 |
 | 语气 | 简洁、平和、不卖萌；按钮用动词（继续阅读、存为笔记），提示用陈述句（已划线、笔记已保存） |
 
@@ -44,15 +44,17 @@ Token 文件随素材包提供（tokens.css、tokens.json），开发必须引�
 
 | Token | 浅色 | 深色 | 用途 |
 |---|---|---|---|
-| primary | #3A5BD9 | #6F8CFF | 主按钮、选中态、进度 |
-| primary-pressed | #2F4BB8 | #5A78F0 | 按下 / 悬停 |
-| primary-weak | #EBEFFC | #232A44 | 标签底、弱强调 |
-| ai-1 → ai-2 | #6E5BFF → #3A8DFF | 同左 | AI 渐变（135°） |
-| ai-weak / ai-text | #F0EEFF / #5B47E0 | #262245 / #B4A9FF | AI 指令底色与文字 |
+| brand-500 / accent | #5A9E96 | #7CC2B8 | 青瓷点缀：进度条、选中 Chip 着色、焦点环、高亮、Logo |
+| brand-600 / primary | #3A7D77 | #7CC2B8 | 操作：主按钮底、链接、当前导航文字（与白字 4.8:1） |
+| brand-700 / primary-pressed | #2F6E67 | #92D0C7 | 悬停 / 按下；小号强调文字（primary-text） |
+| brand-50 / primary-weak | #EEF6F4 | #1F3532 | 弱强调底 |
+| brand-100 / primary-tint | #DCEEEA | #264440 | 浅色着色 |
+| ai-1 → ai-2 | #6FB3A8 → #8FA3D6 | 同左 | AI 渐变（135°，青瓷 → 柔和长春花蓝） |
+| ai-weak / ai-text | #EEF3F7 / #4F6E9E | #222A3A / #A9BCEB | AI 指令底色与文字 |
 | text-1 / 2 / 3 | #1C1D1F / #5F646C / #9A9EA6 | #ECEBE8 / #A9ACB3 / #6E7279 | 主文字 / 次要 / 辅助 |
-| bg / surface | #F7F7F5 / #FFFFFF | #141517 / #1E1F22 | 页面底 / 卡片 |
+| bg / surface | #F6F5F1 / #FFFFFF | #141517 / #1E1F22 | 页面底（暖纸色）/ 卡片 |
 | fill / line | #EFEFEC / #E6E6E2 | #2A2B2F / #2E3034 | 控件底 / 分割线 |
-| hl / hl-line | #FFE7A3 / #F2C14E | #5A4A1E / #B8902F | 划线高亮 / 引用线 |
+| hl / hl-line | rgba(90,158,150,.30) / #5A9E96 | rgba(124,194,184,.28) / #7CC2B8 | 划线高亮 / 引用线 |
 | success / warning / danger | #2E9E6B / #E8A23A / #E5484D | 同左 | 状态色 |
 
 **阅读主题**（只作用于阅读区，不影响 UI 外框）：
@@ -65,6 +67,20 @@ Token 文件随素材包提供（tokens.css、tokens.json），开发必须引�
 | 夜间 | #141517 | #C8C6C0 | #6E7279 |
 
 **漫画背景**：纯黑 #0E0F11（默认）、深灰 #2A2B2E、纸白 #F7F7F5。
+
+**毛玻璃（glass）**：只用于外框（侧栏、顶栏 / 搜索、继续阅读卡、未选中的筛选 Chip、导入进度面板、拖放遮罩、对话框、设置卡片、Toast、阅读器浮层工具栏 / 菜单 / 目录、漫画工具栏）；正文页与漫画图片始终是实底，不做模糊。
+
+| Token | 值 | 用途 |
+|---|---|---|
+| glass-bg | rgba(255,255,255,.55) | 浅色玻璃 |
+| glass-bg-strong | rgba(255,255,255,.72) | 对话框、菜单 |
+| glass-border | 1px rgba(255,255,255,.7) | 玻璃描边 |
+| glass-blur | blur(28px) saturate(1.5) | backdrop-filter |
+| sh-glass | 0 8px 30px rgba(30,60,55,.08) | 玻璃阴影 |
+| glass-dark-bg / -strong | rgba(22,24,27,.55) / .72 | 漫画阅读器（#0E0F11）与深色模式；边线 rgba(255,255,255,.08) |
+| amb-1 / 2 / 3 | 青瓷 / 暖琥珀 / 柔石板蓝的低透明度色 | 应用背景的环境光色块（玻璃需要背后有颜色才看得见）；书架上加一块取自「继续阅读」封面的色块 |
+
+不支持 backdrop-filter（`@supports not`）或用户开启「减少透明度」（`prefers-reduced-transparency: reduce`）时，玻璃自动换成实底（glass-solid #FBFBF9 / glass-dark-solid #1A1C1F）。玻璃上的文字须满足 WCAG AA。不要给书架上的每个封面加 backdrop-filter。
 
 ## 4.2 字体
 
@@ -96,7 +112,7 @@ Token 文件随素材包提供（tokens.css、tokens.json），开发必须引�
 
 ## 4.4 图标
 
-24×24 画板、2px 安全区、1.5 描边、圆头圆角、线性；播放 / 暂停为面性；颜色继承 currentColor；AI 图标使用 #6E5BFF。共 54 个，素材包提供 SVG 与 PNG @1x / @2x / @3x。
+24×24 画板、2px 安全区、1.5 描边、圆头圆角、线性；播放 / 暂停为面性；颜色继承 currentColor；AI 图标使用 AI 渐变（#6FB3A8 → #8FA3D6）。共 54 个，素材包提供 SVG 与 PNG @1x / @2x / @3x。
 
 ## 4.5 动效
 
@@ -135,9 +151,9 @@ Token 文件随素材包提供（tokens.css、tokens.json），开发必须引�
 | 分段控件 | 高 36、圆角 10、内边距 2；选中白底 + 轻阴影 |
 | 开关 | 51×31；开为 success 绿 |
 | 封面 | 2:3；左侧 8% 书脊阴影；漫画封面图片铺满，标题叠加白字与投影 |
-| 选中工具条 | #1C1D1F 深色，按钮 56×52，指向选中句的三角；左右不出屏；「问 AI」用 #B4A9FF 区分 |
+| 选中工具条 | #1C1D1F 深色，按钮 56×52，指向选中句的三角；左右不出屏；「问 AI」用 #A9BCEB 区分 |
 | 底部弹层 | 拖拽条 36×5；点遮罩或下滑关闭 |
-| AI 指令 Chip | 描边 #D9D3FF、底 #F0EEFF；选中为 AI 渐变 |
+| AI 指令 Chip | 描边 #C9D5EA、底 #EEF3F7；选中为 AI 渐变 |
 | 引用块 | 左边线 3 #F2C14E；宋体 14 / 22 |
 | 迷你播放条 | App 高 56 胶囊；Web 680×64；菜单展开时上移避让 |
 | 主题圆点 | 44×44；选中描边与内间隔全部在 44 内，不外扩（防止被裁切） |
@@ -203,7 +219,7 @@ Token 文件随素材包提供（tokens.css、tokens.json），开发必须引�
 # 9. 深色模式
 
 1. 全局 UI 跟随「深色模式」开关或系统设置；阅读区跟随阅读主题，两者独立。
-2. 深色下主色提亮为 #6F8CFF，AI 文字为 #B4A9FF，保证对比度。
+2. 深色下主色提亮为 #7CC2B8，AI 文字为 #A9BCEB，保证对比度。
 3. 漫画阅读页始终使用漫画背景设置，不受全局深色影响。
 
 # 10. 可访问性

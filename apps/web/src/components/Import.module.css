@@ -8,9 +8,9 @@
   align-items: center;
   justify-content: center;
   padding: 32px;
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
-  backdrop-filter: blur(16px) saturate(1.2);
-  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  background: color-mix(in srgb, var(--bg) 42%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   animation: fadeIn 0.18s ease;
   pointer-events: none;
 }
@@ -18,16 +18,19 @@
   content: '';
   position: absolute;
   inset: 16px;
-  border: 2px dashed color-mix(in srgb, var(--primary) 55%, transparent);
+  border: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent);
   border-radius: var(--r-xl);
 }
 .dropCard {
   position: relative;
   width: min(600px, 100%);
   padding: 40px 48px 36px;
-  border-radius: var(--r-xl);
-  background: var(--surface);
-  box-shadow: var(--sh-pop);
+  border-radius: 24px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 24px 60px -20px rgba(30, 60, 55, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -111,7 +114,7 @@
   align-items: center;
   justify-content: center;
   box-shadow:
-    0 0 0 5px var(--surface),
+    0 0 0 5px rgba(255, 255, 255, 0.85),
     0 10px 24px -6px color-mix(in srgb, var(--primary) 70%, transparent);
   animation: nudge 1.2s ease-in-out infinite;
 }
@@ -140,11 +143,12 @@
   z-index: 60;
   width: 380px;
   max-width: calc(100vw - 48px);
-  border-radius: var(--r-l);
-  background: var(--surface);
-  box-shadow:
-    var(--sh-pop),
-    0 0 0 1px var(--line);
+  border-radius: var(--r-xl);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 18px 50px -14px rgba(30, 60, 55, 0.28);
   overflow: hidden;
   animation: popIn 0.2s ease;
 }
@@ -162,7 +166,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--primary-weak);
+  background: var(--primary-tint);
   color: var(--primary);
 }
 .headIcon.ok {
@@ -202,12 +206,12 @@
 }
 .total {
   height: 2px;
-  background: var(--fill);
+  background: rgba(90, 158, 150, 0.14);
 }
 .total > i {
   display: block;
   height: 100%;
-  background: var(--primary);
+  background: var(--accent);
   transition: width 0.2s;
 }
 .list {
@@ -215,7 +219,7 @@
   max-height: 320px;
   overflow: auto;
   padding: 6px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid rgba(30, 60, 55, 0.07);
 }
 .row {
   display: flex;
@@ -241,13 +245,13 @@
   box-shadow: inset 3px 0 0 rgba(0, 0, 0, 0.18);
 }
 .ext[data-kind='book'] {
-  background: #3a5bd9;
+  background: var(--brand-600);
 }
 .ext[data-kind='comic'] {
-  background: #c2410c;
+  background: #c46a4e;
 }
 .ext[data-kind='pdf'] {
-  background: #4a3b5c;
+  background: #6a5a86;
 }
 .meta {
   flex: 1;
@@ -277,7 +281,7 @@
   color: var(--success);
 }
 .row[data-state='exists'] .status {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .row[data-state='failed'] .status {
   color: var(--danger);
@@ -300,7 +304,7 @@
 }
 .processing :global(.bar) > i {
   width: 100% !important;
-  background: linear-gradient(90deg, var(--primary), var(--primary-weak), var(--primary));
+  background: linear-gradient(90deg, var(--accent), var(--brand-100), var(--accent));
   background-size: 200% 100%;
   animation: shimmer 1.2s infinite linear;
 }
@@ -316,7 +320,7 @@
   color: var(--success);
 }
 .done.exists {
-  color: var(--primary);
+  color: var(--accent);
 }
 .foot {
   display: flex;

@@ -46,14 +46,19 @@ export const useSettings = create<Settings>()(
   ),
 )
 
-/** Ephemeral UI state (toast). */
+/** Ephemeral UI state (toast, ambient light tint). */
 interface UI {
   toast: string | null
   showToast(msg: string): void
+  /** Colour borrowed from the continue-reading cover for the ambient light. */
+  ambientTint: string | null
+  setAmbientTint(tint: string | null): void
 }
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 export const useUI = create<UI>()((set) => ({
   toast: null,
+  ambientTint: null,
+  setAmbientTint: (ambientTint) => set({ ambientTint }),
   showToast: (toast) => {
     clearTimeout(toastTimer)
     set({ toast })

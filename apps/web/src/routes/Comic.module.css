@@ -7,16 +7,23 @@
   color: #ecebe8;
   transition: background 0.3s;
 }
+/* Dark frosted bars float over the pages (glass-dark); the pages themselves
+ * are never blurred. */
 .top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   height: 56px;
-  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 0 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(22, 23, 26, 0.92);
-  backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--glass-dark-border);
+  background: var(--glass-dark-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
   color: #ecebe8;
   z-index: 12;
 }
@@ -32,7 +39,7 @@
   min-width: 0;
   padding-left: 8px;
   font-size: 13px;
-  color: #a9acb3;
+  color: #c3c6cc;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -45,17 +52,18 @@
 .mode {
   width: 300px;
   height: 32px;
-  background: #2a2b2f;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   flex: none;
 }
 .mode button {
-  color: #a9acb3;
+  color: #c3c6cc;
   font-size: 12px;
 }
 .mode button:global(.on) {
-  background: #3a3b40;
+  background: rgba(255, 255, 255, 0.16);
   color: #fff;
-  box-shadow: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 .vsep {
   width: 1px;
@@ -70,7 +78,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px 0;
+  padding: 76px 0 92px;
   overflow: hidden;
 }
 .stage.scrollable {
@@ -154,6 +162,7 @@
   flex: 1;
   overflow: auto;
   scrollbar-width: thin;
+  padding: 56px 0 72px;
 }
 .col {
   width: var(--layout-readerColumn);
@@ -185,21 +194,27 @@
 }
 /* foot */
 .foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
   height: 72px;
-  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(22, 23, 26, 0.92);
-  color: #a9acb3;
+  border-top: 1px solid var(--glass-dark-border);
+  background: var(--glass-dark-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.2);
+  color: #d2d4d8;
   font: 500 12px var(--f-ui);
   z-index: 12;
 }
 .foot :global(.bar) {
   width: 320px;
-  background: #2e3034;
+  background: rgba(255, 255, 255, 0.12);
 }
 .arr {
   width: 36px;
@@ -209,7 +224,8 @@
   align-items: center;
   justify-content: center;
   color: #ecebe8;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 .thumbs {
   display: flex;
@@ -229,7 +245,7 @@
 }
 .thumb.on {
   opacity: 1;
-  box-shadow: 0 0 0 2px var(--primary);
+  box-shadow: 0 0 0 2px var(--brand-500);
 }
 .no {
   min-width: 72px;
@@ -240,7 +256,7 @@
 .foot .slider {
   width: 220px;
   flex: none;
-  --track: #2e3034;
+  --track: rgba(255, 255, 255, 0.14);
 }
 .slider.rtl {
   --dir: left;
@@ -266,7 +282,7 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  background: rgba(58, 91, 217, 0.16);
+  background: rgba(90, 158, 150, 0.22);
   color: #fff;
   font: 500 12px var(--f-ui);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
@@ -302,7 +318,7 @@
   text-align: left;
 }
 .ep:hover {
-  background: var(--fill);
+  background: rgba(127, 127, 127, 0.1);
 }
 .ep .th {
   width: 44px;
@@ -337,11 +353,16 @@
 }
 .ep.cur .et b,
 .ep.cur .es {
-  color: var(--primary);
+  color: var(--primary-text);
+}
+.epDrawer {
+  top: 64px;
+  bottom: 80px;
+  left: 12px;
 }
 .popover {
-  top: 52px;
-  right: 16px;
+  top: 64px;
+  right: 12px;
   color: var(--text-1);
 }
 .modecards {
@@ -352,7 +373,7 @@
 .modecards button {
   height: 92px;
   border-radius: var(--r-m);
-  background: var(--fill);
+  background: rgba(118, 118, 108, 0.1);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -371,9 +392,9 @@
   line-height: 14px;
 }
 .modecards button:global(.on) {
-  border-color: var(--primary);
+  border-color: var(--accent);
   background: var(--primary-weak);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .scrim {
   position: absolute;

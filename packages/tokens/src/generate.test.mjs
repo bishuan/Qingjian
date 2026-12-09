@@ -7,8 +7,18 @@ const css = toCSS(tokens)
 
 describe('tokens → CSS', () => {
   it('emits DRD colours for light and dark', () => {
-    expect(css).toContain('--primary: #3A5BD9;')
-    expect(css).toMatch(/\.dark \{[^}]*--primary: #6F8CFF;/)
+    expect(css).toContain('--primary: #3A7D77;')
+    expect(css).toMatch(/\.dark \{[^}]*--primary: #7CC2B8;/)
+  })
+  it('emits the celadon brand scale, AI gradient and glass recipe', () => {
+    expect(css).toContain('--brand-500: #5A9E96;')
+    expect(css).toContain('--brand-600: #3A7D77;')
+    expect(css).toContain('--ai-1: #6FB3A8;')
+    expect(css).toContain('--ai-2: #8FA3D6;')
+    expect(css).toContain('--glass-bg: rgba(255,255,255,.55);')
+    expect(css).toContain('--glass-blur: blur(28px) saturate(1.5);')
+    expect(css).toMatch(/\.dark \{[^}]*--glass-bg: rgba\(22,24,27,\.55\);/)
+    expect(css).not.toMatch(/3A5BD9|6E5BFF|3A8DFF/i)
   })
   it('emits the four reading themes', () => {
     for (const [name, bg] of [

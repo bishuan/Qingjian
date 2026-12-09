@@ -5,6 +5,7 @@ package webui
 import (
 	"embed"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -20,6 +21,13 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
 	"img-src 'self' blob: data:; font-src 'self' blob: data:; media-src 'self' blob:; " +
 	"frame-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+
+func init() {
+	// Not in every system mime table; with nosniff a wrong type breaks the
+	// PWA manifest and the .ico favicon.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+	_ = mime.AddExtensionType(".ico", "image/x-icon")
+}
 
 // Handler serves static files and falls back to index.html for client routes.
 func Handler() http.Handler {

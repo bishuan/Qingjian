@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Ambient } from '../components/Ambient'
 import { Logo } from '../components/Logo'
 import { api, errorMessage, unwrap } from '../lib/api'
 import { keys } from '../lib/queries'
@@ -41,6 +42,7 @@ function AuthForm({ mode }: { mode: 'setup' | 'login' }) {
 
   return (
     <div className={s.page}>
+      <Ambient />
       <form className={s.card} onSubmit={submit}>
         <div className={s.head}>
           <Logo size={64} />

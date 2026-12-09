@@ -13,15 +13,28 @@
 }
 .search {
   width: 280px;
-  height: 36px;
-  border-radius: var(--r-s);
-  background: var(--fill);
+  height: 38px;
+  border-radius: var(--r-m);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--sh-glass);
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 12px;
   font-size: 13px;
   color: var(--text-3);
+}
+.search:focus-within {
+  background: var(--glass-bg-strong);
+  box-shadow:
+    0 0 0 3px rgba(90, 158, 150, 0.18),
+    var(--sh-glass);
 }
 .search input {
   flex: 1;
@@ -36,9 +49,10 @@
   font:
     11px Inter,
     var(--f-ui);
-  background: var(--surface);
-  border-radius: 4px;
-  padding: 1px 5px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(30, 60, 55, 0.08);
+  border-radius: 5px;
+  padding: 0 5px;
   color: var(--text-2);
 }
 .scroll {
@@ -50,9 +64,14 @@
   display: flex;
   gap: 28px;
   padding: 24px;
-  border-radius: var(--r-l);
-  background: var(--surface);
-  box-shadow: var(--sh-card);
+  border-radius: var(--r-xl);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    var(--sh-glass),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
   align-items: stretch;
 }
 .info {
@@ -63,7 +82,7 @@
 }
 .eyebrow {
   font: 500 12px var(--f-ui);
-  color: var(--primary);
+  color: var(--primary-text);
   letter-spacing: 0.04em;
 }
 .info h3 {
@@ -78,8 +97,9 @@
 .last {
   margin-top: 14px;
   padding: 12px 14px;
-  border-radius: 10px;
-  background: var(--bg);
+  border-radius: var(--r-m);
+  background: rgba(255, 255, 255, 0.5);
+  border-left: 3px solid var(--hl-line);
   font: 14px/22px var(--f-serif);
   color: var(--text-2);
   max-width: 620px;
@@ -107,14 +127,19 @@
   gap: 10px;
   margin-top: 16px;
 }
+/* AI glyph painted with the AI gradient through the icon as a mask. */
 .ai {
-  color: var(--ai-1);
-  display: flex;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  background: var(--ai-grad);
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
 }
 .stat {
   width: 250px;
   flex: none;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid rgba(30, 60, 55, 0.08);
   padding-left: 24px;
   display: flex;
   flex-direction: column;
@@ -203,19 +228,26 @@
 /* Freshly imported books: a primary ring that pulses, then fades. */
 .book.fresh :global(.cover) {
   box-shadow:
-    0 0 0 3px var(--bg),
-    0 0 0 5px var(--primary),
+    0 0 0 3px #fff,
+    0 0 0 5px var(--accent),
     0 12px 24px -8px rgba(0, 0, 0, 0.25);
   animation: freshPulse 1.4s ease-in-out 3;
 }
 .book.fresh p {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 @keyframes freshPulse {
   50% {
     box-shadow:
-      0 0 0 3px var(--bg),
-      0 0 0 9px color-mix(in srgb, var(--primary) 35%, transparent),
+      0 0 0 3px #fff,
+      0 0 0 9px color-mix(in srgb, var(--accent) 35%, transparent),
       0 12px 24px -8px rgba(0, 0, 0, 0.25);
   }
+}
+:global(.dark) .search kbd {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:global(.dark) .last {
+  background: rgba(255, 255, 255, 0.05);
 }

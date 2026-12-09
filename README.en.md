@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/web/public/favicon.svg" width="88" height="88" alt="Qingjian logo" />
+  <img src="assets/brand/icon-rounded-256.png" width="96" height="96" alt="Qingjian logo" />
 </p>
 
 <h1 align="center">Qingjian 青简</h1>
@@ -8,8 +8,8 @@
 
 <p align="center">
   <a href="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue" /></a>
-  <a href="https://github.com/bishuan/Qingjian/pkgs/container/qingjian"><img alt="Docker" src="https://img.shields.io/badge/docker-ghcr.io%2Fbishuan%2Fqingjian-2C47B5" /></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-5A9E96" /></a>
+  <a href="https://github.com/bishuan/Qingjian/pkgs/container/qingjian"><img alt="Docker" src="https://img.shields.io/badge/docker-ghcr.io%2Fbishuan%2Fqingjian-3A7D77" /></a>
 </p>
 
 <p align="center"><a href="README.md">中文</a> · <b>English</b></p>

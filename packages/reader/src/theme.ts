@@ -69,7 +69,7 @@ h1 { font-size: 1.45em !important; } h2 { font-size: 1.35em !important; } h3 { f
 a { color: inherit !important; text-decoration-color: ${c.sub}; }
 img, svg, video { max-width: 100%; height: auto; }
 pre { white-space: pre-wrap !important; }
-::selection { background: rgba(58, 91, 217, .22); }
+::selection { background: rgba(90, 158, 150, .30); }
 aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="note"], aside[epub|type~="rearnote"] { display: none; }
 `
 }
