@@ -362,7 +362,7 @@ func TestPDFFallbackToFilename(t *testing.T) {
 }
 
 func TestFormatOf(t *testing.T) {
-	for in, want := range map[string]string{"a.EPUB": FormatEPUB, "b.cbz": FormatCBZ, "c.zip": FormatCBZ, "d.mobi": "", "e.txt": FormatTXT} {
+	for in, want := range map[string]string{"a.EPUB": FormatEPUB, "b.cbz": FormatCBZ, "c.zip": FormatCBZ, "d.mobi": FormatMOBI, "f.AZW3": FormatAZW3, "g.fb2": FormatFB2, "h.cbr": FormatCBR, "i.cb7": FormatCB7, "j.exe": "", "e.txt": FormatTXT} {
 		if got := FormatOf(in); got != want {
 			t.Errorf("%s: %q != %q", in, got, want)
 		}

@@ -4,10 +4,11 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppearanceControls } from '../components/AppearanceControls'
+import { DirPicker } from '../components/DirPicker'
 import { Icon } from '../components/Icon'
-import { api, errorMessage, unwrap } from '../lib/api'
+import { ApiError, api, errorMessage, unwrap } from '../lib/api'
 import { relativeTime } from '../lib/format'
-import { keys, setupQuery, useInvalidateShelf, useLibraries } from '../lib/queries'
+import { keys, setupQuery, useInvalidateShelf, useLibraries, useUploadSettings } from '../lib/queries'
 import { useSettings, useUI, type ComicBg, type ComicFit } from '../lib/store'
 import s from './Settings.module.css'
 
@@ -70,6 +71,7 @@ function Libraries() {
   const [kind, setKind] = useState<'mixed' | 'books' | 'comics'>('mixed')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [picking, setPicking] = useState(false)
   const libs = data?.libraries ?? []
   const busyScan = libs.some((l) => l.scan.status === 'queued' || l.scan.status === 'running')
   const wasBusy = useRef(false)
@@ -118,13 +120,24 @@ function Libraries() {
       <form className={s.addForm} onSubmit={add}>
         <div className="field">
           <label htmlFor="lib-path">{t('settings.path')}</label>
-          <input
-            id="lib-path"
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder={t('settings.pathPlaceholder')}
-            required
-          />
+          <div className={s.pathRow}>
+            <input
+              id="lib-path"
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              placeholder={t('settings.pathPlaceholder')}
+              required
+            />
+            <button
+              type="button"
+              className="wbtn sec"
+              onClick={() => setPicking(true)}
+              data-testid="browse-dirs"
+            >
+              <Icon name="folder" size={18} />
+              {t('settings.browse')}
+            </button>
+          </div>
         </div>
         <div className="field">
           <label htmlFor="lib-name">{t('settings.name')}</label>
@@ -150,6 +163,16 @@ function Libraries() {
           </div>
         ) : null}
       </form>
+      {picking ? (
+        <DirPicker
+          initialPath={path}
+          onClose={() => setPicking(false)}
+          onPick={(p) => {
+            setPath(p)
+            setPicking(false)
+          }}
+        />
+      ) : null}
 
       <div>
         <div className="group-t">{t('settings.libraries')}</div>
@@ -214,6 +237,68 @@ function Libraries() {
           )}
         </div>
       </div>
+
+      <UploadTarget libs={libs} />
+    </div>
+  )
+}
+
+/** Which library uploads from the shelf are written to (admin). */
+function UploadTarget({ libs }: { libs: { id: string; name: string; path: string }[] }) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const showToast = useUI((u) => u.showToast)
+  const { data } = useUploadSettings()
+  const [saving, setSaving] = useState(false)
+  const target = data?.target
+  const value = target && !target.isDefault ? target.libraryId : ''
+  const change = async (libraryId: string) => {
+    setSaving(true)
+    try {
+      const res = await unwrap(api.PUT('/api/uploads/settings', { body: { libraryId } }))
+      qc.setQueryData(keys.uploadSettings, res)
+      showToast(t('settings.uploadTargetSaved'))
+    } catch (err) {
+      showToast(err instanceof ApiError && err.status === 422 ? t('import.errors.target') : errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const others = libs.filter((l) => !(target?.isDefault && l.id === target.libraryId))
+  return (
+    <div>
+      <div className="group-t">{t('settings.uploadTarget')}</div>
+      <div className="group">
+        <div className="row">
+          <span className="ri" style={{ background: '#2E9E6B' }}>
+            <Icon name="import" size={18} />
+          </span>
+          <div className="rt">
+            <select
+              className={s.targetSelect}
+              value={value}
+              disabled={saving || !data}
+              onChange={(e) => void change(e.target.value)}
+              aria-label={t('settings.uploadTarget')}
+              data-testid="upload-target"
+            >
+              <option value="">{t('settings.uploadTargetDefault')}</option>
+              {others.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+            <div className={s.libPath}>
+              {target?.path}
+              {target?.isDefault && !target.libraryId ? ` · ${t('settings.uploadTargetNotCreated')}` : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+      <p className={s.desc} style={{ marginTop: 8, paddingLeft: 4 }}>
+        {t('settings.uploadTargetDesc')}
+      </p>
     </div>
   )
 }

@@ -222,6 +222,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/books/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a book file
+         * @description Send one file as `multipart/form-data` in the field `file`. The body is streamed to disk (never buffered in memory), checked against its extension's magic bytes, written to the upload target library under a cleaned, non-colliding name and indexed immediately. Identical content already on the shelf is not stored twice: the existing book is returned with `status: exists` and HTTP 200.
+         *
+         *     Errors: 400 malformed request, 413 larger than `maxBytes`, 415 extension not accepted, 422 content does not match the extension (`errors[0].message` = `content_mismatch`, `value` = detected type) or the file is empty (`empty_file`), 409 the target library is not writable, 507 the disk is full.
+         */
+        post: operations["uploadBook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fs/dirs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse server directories
+         * @description Lists the sub-directories of `path` (default: the browse root) for choosing a library path. Confined to the `browse_root` setting (QJ_BROWSE_ROOT, default `/`).
+         */
+        get: operations["listDirectories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -335,6 +377,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/uploads/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Upload limits and target library */
+        get: operations["getUploadSettings"];
+        /**
+         * Change the upload target library
+         * @description `libraryId` empty restores the default `<data dir>/uploads` library. The library directory must be writable.
+         */
+        put: operations["updateUploadSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -351,7 +414,7 @@ export interface components {
             /** @description Set when the file could not be parsed */
             error?: string;
             /** @enum {string} */
-            format: "epub" | "txt" | "pdf" | "cbz";
+            format: "epub" | "txt" | "pdf" | "cbz" | "cbr" | "cb7" | "mobi" | "azw3" | "fb2";
             hasCover: boolean;
             id: string;
             lang: string;
@@ -383,7 +446,7 @@ export interface components {
             /** @description Set when the file could not be parsed */
             error?: string;
             /** @enum {string} */
-            format: "epub" | "txt" | "pdf" | "cbz";
+            format: "epub" | "txt" | "pdf" | "cbz" | "cbr" | "cb7" | "mobi" | "azw3" | "fb2";
             hasCover: boolean;
             id: string;
             lang: string;
@@ -460,6 +523,27 @@ export interface components {
             path: string;
             /** @description Shared with all users (multi-user mode) */
             shared?: boolean;
+        };
+        DirEntry: {
+            name: string;
+            path: string;
+        };
+        DirListingOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/DirListingOutputBody.json
+             */
+            readonly $schema?: string;
+            entries: components["schemas"]["DirEntry"][];
+            /** @description Parent directory; empty at the browse root */
+            parent: string;
+            /** @description Resolved absolute path */
+            path: string;
+            /** @description The browse root (browse_root setting) */
+            root: string;
+            /** @description More than 1000 sub-directories; only the first are listed */
+            truncated: boolean;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -740,6 +824,54 @@ export interface components {
             readonly $schema?: string;
             /** @enum {string} */
             type: "novel" | "pro" | "comic";
+        };
+        UpdateUploadSettingsRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UpdateUploadSettingsRequest.json
+             */
+            readonly $schema?: string;
+            libraryId: string;
+        };
+        UploadOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UploadOutputBody.json
+             */
+            readonly $schema?: string;
+            book: components["schemas"]["BookDetail"];
+            /**
+             * @description created: a new book was added; exists: identical content was already on the shelf and nothing was stored
+             * @enum {string}
+             */
+            status: "created" | "exists";
+        };
+        UploadSettingsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UploadSettingsOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Accepted file extensions, lower case with the dot */
+            extensions: string[];
+            /**
+             * Format: int64
+             * @description Per-file size limit in bytes
+             */
+            maxBytes: number;
+            target: components["schemas"]["UploadTarget"];
+        };
+        UploadTarget: {
+            /** @description True for the default <data dir>/uploads library */
+            isDefault: boolean;
+            /** @description Empty until the default library is created by the first upload */
+            libraryId: string;
+            name: string;
+            /** @description Only shown to admins */
+            path?: string;
         };
         User: {
             id: string;
@@ -1280,6 +1412,79 @@ export interface operations {
             };
         };
     };
+    uploadBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The book file. Accepted: .epub .txt .cbz .cbr .cb7 .pdf .mobi .azw3 .fb2 .zip
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Identical content was already on the shelf */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadOutputBody"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadOutputBody"];
+                };
+            };
+        };
+    };
+    listDirectories: {
+        parameters: {
+            query?: {
+                /** @description Include directories whose name starts with a dot */
+                hidden?: boolean;
+                /** @description Absolute directory path; empty for the browse root */
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirListingOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -1515,6 +1720,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getUploadSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadSettingsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateUploadSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUploadSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadSettingsOutputBody"];
                 };
             };
             /** @description Error */

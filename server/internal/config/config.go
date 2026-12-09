@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,12 @@ type Config struct {
 	SecureCookies bool `yaml:"secure_cookies"`
 	// LogLevel is one of debug, info, warn, error.
 	LogLevel string `yaml:"log_level"`
+	// MaxUploadSize caps one uploaded book file. In YAML and QJ_MAX_UPLOAD_SIZE
+	// it accepts plain bytes or a unit suffix: 500MB, 2GB, 1.5GiB.
+	MaxUploadSize ByteSize `yaml:"max_upload_size"`
+	// BrowseRoot limits the admin directory browser (used to pick library
+	// paths) to this directory and its descendants.
+	BrowseRoot string `yaml:"browse_root"`
 
 	// Path is the config file that was read (empty if none).
 	Path string `yaml:"-"`
@@ -49,12 +56,14 @@ type Config struct {
 // Defaults returns the built-in defaults.
 func Defaults() Config {
 	return Config{
-		Listen:       ":8080",
-		DataDir:      "./data",
-		ScanInterval: 30 * time.Minute,
-		Watch:        true,
-		SessionTTL:   30 * 24 * time.Hour,
-		LogLevel:     "info",
+		Listen:        ":8080",
+		DataDir:       "./data",
+		ScanInterval:  30 * time.Minute,
+		Watch:         true,
+		SessionTTL:    30 * 24 * time.Hour,
+		LogLevel:      "info",
+		MaxUploadSize: 2 << 30,
+		BrowseRoot:    defaultBrowseRoot(),
 	}
 }
 
@@ -102,6 +111,14 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 	str("QJ_DATA_DIR", &cfg.DataDir)
 	str("QJ_CACHE_DIR", &cfg.CacheDir)
 	str("QJ_LOG_LEVEL", &cfg.LogLevel)
+	str("QJ_BROWSE_ROOT", &cfg.BrowseRoot)
+	if v := getenv("QJ_MAX_UPLOAD_SIZE"); v != "" {
+		n, err := ParseByteSize(v)
+		if err != nil {
+			return fmt.Errorf("config: QJ_MAX_UPLOAD_SIZE: %w", err)
+		}
+		cfg.MaxUploadSize = n
+	}
 	if v := getenv("QJ_LIBRARIES"); v != "" {
 		cfg.Libraries = nil
 		for _, p := range strings.Split(v, string(os.PathListSeparator)) {
@@ -152,5 +169,58 @@ func (c Config) Validate() error {
 	if c.SessionTTL < time.Hour {
 		return errors.New("config: session_ttl must be at least 1h")
 	}
+	if c.MaxUploadSize <= 0 {
+		return errors.New("config: max_upload_size must be positive")
+	}
+	if !filepath.IsAbs(c.BrowseRoot) {
+		return errors.New("config: browse_root must be an absolute path")
+	}
 	return nil
+}
+
+func defaultBrowseRoot() string {
+	if runtime.GOOS == "windows" {
+		return `C:\`
+	}
+	return "/"
+}
+
+// ByteSize is a size in bytes that unmarshals from "2GB", "500MB" or 1024.
+type ByteSize int64
+
+// UnmarshalYAML accepts an integer or a string with a unit suffix.
+func (b *ByteSize) UnmarshalYAML(n *yaml.Node) error {
+	v, err := ParseByteSize(n.Value)
+	if err != nil {
+		return fmt.Errorf("max_upload_size: %w", err)
+	}
+	*b = v
+	return nil
+}
+
+// ParseByteSize parses "2GB", "1.5GiB", "500 MB", "10k" or a plain number of
+// bytes. Decimal and binary suffixes are both treated as powers of 1024, which
+// is what people mean when they type "2GB" into a config file.
+func ParseByteSize(s string) (ByteSize, error) {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	i := strings.IndexFunc(s, func(r rune) bool { return (r < '0' || r > '9') && r != '.' })
+	num, unit := s, ""
+	if i >= 0 {
+		num, unit = strings.TrimSpace(s[:i]), strings.TrimSpace(s[i:])
+	}
+	f, err := strconv.ParseFloat(num, 64)
+	if err != nil || f < 0 {
+		return 0, fmt.Errorf("invalid size %q", s)
+	}
+	mult := map[string]float64{"": 1, "B": 1, "K": 1 << 10, "KB": 1 << 10, "KIB": 1 << 10,
+		"M": 1 << 20, "MB": 1 << 20, "MIB": 1 << 20, "G": 1 << 30, "GB": 1 << 30, "GIB": 1 << 30,
+		"T": 1 << 40, "TB": 1 << 40, "TIB": 1 << 40}[unit]
+	if mult == 0 {
+		return 0, fmt.Errorf("invalid size unit %q", unit)
+	}
+	v := f * mult
+	if v > float64(1<<62) {
+		return 0, fmt.Errorf("size %q too large", s)
+	}
+	return ByteSize(v), nil
 }

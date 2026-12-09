@@ -21,6 +21,7 @@ import (
 	"github.com/bishuan/Qingjian/server/internal/files"
 	"github.com/bishuan/Qingjian/server/internal/library"
 	"github.com/bishuan/Qingjian/server/internal/store"
+	"github.com/bishuan/Qingjian/server/internal/upload"
 	"github.com/bishuan/Qingjian/server/internal/webui"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -71,7 +72,8 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Engine, error) {
 	r.Use(middleware.Recoverer, api.RemoteAddrMiddleware, requestLogger(log))
 	r.Use(middleware.Compress(5, "application/json", "text/html", "text/css", "application/javascript", "image/svg+xml"))
 	api.Register(r, &api.Deps{Config: cfg, Store: st, Auth: authSvc, Library: mgr,
-		Files: files.NewService(cfg.CacheDir), Covers: coversDir, Version: Version, Log: log})
+		Files: files.NewService(cfg.CacheDir), Uploads: upload.NewImporter(st, mgr, cfg.DataDir, int64(cfg.MaxUploadSize), log),
+		Covers: coversDir, Version: Version, Log: log})
 	r.NotFound(webui.Handler().ServeHTTP)
 	e.handler = r
 	return e, nil

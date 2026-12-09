@@ -39,7 +39,7 @@ func toProgress(p *store.Progress) *ProgressView {
 type Book struct {
 	ID        string        `json:"id"`
 	Type      string        `json:"type" enum:"novel,pro,comic"`
-	Format    string        `json:"format" enum:"epub,txt,pdf,cbz"`
+	Format    string        `json:"format" enum:"epub,txt,pdf,cbz,cbr,cb7,mobi,azw3,fb2"`
 	Title     string        `json:"title"`
 	Authors   []string      `json:"authors"`
 	Series    string        `json:"series"`
@@ -163,6 +163,11 @@ var formatMime = map[string]string{
 	"txt":  "text/plain; charset=utf-8",
 	"pdf":  "application/pdf",
 	"cbz":  "application/vnd.comicbook+zip",
+	"cbr":  "application/vnd.comicbook-rar",
+	"cb7":  "application/x-cb7",
+	"mobi": "application/x-mobipocket-ebook",
+	"azw3": "application/vnd.amazon.ebook",
+	"fb2":  "application/x-fictionbook+xml",
 }
 
 func (h *handlers) registerBooks(a huma.API) {

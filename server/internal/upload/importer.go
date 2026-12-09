@@ -1,0 +1,208 @@
+package upload
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/bishuan/Qingjian/server/internal/files"
+	"github.com/bishuan/Qingjian/server/internal/library"
+	"github.com/bishuan/Qingjian/server/internal/store"
+)
+
+// SettingTargetLibrary is the settings key holding the upload target library
+// ID. Empty or missing means the default <data dir>/uploads library.
+const SettingTargetLibrary = "upload.library_id"
+
+// DefaultDirName is the default upload library directory under the data dir.
+const DefaultDirName = "uploads"
+
+// Errors about the upload target.
+var (
+	ErrTargetNotWritable = errors.New("upload: target library is not writable")
+	ErrTargetUnavailable = errors.New("upload: target library is unavailable")
+)
+
+// Outcome says whether an upload added a book or matched an existing one.
+type Outcome string
+
+// Upload outcomes.
+const (
+	Created Outcome = "created"
+	Exists  Outcome = "exists"
+)
+
+// Importer writes uploads into the target library and indexes them.
+type Importer struct {
+	st       *store.Store
+	mgr      *library.Manager
+	dataDir  string
+	maxBytes int64
+	log      *slog.Logger
+
+	mu sync.Mutex // serialises creation of the default library
+}
+
+// NewImporter creates an Importer.
+func NewImporter(st *store.Store, mgr *library.Manager, dataDir string, maxBytes int64, log *slog.Logger) *Importer {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Importer{st: st, mgr: mgr, dataDir: dataDir, maxBytes: maxBytes, log: log}
+}
+
+// MaxBytes is the per-file size limit.
+func (im *Importer) MaxBytes() int64 { return im.maxBytes }
+
+// DefaultPath is the absolute path of the default uploads library.
+func (im *Importer) DefaultPath() string {
+	p := filepath.Join(im.dataDir, DefaultDirName)
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		p = real
+	}
+	return p
+}
+
+// CurrentTarget returns the configured target library, or nil when the
+// default library is used (it may not exist yet). It never creates anything.
+func (im *Importer) CurrentTarget(ctx context.Context) (*store.Library, error) {
+	id, err := im.st.Setting(ctx, SettingTargetLibrary)
+	if err != nil || id == "" {
+		return nil, err
+	}
+	lib, err := im.st.LibraryByID(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil // the configured library was removed: fall back to the default
+	}
+	return lib, err
+}
+
+// IsDefault reports whether lib is the default uploads library.
+func (im *Importer) IsDefault(lib *store.Library) bool {
+	return lib != nil && lib.Path == im.DefaultPath()
+}
+
+// Target returns the library uploads go to, creating and registering the
+// default <data dir>/uploads library on first use.
+func (im *Importer) Target(ctx context.Context) (*store.Library, error) {
+	lib, err := im.CurrentTarget(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if lib != nil {
+		return lib, nil
+	}
+	im.mu.Lock()
+	defer im.mu.Unlock()
+	p := im.DefaultPath()
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrTargetUnavailable, err)
+	}
+	p = im.DefaultPath() // resolve symlinks now that it exists
+	if lib, err := im.st.LibraryByPath(ctx, p); err == nil {
+		return lib, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	lib, err = im.mgr.Add(ctx, "", p, "mixed", true)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrTargetUnavailable, err)
+	}
+	im.log.Info("upload: created default library", "path", p)
+	return lib, nil
+}
+
+// SetTarget makes library id the upload target ("" restores the default).
+// The library directory must be writable.
+func (im *Importer) SetTarget(ctx context.Context, id string) error {
+	if id != "" {
+		lib, err := im.st.LibraryByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := CheckWritable(lib.Path); err != nil {
+			return err
+		}
+	}
+	return im.st.SetSetting(ctx, SettingTargetLibrary, id)
+}
+
+// CheckWritable verifies that a file can be created in dir.
+func CheckWritable(dir string) error {
+	f, err := os.CreateTemp(dir, ".qj-write-test-*")
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrTargetNotWritable, err)
+	}
+	_ = f.Close()
+	_ = os.Remove(f.Name())
+	return nil
+}
+
+// Result is a finished upload.
+type Result struct {
+	Book    *store.Book
+	Outcome Outcome
+	Library *store.Library
+}
+
+// Import receives one file and indexes it. A file whose content hash matches
+// a book already on the shelf is not stored again; that book is returned with
+// Outcome Exists.
+func (im *Importer) Import(ctx context.Context, filename string, body io.Reader) (*Result, error) {
+	name, err := SanitizeFilename(filename)
+	if err != nil {
+		return nil, err
+	}
+	lib, err := im.Target(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if st, err := os.Stat(lib.Path); err != nil || !st.IsDir() {
+		return nil, fmt.Errorf("%w: %s", ErrTargetUnavailable, lib.Path)
+	}
+	CleanStale(lib.Path, 24*time.Hour)
+
+	rc, err := Receive(lib.Path, filepath.Ext(name), body, im.maxBytes)
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return nil, fmt.Errorf("%w: %w", ErrTargetNotWritable, err)
+		}
+		return nil, err
+	}
+	if b, err := im.st.BookByHash(ctx, rc.Hash); err == nil && !b.Missing {
+		if p, perr := files.BookPath(b); perr == nil {
+			if _, serr := os.Stat(p); serr == nil {
+				rc.Discard()
+				return &Result{Book: b, Outcome: Exists, Library: lib}, nil
+			}
+		}
+	}
+	final, err := rc.Place(name)
+	if err != nil {
+		rc.Discard()
+		return nil, err
+	}
+	// The file is on disk: finish indexing even if the client goes away now.
+	ictx := context.WithoutCancel(ctx)
+	b, outcome, err := im.mgr.ImportFile(ictx, lib, final, rc.Hash)
+	if err != nil {
+		_ = os.Remove(final)
+		return nil, err
+	}
+	if outcome == library.OutcomeDuplicate {
+		// Another upload of the same content won the race.
+		_ = os.Remove(final)
+		return &Result{Book: b, Outcome: Exists, Library: lib}, nil
+	}
+	im.log.Info("upload: imported", "file", filepath.Base(final), "library", lib.Path, "size", rc.Size, "outcome", outcome)
+	return &Result{Book: b, Outcome: Created, Library: lib}, nil
+}

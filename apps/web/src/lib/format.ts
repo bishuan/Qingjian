@@ -74,3 +74,17 @@ export function badgeOf(
   if (b.direction === 'rtl' || /^ja/i.test(b.lang)) return { text: '日漫', comic: true }
   return { text: '彩漫', comic: true }
 }
+
+/** 1536 → "1.5 KB", 2147483648 → "2 GB" (binary units, as the server counts). */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let v = n / 1024
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  const s = v >= 10 || Number.isInteger(v) ? String(Math.round(v)) : v.toFixed(1)
+  return `${s} ${units[i]}`
+}

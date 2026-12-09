@@ -11,6 +11,12 @@ export type PageView = Schemas['PageView']
 export type ProgressView = Schemas['ProgressView']
 export type User = Schemas['User']
 export type BookType = Book['type']
+export type BookFormat = Book['format']
+export type UploadResult = Schemas['UploadOutputBody']
+export type UploadSettings = Schemas['UploadSettingsOutputBody']
+export type UploadTarget = Schemas['UploadTarget']
+export type DirListing = Schemas['DirListingOutputBody']
+export type DirEntry = Schemas['DirEntry']
 
 /** Error thrown for non-2xx responses, carrying huma's problem detail. */
 export class ApiError extends Error {
@@ -73,4 +79,70 @@ export const urls = {
   file: (id: string, base = '') => `${base}/api/books/${encodeURIComponent(id)}/file`,
   page: (id: string, n: number, width?: number, base = '') =>
     `${base}/api/books/${encodeURIComponent(id)}/pages/${n}${width ? `?w=${width}` : ''}`,
+  upload: (base = '') => `${base}/api/books/upload`,
+}
+
+export interface UploadOptions {
+  baseUrl?: string
+  token?: string
+  /** Bytes of the request body sent so far, and its total size. */
+  onProgress?: (loaded: number, total: number) => void
+  signal?: AbortSignal
+  /** Injectable for tests and non-browser runtimes. */
+  xhr?: () => XMLHttpRequest
+}
+
+/** Thrown when an upload is cancelled through its AbortSignal. */
+export class UploadAbortedError extends Error {
+  constructor() {
+    super('upload aborted')
+    this.name = 'UploadAbortedError'
+  }
+}
+
+/**
+ * Uploads one book file as multipart/form-data. Uses XMLHttpRequest because
+ * fetch() cannot report upload progress. Resolves with the indexed book and
+ * whether it was newly created or already on the shelf; rejects with ApiError
+ * (status 0 for network failures) or UploadAbortedError.
+ */
+export function uploadBook(file: Blob, filename: string, opts: UploadOptions = {}): Promise<UploadResult> {
+  return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted) return reject(new UploadAbortedError())
+    const xhr = opts.xhr ? opts.xhr() : new XMLHttpRequest()
+    xhr.open('POST', urls.upload(opts.baseUrl ?? ''))
+    xhr.withCredentials = !!opts.baseUrl
+    xhr.responseType = 'text'
+    xhr.setRequestHeader('Accept', 'application/json')
+    if (opts.token) xhr.setRequestHeader('Authorization', `Bearer ${opts.token}`)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) opts.onProgress?.(e.loaded, e.total)
+    }
+    const onAbort = () => xhr.abort()
+    opts.signal?.addEventListener('abort', onAbort, { once: true })
+    const done = () => opts.signal?.removeEventListener('abort', onAbort)
+    xhr.onload = () => {
+      done()
+      let body: unknown
+      try {
+        body = xhr.responseText ? JSON.parse(xhr.responseText) : undefined
+      } catch {
+        body = undefined
+      }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(body as UploadResult)
+      const e = body as { detail?: string; title?: string } | undefined
+      reject(new ApiError(xhr.status, e?.detail || e?.title || xhr.statusText || '上传失败', body))
+    }
+    xhr.onerror = () => {
+      done()
+      reject(new ApiError(0, '网络连接失败'))
+    }
+    xhr.onabort = () => {
+      done()
+      reject(new UploadAbortedError())
+    }
+    const form = new FormData()
+    form.append('file', file, filename)
+    xhr.send(form)
+  })
 }

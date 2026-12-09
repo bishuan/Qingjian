@@ -16,6 +16,7 @@ import (
 	"github.com/bishuan/Qingjian/server/internal/files"
 	"github.com/bishuan/Qingjian/server/internal/library"
 	"github.com/bishuan/Qingjian/server/internal/store"
+	"github.com/bishuan/Qingjian/server/internal/upload"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
@@ -37,6 +38,7 @@ type Deps struct {
 	Auth    *auth.Service
 	Library *library.Manager
 	Files   *files.Service
+	Uploads *upload.Importer
 	Covers  string // covers directory
 	Version string
 	Log     *slog.Logger
@@ -83,6 +85,7 @@ func Register(r chi.Router, d *Deps) huma.API {
 	h.registerAuth(a)
 	h.registerLibraries(a)
 	h.registerBooks(a)
+	h.registerUploads(a)
 	h.registerReading(a)
 	return a
 }

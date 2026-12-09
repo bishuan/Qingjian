@@ -1,10 +1,14 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, getRouteApi, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FILTERS, matchFilter, type ShelfFilter } from '../lib/format'
-import { useBooks } from '../lib/queries'
+import { keys, useBooks } from '../lib/queries'
+import { configureUploads } from '../lib/uploads'
 import { Icon } from './Icon'
 import { Logo } from './Logo'
 import s from './Shell.module.css'
+import { UploadPanel } from './UploadPanel'
 
 const authApi = getRouteApi('/auth')
 
@@ -19,6 +23,18 @@ export function Shell() {
   const filter = ((loc.search as { filter?: ShelfFilter }).filter ?? 'all') as ShelfFilter
   const books = data?.books ?? []
   const name = me.user.name
+  const qc = useQueryClient()
+
+  // Every finished upload refreshes the shelf (and the library counts).
+  useEffect(() => {
+    configureUploads({
+      onResult: () => {
+        void qc.invalidateQueries({ queryKey: keys.books })
+        void qc.invalidateQueries({ queryKey: keys.libraries })
+        void qc.invalidateQueries({ queryKey: keys.uploadSettings })
+      },
+    })
+  }, [qc])
 
   return (
     <div className={s.app}>
@@ -69,6 +85,7 @@ export function Shell() {
       <main className={s.main}>
         <Outlet />
       </main>
+      <UploadPanel />
     </div>
   )
 }

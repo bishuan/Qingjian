@@ -5,9 +5,11 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Cover } from '../components/Cover'
 import { Icon } from '../components/Icon'
+import { DropOverlay, ImportButton, useAddFiles, useFileDrop } from '../components/Import'
 import { FILTERS, greetingKey, matchFilter, percent } from '../lib/format'
 import { useBooks, useStats } from '../lib/queries'
 import { useUI } from '../lib/store'
+import { useUploads } from '../lib/uploads'
 import s from './Shelf.module.css'
 
 const authApi = getRouteApi('/auth')
@@ -36,6 +38,10 @@ export function ShelfPage() {
   const { data: stats } = useStats()
   const [q, setQ] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
+  const addFiles = useAddFiles()
+  const dragging = useFileDrop(addFiles)
+  const fresh = useUploads((u) => u.fresh)
+  const clearFresh = useUploads((u) => u.clearFresh)
 
   // ⌘K / Ctrl+K focuses search (F-SH-07)
   useEffect(() => {
@@ -61,6 +67,25 @@ export function ShelfPage() {
     )
   }, [books, filter, q])
 
+  // Bring the newest imported book into view once it is on the shelf, and
+  // let its highlight fade after a few seconds.
+  const freshIds = Object.keys(fresh)
+  const newest = freshIds.sort((a, b) => fresh[b]! - fresh[a]!)[0]
+  const newestShown = !!newest && shown.some((b) => b.id === newest)
+  useEffect(() => {
+    if (!newest || !newestShown) return
+    document
+      .querySelector(`[data-book-id="${CSS.escape(newest)}"]`)
+      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [newest, newestShown])
+  useEffect(() => {
+    if (!freshIds.length) return
+    const timers = freshIds.map((id) =>
+      setTimeout(() => clearFresh(id), Math.max(0, fresh[id]! + 6000 - Date.now())),
+    )
+    return () => timers.forEach(clearTimeout)
+  }, [fresh]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const hero =
     books.find((b) => b.progress && !b.progress.finished && !b.error) ?? books.find((b) => !b.error)
   const open = (b: Book) => void navigate(bookPath(b))
@@ -82,15 +107,9 @@ export function ShelfPage() {
           />
           <kbd>⌘K</kbd>
         </label>
-        <button
-          className="wbtn pri"
-          onClick={() => void navigate({ to: '/settings', search: { tab: 'libraries' } })}
-          title={t('shelf.importHint')}
-        >
-          <Icon name="import" size={18} />
-          {t('shelf.import')}
-        </button>
+        <ImportButton />
       </header>
+      {dragging ? <DropOverlay /> : null}
       <div className={s.scroll}>
         {hero ? (
           <section className={s.hero} aria-label={t('shelf.continue')}>
@@ -199,12 +218,18 @@ export function ShelfPage() {
             <Icon name="books" size={28} />
             <h3>{t('shelf.emptyTitle')}</h3>
             <p>{t('shelf.emptyDesc')}</p>
-            <button
-              className="wbtn pri"
-              onClick={() => void navigate({ to: '/settings', search: { tab: 'libraries' } })}
-            >
-              {t('shelf.emptyAction')}
-            </button>
+            <div className={s.emptyActs}>
+              <ImportButton />
+              {me.user.role === 'admin' ? (
+                <button
+                  className="wbtn sec"
+                  onClick={() => void navigate({ to: '/settings', search: { tab: 'libraries' } })}
+                >
+                  <Icon name="books" size={18} />
+                  {t('shelf.emptyAction')}
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : shown.length === 0 ? (
           <div className="empty">
@@ -215,9 +240,11 @@ export function ShelfPage() {
             {shown.map((b) => (
               <button
                 key={b.id}
-                className={s.book}
+                className={`${s.book} ${fresh[b.id] ? s.fresh : ''}`}
                 onClick={() => open(b)}
                 data-testid="book"
+                data-book-id={b.id}
+                data-fresh={fresh[b.id] ? 'true' : undefined}
                 title={b.title}
               >
                 <Cover book={b} />

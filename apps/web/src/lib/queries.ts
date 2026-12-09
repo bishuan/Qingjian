@@ -11,6 +11,8 @@ export const keys = {
   bookmarks: (id: string) => ['bookmarks', id] as const,
   stats: ['stats'] as const,
   libraries: ['libraries'] as const,
+  uploadSettings: ['uploadSettings'] as const,
+  dirs: (path: string) => ['dirs', path] as const,
 }
 
 export const setupQuery = queryOptions({
@@ -96,3 +98,19 @@ export function useInvalidateShelf() {
     void qc.invalidateQueries({ queryKey: keys.libraries })
   }
 }
+
+export const useUploadSettings = () =>
+  useQuery({
+    queryKey: keys.uploadSettings,
+    queryFn: () => unwrap(api.GET('/api/uploads/settings')),
+    staleTime: 5 * 60_000,
+  })
+
+export const useDirs = (path: string, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.dirs(path),
+    queryFn: () => unwrap(api.GET('/api/fs/dirs', { params: { query: path ? { path } : {} } })),
+    enabled,
+    retry: false,
+    staleTime: 10_000,
+  })

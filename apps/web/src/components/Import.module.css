@@ -1,0 +1,329 @@
+/* Drop overlay: a frosted sheet over the whole window (the prototype's
+ * blurred menus) with a dashed drop card and a small fanned book stack. */
+.drop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  animation: fadeIn 0.18s ease;
+  pointer-events: none;
+}
+.drop::before {
+  content: '';
+  position: absolute;
+  inset: 16px;
+  border: 2px dashed color-mix(in srgb, var(--primary) 55%, transparent);
+  border-radius: var(--r-xl);
+}
+.dropCard {
+  position: relative;
+  width: min(600px, 100%);
+  padding: 40px 48px 36px;
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--sh-pop);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: popIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dropCard h3 {
+  margin-top: 22px;
+  font: var(--t-title1) var(--f-ui);
+}
+.dropCard p {
+  margin-top: 8px;
+  max-width: 440px;
+  text-wrap: balance;
+  font: var(--t-callout) var(--f-ui);
+  color: var(--text-2);
+}
+.dropCard small {
+  margin-top: 4px;
+  font: var(--t-footnote) var(--f-ui);
+  color: var(--text-3);
+}
+.stack {
+  position: relative;
+  width: 168px;
+  height: 104px;
+}
+.mini {
+  --i: 0;
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - 30px);
+  width: 60px;
+  height: 90px;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  box-shadow:
+    0 10px 20px -8px rgba(0, 0, 0, 0.35),
+    0 1px 2px rgba(0, 0, 0, 0.12);
+  transform: translateX(calc((var(--i) - 1) * 38px)) rotate(calc((var(--i) - 1) * 9deg));
+  transform-origin: 50% 100%;
+  animation: fan 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.mini::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 8%;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.18) 45%, transparent);
+}
+/* title and author rules instead of text, so the art works in every language */
+.mini::after {
+  content: '';
+  position: absolute;
+  left: 18%;
+  top: 16%;
+  width: 56%;
+  height: 5px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.9;
+  box-shadow:
+    0 9px 0 -1px currentColor,
+    -2px 54px 0 -1.5px currentColor;
+}
+.mini:nth-child(2) {
+  z-index: 1;
+  bottom: 6px;
+}
+.arrow {
+  position: absolute;
+  z-index: 2;
+  left: calc(50% - 26px);
+  bottom: -14px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 0 0 5px var(--surface),
+    0 10px 24px -6px color-mix(in srgb, var(--primary) 70%, transparent);
+  animation: nudge 1.2s ease-in-out infinite;
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fan {
+  from {
+    transform: translateY(8px) rotate(0);
+    opacity: 0;
+  }
+}
+@keyframes nudge {
+  50% {
+    transform: translateY(3px);
+  }
+}
+
+/* ---------- upload progress panel ---------- */
+.panel {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 60;
+  width: 380px;
+  max-width: calc(100vw - 48px);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow:
+    var(--sh-pop),
+    0 0 0 1px var(--line);
+  overflow: hidden;
+  animation: popIn 0.2s ease;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 10px 12px 16px;
+}
+.headIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary-weak);
+  color: var(--primary);
+}
+.headIcon.ok {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
+}
+.headIcon.warn {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+.spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+.headText b {
+  display: block;
+  font: var(--t-title2) var(--f-ui);
+  font-size: 15px;
+}
+.headText small {
+  display: block;
+  font: var(--t-caption) var(--f-ui);
+  color: var(--text-2);
+}
+.total {
+  height: 2px;
+  background: var(--fill);
+}
+.total > i {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.2s;
+}
+.list {
+  list-style: none;
+  max-height: 320px;
+  overflow: auto;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 16px;
+}
+.ext {
+  width: 32px;
+  height: 44px;
+  flex: none;
+  border-radius: var(--radius-xs);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 5px;
+  font:
+    600 8.5px/1 Inter,
+    var(--f-ui);
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: #6c8098;
+  box-shadow: inset 3px 0 0 rgba(0, 0, 0, 0.18);
+}
+.ext[data-kind='book'] {
+  background: #3a5bd9;
+}
+.ext[data-kind='comic'] {
+  background: #c2410c;
+}
+.ext[data-kind='pdf'] {
+  background: #4a3b5c;
+}
+.meta {
+  flex: 1;
+  min-width: 0;
+}
+.name {
+  font: 500 13px/18px var(--f-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sub {
+  display: flex;
+  gap: 8px;
+  font: var(--t-caption) var(--f-ui);
+  color: var(--text-3);
+}
+.status {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+.row[data-state='created'] .status {
+  color: var(--success);
+}
+.row[data-state='exists'] .status {
+  color: var(--primary);
+}
+.row[data-state='failed'] .status {
+  color: var(--danger);
+  white-space: normal;
+}
+.row[data-state='failed'] .sub {
+  align-items: flex-start;
+}
+.row[data-state='canceled'] .status {
+  color: var(--text-3);
+}
+.row[data-broken='true'] .status {
+  color: var(--warning);
+}
+.row :global(.bar) {
+  margin-top: 6px;
+}
+.row :global(.bar) > i {
+  transition: width 0.2s;
+}
+.processing :global(.bar) > i {
+  width: 100% !important;
+  background: linear-gradient(90deg, var(--primary), var(--primary-weak), var(--primary));
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite linear;
+}
+.act {
+  width: 32px;
+  height: 32px;
+  color: var(--text-2);
+}
+.done {
+  width: 32px;
+  display: flex;
+  justify-content: center;
+  color: var(--success);
+}
+.done.exists {
+  color: var(--primary);
+}
+.foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 10px 10px;
+}
+.foot :global(.wbtn) {
+  height: 30px;
+  font-size: 13px;
+}

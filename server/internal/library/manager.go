@@ -44,6 +44,9 @@ type Manager struct {
 	watched  map[string]string // dir -> library ID
 	done     chan struct{}
 	scanDone chan string // notifies tests
+
+	libMu    sync.Mutex
+	libLocks map[string]*sync.Mutex // per-library: a full scan and a single-file import never overlap
 }
 
 // Options configures a Manager.
@@ -63,7 +66,7 @@ func NewManager(st *store.Store, sc *Scanner, log *slog.Logger, o Options) *Mana
 	}
 	return &Manager{st: st, scanner: sc, log: log, interval: o.Interval, watch: o.Watch, debounce: o.Debounce,
 		pending: map[string]bool{}, queue: make(chan string, 256), timers: map[string]*time.Timer{},
-		watched: map[string]string{}, done: make(chan struct{})}
+		watched: map[string]string{}, done: make(chan struct{}), libLocks: map[string]*sync.Mutex{}}
 }
 
 // Start launches the worker, the watcher and the ticker, and queues an
@@ -261,6 +264,8 @@ func (m *Manager) runScan(ctx context.Context, id string) {
 	_ = m.st.UpdateJob(ctx, job.ID, "running", 0, "", "{}")
 	start := time.Now()
 	lastReport := time.Now()
+	unlock := m.lockLibrary(id)
+	defer unlock()
 	res, err := m.scanner.Scan(ctx, lib, func(done, total int) {
 		if time.Since(lastReport) > time.Second {
 			lastReport = time.Now()
@@ -388,6 +393,31 @@ func (m *Manager) debounceScan(id string) {
 		m.mu.Unlock()
 		m.Enqueue(id)
 	})
+}
+
+func (m *Manager) lockLibrary(id string) func() {
+	m.libMu.Lock()
+	l, ok := m.libLocks[id]
+	if !ok {
+		l = &sync.Mutex{}
+		m.libLocks[id] = l
+	}
+	m.libMu.Unlock()
+	l.Lock()
+	return l.Unlock
+}
+
+// ImportFile indexes one file that was just written into a library (an
+// upload) without rescanning the whole library. hash is the file's SHA-256
+// if already known. It waits for a running scan of the same library.
+func (m *Manager) ImportFile(ctx context.Context, lib *store.Library, abs, hash string) (*store.Book, FileOutcome, error) {
+	unlock := m.lockLibrary(lib.ID)
+	defer unlock()
+	b, outcome, err := m.scanner.ScanFile(ctx, lib, abs, hash)
+	if err == nil {
+		m.addWatch(lib)
+	}
+	return b, outcome, err
 }
 
 // Scanner exposes the scanner (used by the API for cover paths).

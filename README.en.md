@@ -33,8 +33,9 @@ Qingjian puts the **novels, technical books and comics** in your own folders on 
 ## Features (M1)
 
 - **Library shelf** — continue-reading card, today's reading ring, filters (all / reading / comics / fiction / pro / finished), ⌘K search, generated covers for books without one, badges for pro books and manga / colour / webtoon comics.
-- **Libraries** — add folders on the server; fsnotify watching plus a periodic full scan (network drives on NAS often miss inotify); de-duplication by content hash, so renaming or moving a file keeps your progress.
-- **Formats** — EPUB (OPF metadata, TOC, cover), TXT (UTF-8 / GBK / Big5 and chapter detection; converted to EPUB on the server), CBZ / ZIP comics (ComicInfo.xml, episodes from sub-folders or "第N话 / Ch.N" names), PDF (basic metadata; rendered client-side by pdf.js).
+- **Import** — "Import books" on the shelf, or drop files anywhere on it (several at once); per-file progress with cancel; type checked by extension plus magic bytes; identical content is never stored twice. Imports go to the `uploads` library in the data folder by default; any writable library can be chosen in Settings.
+- **Libraries** — add folders on the server (pick them with the directory browser or type the path); fsnotify watching plus a periodic full scan (network drives on NAS often miss inotify); de-duplication by content hash, so renaming or moving a file keeps your progress.
+- **Formats** — EPUB (OPF metadata, TOC, cover), TXT (UTF-8 / GBK / Big5 and chapter detection; converted to EPUB on the server), CBZ / ZIP comics (ComicInfo.xml, episodes from sub-folders or "第N话 / Ch.N" names), PDF (basic metadata; rendered client-side by pdf.js), MOBI / AZW3 / FB2 (title, author, cover). CBR / CB7 can be imported and indexed but cannot be read yet.
 - **Novel reader** — built on [foliate-js](https://github.com/johnfactotum/foliate-js); paper / green / sepia / night themes, font size 14–26, serif / kai / sans fonts, three line spacings, paged or scrolled; contents and bookmarks; positions stored as EPUB CFIs and synced to the server.
 - **Comic reader** — webtoon / paged / manga modes (remembered per work; aspect ratio ≥ 2.5 selects webtoon, Japanese metadata selects manga), single or double page (manga shows the right page first), 30 / 40 / 30 tap zones with a 1.8 s guide, reversed slider in manga mode, thumbnails, episode list, preloading of the next 5 pages; pages are scaled and cached by width on the server.
 - **Security** — first-run admin setup; argon2id passwords; only hashes of session tokens are stored; login rate limiting; book content renders in iframes under a CSP that blocks book scripts; library paths are confined against traversal.
@@ -82,6 +83,8 @@ Environment variables win over `<data dir>/config.yaml` (`/data/config.yaml` in 
 | `QJ_SESSION_TTL` | `720h` | Session lifetime |
 | `QJ_SECURE_COOKIES` | `false` | Set to `true` behind an HTTPS reverse proxy |
 | `QJ_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+| `QJ_MAX_UPLOAD_SIZE` | `2GB` | Size limit per imported file, e.g. `500MB`, `4GB` |
+| `QJ_BROWSE_ROOT` | `/` | Root of the admin directory browser in Settings |
 
 Put HTTPS in a reverse proxy: [`deploy/Caddyfile.example`](deploy/Caddyfile.example), [`deploy/nginx.conf.example`](deploy/nginx.conf.example).
 

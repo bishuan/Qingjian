@@ -32,7 +32,12 @@
               "epub",
               "txt",
               "pdf",
-              "cbz"
+              "cbz",
+              "cbr",
+              "cb7",
+              "mobi",
+              "azw3",
+              "fb2"
             ],
             "type": "string"
           },
@@ -131,7 +136,12 @@
               "epub",
               "txt",
               "pdf",
-              "cbz"
+              "cbz",
+              "cbr",
+              "cb7",
+              "mobi",
+              "azw3",
+              "fb2"
             ],
             "type": "string"
           },
@@ -358,6 +368,66 @@
         },
         "required": [
           "path"
+        ],
+        "type": "object"
+      },
+      "DirEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "type": "object"
+      },
+      "DirListingOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/DirListingOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DirEntry"
+            },
+            "type": "array"
+          },
+          "parent": {
+            "description": "Parent directory; empty at the browse root",
+            "type": "string"
+          },
+          "path": {
+            "description": "Resolved absolute path",
+            "type": "string"
+          },
+          "root": {
+            "description": "The browse root (browse_root setting)",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "More than 1000 sub-directories; only the first are listed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "parent",
+          "root",
+          "entries",
+          "truncated"
         ],
         "type": "object"
       },
@@ -1040,6 +1110,119 @@
         ],
         "type": "object"
       },
+      "UpdateUploadSettingsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/UpdateUploadSettingsRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "libraryId": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "libraryId"
+        ],
+        "type": "object"
+      },
+      "UploadOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/UploadOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "book": {
+            "$ref": "#/components/schemas/BookDetail"
+          },
+          "status": {
+            "description": "created: a new book was added; exists: identical content was already on the shelf and nothing was stored",
+            "enum": [
+              "created",
+              "exists"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "book"
+        ],
+        "type": "object"
+      },
+      "UploadSettingsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/UploadSettingsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "extensions": {
+            "description": "Accepted file extensions, lower case with the dot",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxBytes": {
+            "description": "Per-file size limit in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "target": {
+            "$ref": "#/components/schemas/UploadTarget"
+          }
+        },
+        "required": [
+          "maxBytes",
+          "extensions",
+          "target"
+        ],
+        "type": "object"
+      },
+      "UploadTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "isDefault": {
+            "description": "True for the default \u003cdata dir\u003e/uploads library",
+            "type": "boolean"
+          },
+          "libraryId": {
+            "description": "Empty until the default library is created by the first upload",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "description": "Only shown to admins",
+            "type": "string"
+          }
+        },
+        "required": [
+          "libraryId",
+          "name",
+          "isDefault"
+        ],
+        "type": "object"
+      },
       "User": {
         "additionalProperties": false,
         "properties": {
@@ -1342,6 +1525,67 @@
           }
         ],
         "summary": "List the shelf",
+        "tags": [
+          "books"
+        ]
+      }
+    },
+    "/api/books/upload": {
+      "post": {
+        "description": "Send one file as `multipart/form-data` in the field `file`. The body is streamed to disk (never buffered in memory), checked against its extension's magic bytes, written to the upload target library under a cleaned, non-colliding name and indexed immediately. Identical content already on the shelf is not stored twice: the existing book is returned with `status: exists` and HTTP 200.\n\nErrors: 400 malformed request, 413 larger than `maxBytes`, 415 extension not accepted, 422 content does not match the extension (`errors[0].message` = `content_mismatch`, `value` = detected type) or the file is empty (`empty_file`), 409 the target library is not writable, 507 the disk is full.",
+        "operationId": "uploadBook",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "contentMediaType": "application/octet-stream",
+                    "description": "The book file. Accepted: .epub .txt .cbz .cbr .cb7 .pdf .mobi .azw3 .fb2 .zip",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadOutputBody"
+                }
+              }
+            },
+            "description": "Identical content was already on the shelf"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadOutputBody"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload a book file",
         "tags": [
           "books"
         ]
@@ -1905,6 +2149,73 @@
         ]
       }
     },
+    "/api/fs/dirs": {
+      "get": {
+        "description": "Lists the sub-directories of `path` (default: the browse root) for choosing a library path. Confined to the `browse_root` setting (QJ_BROWSE_ROOT, default `/`).",
+        "operationId": "listDirectories",
+        "parameters": [
+          {
+            "description": "Absolute directory path; empty for the browse root",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Absolute directory path; empty for the browse root",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include directories whose name starts with a dot",
+            "explode": false,
+            "in": "query",
+            "name": "hidden",
+            "schema": {
+              "description": "Include directories whose name starts with a dot",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirListingOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "bearer": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Browse server directories",
+        "tags": [
+          "libraries"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "operationId": "health",
@@ -2266,6 +2577,97 @@
         "summary": "Reading time today, this week and the streak",
         "tags": [
           "reading"
+        ]
+      }
+    },
+    "/api/uploads/settings": {
+      "get": {
+        "operationId": "getUploadSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadSettingsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload limits and target library",
+        "tags": [
+          "books"
+        ]
+      },
+      "put": {
+        "description": "`libraryId` empty restores the default `\u003cdata dir\u003e/uploads` library. The library directory must be writable.",
+        "operationId": "updateUploadSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUploadSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadSettingsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "bearer": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Change the upload target library",
+        "tags": [
+          "books"
         ]
       }
     }

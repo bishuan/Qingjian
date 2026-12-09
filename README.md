@@ -33,8 +33,9 @@
 ## 功能（M1）
 
 - **书架**：继续阅读卡片、今日阅读环形进度、全部 / 在读 / 漫画 / 小说 / 专业 / 已读完筛选、⌘K 搜索、无封面时自动生成纯色字体封面、专业书与日漫 / 彩漫 / 条漫角标。
-- **书库**：在设置里添加服务器上的书籍目录；fsnotify 实时监听 + 定时全量校验（适配 NAS 网络盘）；按内容哈希去重，文件改名 / 移动后阅读进度不丢。
-- **格式**：EPUB（OPF 元数据、目录、封面）、TXT（自动识别 UTF-8 / GBK / Big5 与章节，服务端转为 EPUB）、CBZ / ZIP 漫画（ComicInfo.xml、按子文件夹或「第 N 话 / Ch.N」分话）、PDF（基本信息，客户端用 pdf.js 渲染）。
+- **导入**：书架右上角「导入书籍」或直接把文件拖到书架上，支持多选；逐个显示上传进度，可单独取消；按扩展名 + 文件头校验类型，内容相同的书不会重复入库。导入的书默认存到数据目录下的 `uploads` 书库，可在设置里改为任意可写书库。
+- **书库**：在设置里添加服务器上的书籍目录（可用目录浏览器选择，也可手填）；fsnotify 实时监听 + 定时全量校验（适配 NAS 网络盘）；按内容哈希去重，文件改名 / 移动后阅读进度不丢。
+- **格式**：EPUB（OPF 元数据、目录、封面）、TXT（自动识别 UTF-8 / GBK / Big5 与章节，服务端转为 EPUB）、CBZ / ZIP 漫画（ComicInfo.xml、按子文件夹或「第 N 话 / Ch.N」分话）、PDF（基本信息，客户端用 pdf.js 渲染）、MOBI / AZW3 / FB2（标题、作者、封面）。CBR / CB7 可以导入和入库，但暂不支持阅读。
 - **小说阅读**：基于 [foliate-js](https://github.com/johnfactotum/foliate-js)；纸白 / 护眼 / 羊皮 / 夜间四种主题，字号 14–26、宋体 / 楷体 / 黑体、三档行距、翻页或滚动；目录与书签；进度以 EPUB CFI 记录并同步到服务端。
 - **漫画阅读**：条漫 / 翻页 / 日漫三种模式（每部作品单独记住，高宽比 ≥ 2.5 自动判为条漫、日文元数据自动判为日漫），单页 / 双页（日漫右页在前），30 / 40 / 30 点击区与 1.8 秒引导、反向页码滑杆、缩略图条、选话、预加载后 5 页；服务端按宽度缩放并缓存页面。
 - **安全**：首次启动引导创建管理员；argon2id 密码；会话令牌只存哈希；登录限流；书籍内容在 iframe 中渲染，CSP 禁止书内脚本；书库路径防穿越。
@@ -82,6 +83,8 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 | `QJ_SESSION_TTL` | `720h` | 登录有效期 |
 | `QJ_SECURE_COOKIES` | `false` | 在 HTTPS 反向代理后面时设为 `true` |
 | `QJ_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+| `QJ_MAX_UPLOAD_SIZE` | `2GB` | 单个导入文件的大小上限，如 `500MB`、`4GB` |
+| `QJ_BROWSE_ROOT` | `/` | 设置里目录浏览器可浏览的根目录（仅管理员可用） |
 
 HTTPS 建议交给反向代理，见 [`deploy/Caddyfile.example`](deploy/Caddyfile.example) 与 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)。
 

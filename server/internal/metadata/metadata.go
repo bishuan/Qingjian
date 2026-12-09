@@ -16,7 +16,18 @@ const (
 	FormatTXT  = "txt"
 	FormatPDF  = "pdf"
 	FormatCBZ  = "cbz"
+	FormatCBR  = "cbr"
+	FormatCB7  = "cb7"
+	FormatMOBI = "mobi"
+	FormatAZW3 = "azw3"
+	FormatFB2  = "fb2"
 )
+
+// Formats lists every supported format, in display order.
+var Formats = []string{FormatEPUB, FormatTXT, FormatPDF, FormatCBZ, FormatCBR, FormatCB7, FormatMOBI, FormatAZW3, FormatFB2}
+
+// IsComicFormat reports whether a format is a comic archive.
+func IsComicFormat(f string) bool { return f == FormatCBZ || f == FormatCBR || f == FormatCB7 }
 
 // Book types.
 const (
@@ -34,6 +45,10 @@ const (
 
 // ErrUnsupported is returned for files whose format is not handled.
 var ErrUnsupported = errors.New("metadata: unsupported format")
+
+// ErrNoReader marks formats that are indexed (so they appear on the shelf and
+// keep their place in the library) but cannot be opened by any client yet.
+var ErrNoReader = errors.New("RAR / 7z 漫画暂不支持阅读，请转换为 CBZ")
 
 // Chapter is a TOC entry (EPUB/TXT) or a comic episode.
 type Chapter struct {
@@ -77,6 +92,16 @@ func FormatOf(name string) string {
 		return FormatPDF
 	case ".cbz", ".zip":
 		return FormatCBZ
+	case ".cbr":
+		return FormatCBR
+	case ".cb7":
+		return FormatCB7
+	case ".mobi":
+		return FormatMOBI
+	case ".azw3", ".azw":
+		return FormatAZW3
+	case ".fb2":
+		return FormatFB2
 	}
 	return ""
 }
@@ -96,6 +121,12 @@ func Parse(path string) (*Metadata, error) {
 		m, err = ParsePDF(path)
 	case FormatCBZ:
 		m, err = ParseCBZ(path)
+	case FormatMOBI, FormatAZW3:
+		m, err = ParseMOBI(path)
+	case FormatFB2:
+		m, err = ParseFB2(path)
+	case FormatCBR, FormatCB7:
+		return nil, ErrNoReader
 	default:
 		return nil, ErrUnsupported
 	}
@@ -140,7 +171,7 @@ var proKeywords = []string{
 
 // SuggestType guesses novel vs. pro for text books; comics are always comic.
 func SuggestType(m *Metadata) string {
-	if m.Format == FormatCBZ {
+	if IsComicFormat(m.Format) {
 		return TypeComic
 	}
 	hay := strings.ToLower(m.Title + " " + strings.Join(m.Subjects, " "))

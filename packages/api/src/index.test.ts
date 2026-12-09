@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import spec from '../openapi.json' with { type: 'json' }
-import { ApiError, createApi, unwrap, urls } from './index'
+import { ApiError, UploadAbortedError, createApi, unwrap, uploadBook, urls } from './index'
 
 describe('generated API', () => {
   it('exposes the M1 endpoints', () => {
@@ -13,6 +13,9 @@ describe('generated API', () => {
       '/api/books/{id}/pages/{n}',
       '/api/books/{id}/progress',
       '/api/libraries',
+      '/api/books/upload',
+      '/api/uploads/settings',
+      '/api/fs/dirs',
     ]) {
       expect(paths).toContain(p)
     }
@@ -43,5 +46,89 @@ describe('generated API', () => {
     expect((err as ApiError).status).toBe(401)
     expect((err as ApiError).message).toBe('请先登录')
     expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+})
+
+/** Minimal XMLHttpRequest stand-in driven by the test. */
+class FakeXHR {
+  status = 0
+  statusText = ''
+  responseText = ''
+  responseType = ''
+  withCredentials = false
+  method = ''
+  url = ''
+  headers: Record<string, string> = {}
+  body: unknown
+  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } =
+    {
+      onprogress: null,
+    }
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onabort: (() => void) | null = null
+  open(method: string, url: string) {
+    this.method = method
+    this.url = url
+  }
+  setRequestHeader(k: string, v: string) {
+    this.headers[k] = v
+  }
+  send(body: unknown) {
+    this.body = body
+  }
+  abort() {
+    this.onabort?.()
+  }
+  respond(status: number, body: unknown) {
+    this.status = status
+    this.responseText = JSON.stringify(body)
+    this.onload?.()
+  }
+}
+
+describe('uploadBook', () => {
+  it('posts multipart, reports progress and resolves the book', async () => {
+    const x = new FakeXHR()
+    const progress = vi.fn()
+    const p = uploadBook(new Blob(['PK']), '呐喊.epub', {
+      token: 't',
+      onProgress: progress,
+      xhr: () => x as unknown as XMLHttpRequest,
+    })
+    expect(x.method).toBe('POST')
+    expect(x.url).toBe('/api/books/upload')
+    expect(x.headers.Authorization).toBe('Bearer t')
+    expect((x.body as FormData).get('file')).toBeInstanceOf(Blob)
+    x.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 })
+    expect(progress).toHaveBeenCalledWith(5, 10)
+    x.respond(201, { status: 'created', book: { id: 'b1' } })
+    await expect(p).resolves.toMatchObject({ status: 'created', book: { id: 'b1' } })
+  })
+
+  it('rejects with the server detail and status', async () => {
+    const x = new FakeXHR()
+    const p = uploadBook(new Blob(['MZ']), 'fake.epub', { xhr: () => x as unknown as XMLHttpRequest })
+    x.respond(422, { title: 'Unprocessable Entity', detail: '文件内容与扩展名 .epub 不符' })
+    const err = (await p.catch((e: unknown) => e)) as ApiError
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err.status).toBe(422)
+    expect(err.message).toContain('.epub')
+  })
+
+  it('aborts through the signal and reports network errors as status 0', async () => {
+    const x = new FakeXHR()
+    const ctl = new AbortController()
+    const p = uploadBook(new Blob(['x']), 'a.txt', {
+      signal: ctl.signal,
+      xhr: () => x as unknown as XMLHttpRequest,
+    })
+    ctl.abort()
+    await expect(p).rejects.toBeInstanceOf(UploadAbortedError)
+
+    const y = new FakeXHR()
+    const q = uploadBook(new Blob(['x']), 'a.txt', { xhr: () => y as unknown as XMLHttpRequest })
+    y.onerror?.()
+    await expect(q).rejects.toMatchObject({ status: 0 })
   })
 })

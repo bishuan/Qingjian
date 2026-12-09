@@ -65,3 +65,48 @@ func TestLoadBadEnv(t *testing.T) {
 		t.Fatal("expected error for bad duration")
 	}
 }
+
+func TestUploadAndBrowseSettings(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("max_upload_size: 500MB\nbrowse_root: /srv\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := load(func(k string) string { return map[string]string{"QJ_DATA_DIR": dir}[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxUploadSize != 500<<20 || cfg.BrowseRoot != "/srv" {
+		t.Errorf("yaml: %d %q", cfg.MaxUploadSize, cfg.BrowseRoot)
+	}
+	cfg, err = load(func(k string) string {
+		return map[string]string{"QJ_DATA_DIR": dir, "QJ_MAX_UPLOAD_SIZE": "1.5GiB", "QJ_BROWSE_ROOT": "/mnt"}[k]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxUploadSize != 3<<29 || cfg.BrowseRoot != "/mnt" {
+		t.Errorf("env: %d %q", cfg.MaxUploadSize, cfg.BrowseRoot)
+	}
+	if d := Defaults(); d.MaxUploadSize != 2<<30 {
+		t.Errorf("default upload limit %d", d.MaxUploadSize)
+	}
+	for _, bad := range []map[string]string{{"QJ_MAX_UPLOAD_SIZE": "lots"}, {"QJ_MAX_UPLOAD_SIZE": "0"}, {"QJ_BROWSE_ROOT": "relative"}} {
+		bad["QJ_DATA_DIR"] = t.TempDir()
+		if _, err := load(func(k string) string { return bad[k] }); err == nil {
+			t.Errorf("expected error for %v", bad)
+		}
+	}
+}
+
+func TestParseByteSize(t *testing.T) {
+	for in, want := range map[string]ByteSize{"1024": 1024, "10k": 10 << 10, "2GB": 2 << 30, "500 MB": 500 << 20, "1tib": 1 << 40} {
+		if got, err := ParseByteSize(in); err != nil || got != want {
+			t.Errorf("%q: %d %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"", "-1", "2XB", "GB"} {
+		if _, err := ParseByteSize(in); err == nil {
+			t.Errorf("%q should fail", in)
+		}
+	}
+}

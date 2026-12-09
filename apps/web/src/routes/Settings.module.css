@@ -74,7 +74,7 @@
 }
 .addForm {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 110px auto;
+  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) 96px auto;
   gap: 12px;
   align-items: end;
   padding: 16px;
@@ -127,4 +127,27 @@
   display: flex;
   justify-content: space-between;
   font-size: 14px;
+}
+.pathRow {
+  display: flex;
+  gap: 6px;
+}
+.pathRow input {
+  flex: 1;
+}
+.pathRow :global(.wbtn) {
+  height: 40px;
+  padding: 0 10px;
+}
+.targetSelect {
+  max-width: 100%;
+  height: 28px;
+  margin-left: -4px;
+  padding: 0 4px;
+  border-radius: 6px;
+  font: 600 15px var(--f-ui);
+  cursor: pointer;
+}
+.targetSelect:hover:not(:disabled) {
+  background: var(--fill);
 }

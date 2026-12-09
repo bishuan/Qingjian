@@ -121,7 +121,7 @@ func (s *Scanner) Scan(ctx context.Context, lib *store.Library, progress Progres
 		}
 		rel = filepath.ToSlash(rel)
 		seen[rel] = true
-		if err := s.scanFile(ctx, lib, p, rel, known, res); err != nil {
+		if err := s.scanFile(ctx, lib, p, rel, "", known, res); err != nil {
 			res.fail(rel, err)
 			s.log.Warn("scan: file", "path", rel, "err", err)
 		}
@@ -143,7 +143,61 @@ func (s *Scanner) Scan(ctx context.Context, lib *store.Library, progress Progres
 	return res, nil
 }
 
-func (s *Scanner) scanFile(ctx context.Context, lib *store.Library, abs, rel string, known map[string]store.FileState, res *Result) error {
+// FileOutcome says what ScanFile did with one file.
+type FileOutcome string
+
+// Outcomes of ScanFile.
+const (
+	OutcomeAdded     FileOutcome = "added"     // new book indexed
+	OutcomeUpdated   FileOutcome = "updated"   // known path, new content
+	OutcomeUnchanged FileOutcome = "unchanged" // already indexed as-is
+	OutcomeMoved     FileOutcome = "moved"     // re-linked a missing book with the same content
+	OutcomeDuplicate FileOutcome = "duplicate" // same content already indexed elsewhere; not indexed
+)
+
+// ScanFile indexes one file of a library (used right after an upload) and
+// returns the book that now holds its content. hash may be the precomputed
+// SHA-256 of the file, which saves reading it a second time.
+func (s *Scanner) ScanFile(ctx context.Context, lib *store.Library, abs, hash string) (*store.Book, FileOutcome, error) {
+	rel, err := filepath.Rel(lib.Path, abs)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return nil, "", fmt.Errorf("library: %s is outside %s", abs, lib.Path)
+	}
+	rel = filepath.ToSlash(rel)
+	known, err := s.st.LibraryFiles(ctx, lib.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	res := &Result{relinked: map[string]bool{}}
+	if err := s.scanFile(ctx, lib, abs, rel, hash, known, res); err != nil {
+		return nil, "", err
+	}
+	var outcome FileOutcome
+	switch {
+	case res.Added > 0:
+		outcome = OutcomeAdded
+	case res.Updated > 0:
+		outcome = OutcomeUpdated
+	case res.Moved > 0:
+		outcome = OutcomeMoved
+	case res.Duplicates > 0:
+		outcome = OutcomeDuplicate
+	default:
+		outcome = OutcomeUnchanged
+	}
+	if hash == "" {
+		if hash, err = HashFile(abs); err != nil {
+			return nil, "", err
+		}
+	}
+	b, err := s.st.BookByHash(ctx, hash)
+	if err != nil {
+		return nil, "", err
+	}
+	return b, outcome, nil
+}
+
+func (s *Scanner) scanFile(ctx context.Context, lib *store.Library, abs, rel, hash string, known map[string]store.FileState, res *Result) error {
 	info, err := os.Stat(abs)
 	if err != nil {
 		return err
@@ -159,9 +213,10 @@ func (s *Scanner) scanFile(ctx context.Context, lib *store.Library, abs, rel str
 		res.Unchanged++
 		return nil
 	}
-	hash, err := HashFile(abs)
-	if err != nil {
-		return err
+	if hash == "" {
+		if hash, err = HashFile(abs); err != nil {
+			return err
+		}
 	}
 	if isKnown && prev.Hash == hash {
 		res.Unchanged++
@@ -199,7 +254,7 @@ func (s *Scanner) scanFile(ctx context.Context, lib *store.Library, abs, rel str
 		// with "无法打开" instead of silently hiding them.
 		format := metadata.FormatOf(abs)
 		md = &metadata.Metadata{Format: format, Title: metadata.TitleFromFilename(abs), Authors: []string{}, Direction: metadata.DirLTR, Type: metadata.TypeNovel}
-		if format == metadata.FormatCBZ {
+		if metadata.IsComicFormat(format) {
 			md.Type = metadata.TypeComic
 		}
 		res.fail(rel, perr)

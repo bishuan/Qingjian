@@ -6,7 +6,7 @@ EMBED_DIR := server/internal/webui/dist
 BIN := bin/qingjian
 IMAGE ?= ghcr.io/bishuan/qingjian
 
-.PHONY: help deps dev web server build test test-go test-web lint lint-go lint-web openapi examples docker run e2e clean
+.PHONY: help deps dev web server build test test-go test-web lint lint-go lint-web openapi examples docker run e2e e2e-import clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
@@ -55,6 +55,9 @@ run: build ## Build and run with ./data and the example library
 
 e2e: ## Playwright walkthrough against a running server (screenshots in ./screenshots)
 	python3 e2e/walkthrough.py --out screenshots
+
+e2e-import: ## Import walkthrough (drag & drop, duplicates, rejection, directory browser); needs a fresh data dir
+	python3 e2e/import.py --out screenshots
 
 docker: ## Build the multi-arch image locally (current platform)
 	docker build -f deploy/Dockerfile -t $(IMAGE):dev --build-arg VERSION=$(VERSION) .
