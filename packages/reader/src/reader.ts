@@ -1,0 +1,255 @@
+import { injectCSP, isHTMLType } from './csp'
+import { loadFoliate, type FoliateLocation, type FoliateTOCItem, type FoliateView } from './foliate'
+import { DEFAULT_THEME, THEMES, themeCSS, type Flow, type ReaderTheme } from './theme'
+
+export interface TOCItem {
+  label: string
+  href: string
+  depth: number
+}
+
+export interface Location {
+  /** EPUB CFI of the first visible position — the canonical locator. */
+  cfi: string
+  /** 0..1 through the whole book. */
+  fraction: number
+  /** Current TOC entry label, if any. */
+  chapter: string
+  /** Current TOC entry href, if any. */
+  chapterHref: string
+  /** Approximate page numbers (foliate "locations", 1500 chars each). */
+  page: number
+  totalPages: number
+  /** Estimated minutes left in the section / book (at foliate's default speed). */
+  minutesLeftInSection: number
+}
+
+export interface ReaderEvents {
+  relocate: Location
+  load: { index: number }
+  /** A click/tap inside the book, in container coordinates (0..1). */
+  tap: { x: number; y: number }
+  /** A key pressed while focus is inside the book iframe. */
+  key: { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }
+  select: { text: string; cfi: string | null }
+}
+
+export interface OpenOptions {
+  /** CFI to resume from. */
+  lastLocation?: string | null
+}
+
+export interface ReaderOptions {
+  /** Where the foliate-js files are served (default `/foliate/`). */
+  foliateBase?: string
+  theme?: ReaderTheme
+  flow?: Flow
+  /** Max column width in px (DRD: 680 on the Web). */
+  maxInlineSize?: number
+}
+
+type Listener<K extends keyof ReaderEvents> = (detail: ReaderEvents[K]) => void
+
+/**
+ * The reading engine. Wraps foliate-js behind a small, stable API so the app
+ * never depends on foliate-js internals (技术方案 §6.1, §16).
+ */
+export class Reader {
+  readonly element: HTMLElement
+  #view: FoliateView | null = null
+  #theme: ReaderTheme
+  #flow: Flow
+  #maxInlineSize: number
+  #foliateBase: string
+  #listeners = new Map<keyof ReaderEvents, Set<Listener<never>>>()
+  #location: Location | null = null
+
+  constructor(container: HTMLElement, opts: ReaderOptions = {}) {
+    this.element = container
+    this.#theme = opts.theme ?? DEFAULT_THEME
+    this.#flow = opts.flow ?? 'paginated'
+    this.#maxInlineSize = opts.maxInlineSize ?? 680
+    this.#foliateBase = opts.foliateBase ?? '/foliate/'
+  }
+
+  on<K extends keyof ReaderEvents>(event: K, fn: Listener<K>): () => void {
+    let set = this.#listeners.get(event)
+    if (!set) this.#listeners.set(event, (set = new Set()))
+    set.add(fn as Listener<never>)
+    return () => set.delete(fn as Listener<never>)
+  }
+
+  #emit<K extends keyof ReaderEvents>(event: K, detail: ReaderEvents[K]): void {
+    this.#listeners.get(event)?.forEach((fn) => (fn as Listener<K>)(detail))
+  }
+
+  /** Opens a book from a URL, Blob or File and resumes at lastLocation. */
+  async open(source: string | Blob | File, opts: OpenOptions = {}): Promise<void> {
+    await loadFoliate(this.#foliateBase)
+    this.close()
+    const view = document.createElement('foliate-view') as FoliateView
+    view.style.cssText = 'display:block;width:100%;height:100%'
+    this.element.append(view)
+    this.#view = view
+
+    let input: string | Blob | File = source
+    if (typeof source === 'string') {
+      // Fetch ourselves (same-origin, with the session cookie) and pass a File
+      // so foliate-js picks the right parser from the name/type.
+      const res = await fetch(source, { credentials: 'same-origin' })
+      if (!res.ok) throw new Error(`无法下载书籍（${res.status}）`)
+      const type = res.headers.get('Content-Type')?.split(';')[0] ?? ''
+      const name = /\.\w+$/.test(source) ? source : `book${extForType(type)}`
+      input = new File([await res.blob()], name, { type })
+    }
+
+    await view.open(input)
+    // Inject the book CSP into every (X)HTML resource before it is rendered.
+    view.book.transformTarget?.addEventListener('data', (e: Event) => {
+      const detail = (e as CustomEvent<{ data: unknown; type: string }>).detail
+      if (!isHTMLType(detail.type)) return
+      detail.data = Promise.resolve(detail.data).then((d) =>
+        typeof d === 'string' ? injectCSP(d, detail.type) : d,
+      )
+    })
+    view.addEventListener('relocate', (e: Event) =>
+      this.#onRelocate((e as CustomEvent<FoliateLocation>).detail),
+    )
+    view.addEventListener('load', (e: Event) =>
+      this.#onLoad((e as CustomEvent<{ doc: Document; index: number }>).detail),
+    )
+    this.#applyLayout()
+    this.#applyTheme()
+    await view.init({ lastLocation: opts.lastLocation ?? null, showTextStart: !opts.lastLocation })
+  }
+
+  get metadata(): { title: string; language: string } {
+    const m = this.#view?.book.metadata
+    return { title: langString(m?.title), language: [m?.language].flat()[0] ?? '' }
+  }
+
+  /** Flattened table of contents. */
+  get toc(): TOCItem[] {
+    const out: TOCItem[] = []
+    const walk = (items: FoliateTOCItem[] | undefined, depth: number) => {
+      for (const it of items ?? []) {
+        out.push({ label: (it.label ?? '').trim(), href: it.href, depth })
+        walk(it.subitems, depth + 1)
+      }
+    }
+    walk(this.#view?.book.toc, 0)
+    return out
+  }
+
+  get location(): Location | null {
+    return this.#location
+  }
+
+  /** Goes to a CFI, an href or a section index. */
+  async goTo(target: string | number): Promise<void> {
+    await this.#view?.goTo(target)
+  }
+
+  async goToFraction(fraction: number): Promise<void> {
+    await this.#view?.goToFraction(Math.min(Math.max(fraction, 0), 1))
+  }
+
+  async next(): Promise<void> {
+    await this.#view?.next()
+  }
+
+  async prev(): Promise<void> {
+    await this.#view?.prev()
+  }
+
+  setTheme(theme: ReaderTheme): void {
+    this.#theme = theme
+    this.#applyTheme()
+  }
+
+  setLayout(opts: { flow?: Flow; maxInlineSize?: number }): void {
+    if (opts.flow) this.#flow = opts.flow
+    if (opts.maxInlineSize) this.#maxInlineSize = opts.maxInlineSize
+    this.#applyLayout()
+  }
+
+  close(): void {
+    this.#view?.close()
+    this.#view?.remove()
+    this.#view = null
+    this.#location = null
+  }
+
+  destroy(): void {
+    this.close()
+    this.#listeners.clear()
+  }
+
+  #applyTheme(): void {
+    const r = this.#view?.renderer
+    r?.setStyles?.(themeCSS(this.#theme))
+    this.element.style.setProperty('--rd-bg', THEMES[this.#theme.name].bg)
+  }
+
+  #applyLayout(): void {
+    const r = this.#view?.renderer
+    if (!r) return
+    r.setAttribute('flow', this.#flow)
+    r.setAttribute('max-inline-size', `${this.#maxInlineSize}px`)
+    r.setAttribute('max-column-count', '1')
+    r.setAttribute('gap', '6%')
+    r.setAttribute('margin', '40px')
+  }
+
+  #onRelocate(d: FoliateLocation): void {
+    const loc: Location = {
+      cfi: d.cfi ?? '',
+      fraction: d.fraction ?? 0,
+      chapter: (d.tocItem?.label ?? '').trim(),
+      chapterHref: d.tocItem?.href ?? '',
+      page: (d.location?.current ?? 0) + 1,
+      totalPages: d.location?.total ?? 0,
+      minutesLeftInSection: Math.max(0, Math.round(d.time?.section ?? 0)),
+    }
+    this.#location = loc
+    this.#emit('relocate', loc)
+  }
+
+  #onLoad({ doc, index }: { doc: Document; index: number }): void {
+    const frame = doc.defaultView?.frameElement as HTMLElement | null
+    doc.addEventListener('click', (e: MouseEvent) => {
+      if (e.defaultPrevented || (e.target as Element | null)?.closest?.('a[href]')) return
+      const sel = doc.getSelection()
+      if (sel && !sel.isCollapsed) return
+      const box = this.element.getBoundingClientRect()
+      const fr = frame?.getBoundingClientRect()
+      const x = (fr ? fr.left : box.left) + e.clientX - box.left
+      const y = (fr ? fr.top : box.top) + e.clientY - box.top
+      this.#emit('tap', { x: box.width ? x / box.width : 0.5, y: box.height ? y / box.height : 0.5 })
+    })
+    doc.addEventListener('keydown', (e: KeyboardEvent) =>
+      this.#emit('key', { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey }),
+    )
+    doc.addEventListener('selectionchange', () => {
+      const sel = doc.getSelection()
+      const text = sel?.toString().trim() ?? ''
+      if (text) this.#emit('select', { text, cfi: null })
+    })
+    this.#emit('load', { index })
+  }
+}
+
+const langString = (x: unknown): string => {
+  if (!x) return ''
+  if (typeof x === 'string') return x
+  if (typeof x === 'object') return String(Object.values(x as Record<string, unknown>)[0] ?? '')
+  return String(x)
+}
+
+const extForType = (type: string): string =>
+  ({
+    'application/epub+zip': '.epub',
+    'application/pdf': '.pdf',
+    'application/vnd.comicbook+zip': '.cbz',
+    'application/x-mobipocket-ebook': '.mobi',
+  })[type] ?? '.epub'
