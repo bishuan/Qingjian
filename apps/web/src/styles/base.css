@@ -78,7 +78,8 @@ a {
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root {
+  :root,
+  .light {
     --glass-bg: var(--glass-solid);
     --glass-bg-strong: var(--glass-solid);
     --glass-dark-bg: var(--glass-dark-solid);
@@ -90,7 +91,8 @@ a {
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root {
+  :root,
+  .light {
     --glass-bg: var(--glass-solid);
     --glass-bg-strong: var(--glass-solid);
     --glass-dark-bg: var(--glass-dark-solid);
@@ -110,12 +112,16 @@ a {
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  /* One field sits right behind the sidebar and one (the continue-reading
+   * cover's colour, else amber) behind the middle of the content, so every
+   * glass panel has colour behind it, not just the screen corners. */
   background:
-    radial-gradient(44vmax 38vmax at 2% 0%, var(--amb-1), transparent 68%),
-    radial-gradient(34vmax 24vmax at 34% 22%, var(--amb-cover, transparent), transparent 70%),
+    radial-gradient(22vmax 34vmax at 6% 45%, var(--amb-1), transparent 72%),
+    radial-gradient(40vmax 30vmax at 55% 35%, var(--amb-cover, var(--amb-2)), transparent 70%),
+    radial-gradient(40vmax 34vmax at 2% 0%, var(--amb-1), transparent 68%),
     radial-gradient(38vmax 32vmax at 96% 6%, var(--amb-3), transparent 70%),
-    radial-gradient(44vmax 36vmax at 78% 104%, var(--amb-2), transparent 68%),
-    radial-gradient(34vmax 30vmax at 14% 96%, var(--amb-3), transparent 70%), var(--bg);
+    radial-gradient(44vmax 36vmax at 82% 104%, var(--amb-2), transparent 68%),
+    radial-gradient(34vmax 30vmax at 12% 98%, var(--amb-3), transparent 70%), var(--bg);
 }
 
 /* ---------- icons ---------- */
@@ -891,24 +897,28 @@ a {
   }
 }
 
-/* ---------- dark UI: the few light-only translucent fills ---------- */
-.dark .wbtn.sec {
+/* ---------- dark UI: the few light-only translucent fills ----------
+ * `.light` marks a subtree that stays light inside dark mode (the reader's
+ * chrome over a light reading theme), so these skip it. */
+.dark :not(.light *).wbtn.sec {
   background: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.1);
 }
-.dark .wbtn.sec:hover:not(:disabled) {
+.dark :not(.light *).wbtn.sec:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
 }
-.dark .chip.on {
+.dark :not(.light *).chip.on {
   background: rgba(124, 194, 184, 0.18);
   border-color: rgba(124, 194, 184, 0.4);
 }
-.dark .segc {
+.dark :not(.light *).segc {
   background: rgba(255, 255, 255, 0.07);
 }
 .dark .ambient {
   background:
+    radial-gradient(22vmax 34vmax at 6% 45%, var(--amb-1), transparent 72%),
+    radial-gradient(40vmax 30vmax at 55% 35%, var(--amb-3), transparent 70%),
     radial-gradient(46vmax 40vmax at 4% 2%, var(--amb-1), transparent 68%),
-    radial-gradient(44vmax 36vmax at 78% 104%, var(--amb-2), transparent 68%),
-    radial-gradient(34vmax 30vmax at 18% 92%, var(--amb-3), transparent 70%), var(--bg);
+    radial-gradient(44vmax 36vmax at 82% 104%, var(--amb-2), transparent 68%),
+    radial-gradient(34vmax 30vmax at 18% 96%, var(--amb-3), transparent 70%), var(--bg);
 }

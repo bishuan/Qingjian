@@ -10,6 +10,28 @@ import (
 	"database/sql"
 )
 
+const addRemovedBook = `-- name: AddRemovedBook :exec
+INSERT INTO removed_books (library_id, file_path, file_hash, removed_at) VALUES (?, ?, ?, ?)
+ON CONFLICT(library_id, file_path) DO UPDATE SET file_hash = excluded.file_hash, removed_at = excluded.removed_at
+`
+
+type AddRemovedBookParams struct {
+	LibraryID string
+	FilePath  string
+	FileHash  string
+	RemovedAt int64
+}
+
+func (q *Queries) AddRemovedBook(ctx context.Context, arg AddRemovedBookParams) error {
+	_, err := q.db.ExecContext(ctx, addRemovedBook,
+		arg.LibraryID,
+		arg.FilePath,
+		arg.FileHash,
+		arg.RemovedAt,
+	)
+	return err
+}
+
 const bookByHash = `-- name: BookByHash :one
 SELECT b.id, b.library_id, b.type, b.format, b.title, b.authors, b.series, b.lang, b.direction,
     b.file_path, b.file_hash, b.size, b.mod_time, b.page_count, b.cover_id, b.meta_json, b.missing,
@@ -183,6 +205,43 @@ func (q *Queries) Chapters(ctx context.Context, bookID string) ([]ChaptersRow, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const clearRemovedBook = `-- name: ClearRemovedBook :exec
+DELETE FROM removed_books WHERE library_id = ? AND file_path = ?
+`
+
+type ClearRemovedBookParams struct {
+	LibraryID string
+	FilePath  string
+}
+
+func (q *Queries) ClearRemovedBook(ctx context.Context, arg ClearRemovedBookParams) error {
+	_, err := q.db.ExecContext(ctx, clearRemovedBook, arg.LibraryID, arg.FilePath)
+	return err
+}
+
+const coverInUse = `-- name: CoverInUse :one
+SELECT count(*) FROM books WHERE cover_id = ?
+`
+
+func (q *Queries) CoverInUse(ctx context.Context, coverID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, coverInUse, coverID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteBook = `-- name: DeleteBook :execrows
+DELETE FROM books WHERE id = ?
+`
+
+func (q *Queries) DeleteBook(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteBook, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteChapters = `-- name: DeleteChapters :exec
@@ -387,6 +446,33 @@ func (q *Queries) MoveBook(ctx context.Context, arg MoveBookParams) error {
 		arg.ID,
 	)
 	return err
+}
+
+const removedPaths = `-- name: RemovedPaths :many
+SELECT file_path FROM removed_books WHERE library_id = ?
+`
+
+func (q *Queries) RemovedPaths(ctx context.Context, libraryID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, removedPaths, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var file_path string
+		if err := rows.Scan(&file_path); err != nil {
+			return nil, err
+		}
+		items = append(items, file_path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setBookType = `-- name: SetBookType :execrows

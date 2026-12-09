@@ -75,6 +75,14 @@ export const en: Messages = {
     badgeManga: 'Manga',
     badgeColor: 'Color',
     badgeWebtoon: 'Webtoon',
+    more: 'More actions',
+    remove: 'Remove from shelf',
+    removeTitle: 'Remove “{{title}}”?',
+    removeUploaded:
+      'The book file is deleted too, along with reading progress and bookmarks. This cannot be undone.',
+    removeLibrary:
+      'Reading progress and bookmarks are cleared. The file stays in the library folder and rescans will not add it back.',
+    removed: 'Removed from shelf',
     importHint: 'Import EPUB, TXT, PDF, comics and more, or drop files onto the shelf',
   },
   import: {

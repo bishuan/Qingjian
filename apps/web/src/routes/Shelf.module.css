@@ -69,9 +69,7 @@
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
-  box-shadow:
-    var(--sh-glass),
-    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  box-shadow: var(--sh-glass);
   align-items: stretch;
 }
 .info {
@@ -98,7 +96,7 @@
   margin-top: 14px;
   padding: 12px 14px;
   border-radius: var(--r-m);
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.32);
   border-left: 3px solid var(--hl-line);
   font: 14px/22px var(--f-serif);
   color: var(--text-2);
@@ -183,6 +181,75 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--layout-coverW));
   gap: 28px 32px;
+}
+.cell {
+  position: relative;
+  width: var(--layout-coverW);
+}
+/* ⋯ on the cover (top-left; the format badge sits top-right). */
+.more {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 4;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-1);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 4px 12px -4px rgba(30, 60, 55, 0.3);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.cell:hover .more,
+.cell:focus-within .more,
+.menuOpen .more {
+  opacity: 1;
+}
+@media (hover: none) {
+  .more {
+    opacity: 1;
+  }
+}
+.menu {
+  position: absolute;
+  top: 38px;
+  left: 6px;
+  z-index: 6;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: var(--r-m);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 18px 50px -12px rgba(30, 60, 55, 0.3),
+    var(--glass-highlight);
+  animation: popIn 0.15s ease;
+}
+.menu button {
+  width: 100%;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: var(--r-s);
+  font-size: 14px;
+  color: var(--text-1);
+}
+.menu button:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+.menu .danger {
+  color: var(--danger-text);
 }
 .book {
   cursor: pointer;

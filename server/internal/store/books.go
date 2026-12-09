@@ -229,3 +229,45 @@ func (s *Store) TypeCounts(ctx context.Context) (map[string]int, error) {
 	}
 	return out, nil
 }
+
+// DeleteBook removes a book from the index (progress, bookmarks and chapters
+// go with it by cascade). When keepFile is set the book's path is remembered
+// so a later scan of its library skips the file that is still on disk.
+func (s *Store) DeleteBook(ctx context.Context, b *Book, keepFile bool) error {
+	return s.tx(ctx, func(q *sqlcdb.Queries) error {
+		if err := affected(q.DeleteBook(ctx, b.ID)); err != nil {
+			return err
+		}
+		if !keepFile {
+			return nil
+		}
+		return q.AddRemovedBook(ctx, sqlcdb.AddRemovedBookParams{
+			LibraryID: b.LibraryID, FilePath: b.FilePath, FileHash: b.FileHash, RemovedAt: Now(),
+		})
+	})
+}
+
+// CoverInUse reports whether any book still points at the cover id.
+func (s *Store) CoverInUse(ctx context.Context, coverID string) (bool, error) {
+	n, err := s.rq.CoverInUse(ctx, coverID)
+	return n > 0, err
+}
+
+// RemovedPaths returns the library-relative paths the user removed from the
+// shelf (see DeleteBook).
+func (s *Store) RemovedPaths(ctx context.Context, libraryID string) (map[string]bool, error) {
+	ps, err := s.rq.RemovedPaths(ctx, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(ps))
+	for _, p := range ps {
+		out[p] = true
+	}
+	return out, nil
+}
+
+// ClearRemoved forgets a removed path, so the file is indexed again.
+func (s *Store) ClearRemoved(ctx context.Context, libraryID, path string) error {
+	return s.wq.ClearRemovedBook(ctx, sqlcdb.ClearRemovedBookParams{LibraryID: libraryID, FilePath: path})
+}

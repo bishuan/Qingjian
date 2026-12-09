@@ -50,6 +50,7 @@ type Book struct {
 	HasCover  bool          `json:"hasCover"`
 	Error     string        `json:"error,omitempty" doc:"Set when the file could not be parsed"`
 	AddedAt   int64         `json:"addedAt"`
+	Uploaded  bool          `json:"uploaded" doc:"In the uploads library: deleting the book also deletes its file"`
 	Progress  *ProgressView `json:"progress,omitempty"`
 }
 
@@ -88,14 +89,15 @@ func parseMeta(s string) bookMeta {
 	return m
 }
 
-func toBook(b *store.Book) Book {
+func (h *handlers) toBook(b *store.Book) Book {
 	authors := b.Authors
 	if authors == nil {
 		authors = []string{}
 	}
 	return Book{ID: b.ID, Type: b.Type, Format: b.Format, Title: b.Title, Authors: authors, Series: b.Series,
 		Lang: b.Lang, Direction: b.Direction, PageCount: b.PageCount, HasCover: b.CoverID != "",
-		Error: parseMeta(b.MetaJSON).Error, AddedAt: b.AddedAt, Progress: toProgress(b.Progress)}
+		Error: parseMeta(b.MetaJSON).Error, AddedAt: b.AddedAt, Progress: toProgress(b.Progress),
+		Uploaded: h.d.Uploads != nil && b.LibraryDir == h.d.Uploads.DefaultPath()}
 }
 
 // BookIDInput addresses a book.
@@ -193,7 +195,7 @@ func (h *handlers) registerBooks(a huma.API) {
 			out := &BooksOutput{}
 			out.Body.Books = make([]Book, 0, len(bs))
 			for i := range bs {
-				out.Body.Books = append(out.Body.Books, toBook(&bs[i]))
+				out.Body.Books = append(out.Body.Books, h.toBook(&bs[i]))
 			}
 			out.Body.Counts = counts
 			return out, nil
@@ -228,6 +230,26 @@ func (h *handlers) registerBooks(a huma.API) {
 				return nil, err
 			}
 			return &BookOutput{Body: h.detail(b)}, nil
+		})
+
+	huma.Register(a, huma.Operation{OperationID: "deleteBook", Method: http.MethodDelete, Path: "/api/books/{id}",
+		Summary: "Remove a book from the shelf",
+		Description: "Removes the book with its reading progress and bookmarks. A book in the uploads library is deleted from disk; " +
+			"a book in any other library keeps its file, and later scans skip it until the same file is uploaded again.",
+		Tags: tags, Security: secAdmin, DefaultStatus: http.StatusNoContent},
+		func(ctx context.Context, in *BookIDInput) (*struct{}, error) {
+			b, err := h.d.Store.BookByID(ctx, in.ID)
+			if err != nil {
+				return nil, storeErr(h.d, err, "书籍")
+			}
+			lib, err := h.d.Store.LibraryByID(ctx, b.LibraryID)
+			if err != nil {
+				return nil, storeErr(h.d, err, "书库")
+			}
+			if err := h.d.Library.DeleteBook(ctx, b, h.d.Uploads.IsDefault(lib)); err != nil {
+				return nil, storeErr(h.d, err, "书籍")
+			}
+			return nil, nil
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "getCover", Method: http.MethodGet, Path: "/api/books/{id}/cover",
@@ -384,7 +406,7 @@ type PagesOutput struct {
 
 func (h *handlers) detail(b *store.Book) BookDetail {
 	m := parseMeta(b.MetaJSON)
-	d := BookDetail{Book: toBook(b), Size: b.Size, Description: m.Description, Publisher: m.Publisher,
+	d := BookDetail{Book: h.toBook(b), Size: b.Size, Description: m.Description, Publisher: m.Publisher,
 		Subjects: m.Subjects, LibraryID: b.LibraryID, Chapters: []Chapter{}}
 	for _, c := range b.Chapters {
 		d.Chapters = append(d.Chapters, Chapter{Index: c.Idx, Title: c.Title, Href: c.Href, PageCount: c.PageCount})

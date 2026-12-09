@@ -191,7 +191,7 @@ export function ReaderPage() {
 
   return (
     <div
-      className={`${s.reader} rd-${theme.name} ${night ? 'dark' : ''} ${immersive ? s.immersive : ''} ${fixed ? s.fixed : ''}`}
+      className={`${s.reader} rd-${theme.name} ${night ? 'dark' : 'light'} ${immersive ? s.immersive : ''} ${fixed ? s.fixed : ''}`}
       data-testid="reader"
       data-state={state}
     >

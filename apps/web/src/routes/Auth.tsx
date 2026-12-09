@@ -31,8 +31,9 @@ function AuthForm({ mode }: { mode: 'setup' | 'login' }) {
           : await unwrap(api.POST('/api/auth/login', { body: { name, password } }))
       qc.setQueryData(keys.me, { user: res.user, multiUser: false })
       await qc.invalidateQueries({ queryKey: keys.setup })
-      if (mode === 'setup') await navigate({ to: '/settings', search: { tab: 'libraries' } })
-      else await navigate({ to: search.next ?? '/' })
+      // First run lands on the (empty) shelf: it offers both import and
+      // "add a library", and the shelf is the home page everywhere else too.
+      await navigate({ to: mode === 'setup' ? '/' : (search.next ?? '/') })
     } catch (err) {
       setError(errorMessage(err))
     } finally {

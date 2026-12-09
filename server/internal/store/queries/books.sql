@@ -77,3 +77,19 @@ UPDATE books SET type = ?, updated_at = ? WHERE id = ?;
 
 -- name: TypeCounts :many
 SELECT type, count(*) AS n FROM books WHERE missing = 0 GROUP BY type;
+
+-- name: DeleteBook :execrows
+DELETE FROM books WHERE id = ?;
+
+-- name: CoverInUse :one
+SELECT count(*) FROM books WHERE cover_id = ?;
+
+-- name: AddRemovedBook :exec
+INSERT INTO removed_books (library_id, file_path, file_hash, removed_at) VALUES (?, ?, ?, ?)
+ON CONFLICT(library_id, file_path) DO UPDATE SET file_hash = excluded.file_hash, removed_at = excluded.removed_at;
+
+-- name: RemovedPaths :many
+SELECT file_path FROM removed_books WHERE library_id = ?;
+
+-- name: ClearRemovedBook :exec
+DELETE FROM removed_books WHERE library_id = ? AND file_path = ?;

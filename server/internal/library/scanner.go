@@ -82,6 +82,10 @@ func (s *Scanner) Scan(ctx context.Context, lib *store.Library, progress Progres
 	if err != nil {
 		return nil, err
 	}
+	removed, err := s.st.RemovedPaths(ctx, lib.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	var paths []string
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -120,6 +124,9 @@ func (s *Scanner) Scan(ctx context.Context, lib *store.Library, progress Progres
 			continue
 		}
 		rel = filepath.ToSlash(rel)
+		if removed[rel] {
+			continue // removed from the shelf by the user; the file stays
+		}
 		seen[rel] = true
 		if err := s.scanFile(ctx, lib, p, rel, "", known, res); err != nil {
 			res.fail(rel, err)
@@ -164,6 +171,10 @@ func (s *Scanner) ScanFile(ctx context.Context, lib *store.Library, abs, hash st
 		return nil, "", fmt.Errorf("library: %s is outside %s", abs, lib.Path)
 	}
 	rel = filepath.ToSlash(rel)
+	// An explicit import of a file the user once removed brings it back.
+	if err := s.st.ClearRemoved(ctx, lib.ID, rel); err != nil {
+		return nil, "", err
+	}
 	known, err := s.st.LibraryFiles(ctx, lib.ID)
 	if err != nil {
 		return nil, "", err

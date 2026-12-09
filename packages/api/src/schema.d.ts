@@ -99,7 +99,11 @@ export interface paths {
         get: operations["getBook"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Remove a book from the shelf
+         * @description Removes the book with its reading progress and bookmarks. A book in the uploads library is deleted from disk; a book in any other library keeps its file, and later scans skip it until the same file is uploaded again.
+         */
+        delete: operations["deleteBook"];
         options?: never;
         head?: never;
         /** Change the book type (e.g. mark as 专业书) */
@@ -429,6 +433,8 @@ export interface components {
             title: string;
             /** @enum {string} */
             type: "novel" | "pro" | "comic";
+            /** @description In the uploads library: deleting the book also deletes its file */
+            uploaded: boolean;
         };
         BookDetail: {
             /**
@@ -466,6 +472,8 @@ export interface components {
             title: string;
             /** @enum {string} */
             type: "novel" | "pro" | "comic";
+            /** @description In the uploads library: deleting the book also deletes its file */
+            uploaded: boolean;
         };
         Bookmark: {
             /**
@@ -1070,6 +1078,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BookDetail"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

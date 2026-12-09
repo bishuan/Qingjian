@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bishuan/Qingjian/server/internal/files"
 	"github.com/bishuan/Qingjian/server/internal/store"
 	"github.com/fsnotify/fsnotify"
 )
@@ -422,3 +423,32 @@ func (m *Manager) ImportFile(ctx context.Context, lib *store.Library, abs, hash 
 
 // Scanner exposes the scanner (used by the API for cover paths).
 func (m *Manager) Scanner() *Scanner { return m.scanner }
+
+// DeleteBook takes a book off the shelf. With deleteFile the file is removed
+// from disk too (used for the uploads library, whose files Qingjian owns);
+// otherwise the file stays and later scans skip it. The cover thumbnail goes
+// once no other book shares it. Waits for a running scan of the library.
+func (m *Manager) DeleteBook(ctx context.Context, b *store.Book, deleteFile bool) error {
+	unlock := m.lockLibrary(b.LibraryID)
+	defer unlock()
+	if err := m.st.DeleteBook(ctx, b, !deleteFile); err != nil {
+		return err
+	}
+	if deleteFile {
+		if p, err := files.BookPath(b); err != nil {
+			m.log.Warn("delete book: path", "book", b.ID, "err", err)
+		} else if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			m.log.Warn("delete book: file", "path", p, "err", err)
+		}
+	}
+	if b.CoverID != "" {
+		inUse, err := m.st.CoverInUse(ctx, b.CoverID)
+		if err == nil && !inUse {
+			if err := os.Remove(CoverPath(m.scanner.coversDir, b.CoverID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				m.log.Warn("delete book: cover", "err", err)
+			}
+		}
+	}
+	m.log.Info("book deleted", "book", b.ID, "title", b.Title, "file_deleted", deleteFile)
+	return nil
+}

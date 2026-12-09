@@ -15,9 +15,10 @@ describe('tokens → CSS', () => {
     expect(css).toContain('--brand-600: #3A7D77;')
     expect(css).toContain('--ai-1: #6FB3A8;')
     expect(css).toContain('--ai-2: #8FA3D6;')
-    expect(css).toContain('--glass-bg: rgba(255,255,255,.55);')
+    expect(css).toContain('--glass-bg: rgba(255,255,255,.40);')
     expect(css).toContain('--glass-blur: blur(28px) saturate(1.5);')
-    expect(css).toMatch(/\.dark \{[^}]*--glass-bg: rgba\(22,24,27,\.55\);/)
+    expect(css).toMatch(/\.dark \{[^}]*--glass-bg: rgba\(22,24,27,\.46\);/)
+    expect(css).toMatch(/\.light \{[^}]*--glass-bg: rgba\(255,255,255,\.40\);/)
     expect(css).not.toMatch(/3A5BD9|6E5BFF|3A8DFF/i)
   })
   it('emits on-colours for primary and the AI gradient', () => {

@@ -5,11 +5,12 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import sparkles from '../assets/icons/ic_sparkles.svg'
 import { useCoverTint } from '../components/Ambient'
+import { Confirm } from '../components/Confirm'
 import { Cover } from '../components/Cover'
 import { Icon } from '../components/Icon'
 import { DropOverlay, ImportButton, useAddFiles, useFileDrop } from '../components/Import'
 import { FILTERS, coverColors, greetingKey, matchFilter, percent } from '../lib/format'
-import { useBooks, useStats } from '../lib/queries'
+import { useBooks, useDeleteBook, useStats } from '../lib/queries'
 import { useUI } from '../lib/store'
 import { useUploads } from '../lib/uploads'
 import s from './Shelf.module.css'
@@ -44,6 +45,36 @@ export function ShelfPage() {
   const dragging = useFileDrop(addFiles)
   const fresh = useUploads((u) => u.fresh)
   const clearFresh = useUploads((u) => u.clearFresh)
+  const isAdmin = me.user.role === 'admin'
+  const [menu, setMenu] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<Book | null>(null)
+  const del = useDeleteBook()
+
+  // Close the book menu on any click outside it.
+  useEffect(() => {
+    if (!menu) return
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('[data-book-menu]')) setMenu(null)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(null)
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', esc)
+    }
+  }, [menu])
+
+  const confirmRemove = () => {
+    if (!removing) return
+    del.mutate(removing.id, {
+      onSuccess: () => {
+        setRemoving(null)
+        showToast(t('shelf.removed'))
+      },
+      onError: (e) => showToast(e.message),
+    })
+  }
 
   // ⌘K / Ctrl+K focuses search (F-SH-07)
   useEffect(() => {
@@ -249,23 +280,72 @@ export function ShelfPage() {
         ) : (
           <div className={s.grid}>
             {shown.map((b) => (
-              <button
+              <div
                 key={b.id}
-                className={`${s.book} ${fresh[b.id] ? s.fresh : ''}`}
-                onClick={() => open(b)}
-                data-testid="book"
-                data-book-id={b.id}
-                data-fresh={fresh[b.id] ? 'true' : undefined}
-                title={b.title}
+                className={`${s.cell} ${menu === b.id ? s.menuOpen : ''}`}
+                data-book-menu={menu === b.id || undefined}
               >
-                <Cover book={b} />
-                <p>{b.title}</p>
-                {status(b, t)}
-              </button>
+                <button
+                  className={`${s.book} ${fresh[b.id] ? s.fresh : ''}`}
+                  onClick={() => open(b)}
+                  onContextMenu={(e) => {
+                    if (!isAdmin) return
+                    e.preventDefault()
+                    setMenu(b.id)
+                  }}
+                  data-testid="book"
+                  data-book-id={b.id}
+                  data-fresh={fresh[b.id] ? 'true' : undefined}
+                  title={b.title}
+                >
+                  <Cover book={b} />
+                  <p>{b.title}</p>
+                  {status(b, t)}
+                </button>
+                {isAdmin ? (
+                  <button
+                    className={s.more}
+                    aria-label={t('shelf.more')}
+                    title={t('shelf.more')}
+                    aria-haspopup="menu"
+                    aria-expanded={menu === b.id}
+                    data-testid="book-more"
+                    data-book-menu
+                    onClick={() => setMenu(menu === b.id ? null : b.id)}
+                  >
+                    <Icon name="more" size={18} />
+                  </button>
+                ) : null}
+                {menu === b.id ? (
+                  <div className={s.menu} role="menu" data-book-menu>
+                    <button
+                      role="menuitem"
+                      className={s.danger}
+                      onClick={() => {
+                        setMenu(null)
+                        setRemoving(b)
+                      }}
+                    >
+                      <Icon name="trash" size={18} />
+                      {t('shelf.remove')}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             ))}
           </div>
         )}
       </div>
+      {removing ? (
+        <Confirm
+          title={t('shelf.removeTitle', { title: removing.title })}
+          body={removing.uploaded ? t('shelf.removeUploaded') : t('shelf.removeLibrary')}
+          action={t('common.delete')}
+          busy={del.isPending}
+          onConfirm={confirmRemove}
+          onCancel={() => setRemoving(null)}
+        />
+      ) : null}
     </>
   )
 }

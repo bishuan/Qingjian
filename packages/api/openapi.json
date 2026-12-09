@@ -70,6 +70,10 @@
               "comic"
             ],
             "type": "string"
+          },
+          "uploaded": {
+            "description": "In the uploads library: deleting the book also deletes its file",
+            "type": "boolean"
           }
         },
         "required": [
@@ -83,7 +87,8 @@
           "direction",
           "pageCount",
           "hasCover",
-          "addedAt"
+          "addedAt",
+          "uploaded"
         ],
         "type": "object"
       },
@@ -190,6 +195,10 @@
               "comic"
             ],
             "type": "string"
+          },
+          "uploaded": {
+            "description": "In the uploads library: deleting the book also deletes its file",
+            "type": "boolean"
           }
         },
         "required": [
@@ -209,7 +218,8 @@
           "direction",
           "pageCount",
           "hasCover",
-          "addedAt"
+          "addedAt",
+          "uploaded"
         ],
         "type": "object"
       },
@@ -1592,6 +1602,51 @@
       }
     },
     "/api/books/{id}": {
+      "delete": {
+        "description": "Removes the book with its reading progress and bookmarks. A book in the uploads library is deleted from disk; a book in any other library keeps its file, and later scans skip it until the same file is uploaded again.",
+        "operationId": "deleteBook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "bearer": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Remove a book from the shelf",
+        "tags": [
+          "books"
+        ]
+      },
       "get": {
         "operationId": "getBook",
         "parameters": [

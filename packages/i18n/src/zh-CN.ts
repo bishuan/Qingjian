@@ -58,6 +58,12 @@ export const zhCN = {
     badgeManga: '日漫',
     badgeColor: '彩漫',
     badgeWebtoon: '条漫',
+    more: '更多操作',
+    remove: '从书架删除',
+    removeTitle: '删除《{{title}}》？',
+    removeUploaded: '书籍文件会一并删除，阅读进度和书签也会清除，无法撤销。',
+    removeLibrary: '阅读进度和书签会清除。源文件仍留在书库目录里，重新扫描不会再加回书架。',
+    removed: '已从书架删除',
     importHint: '导入 EPUB、TXT、PDF、漫画等文件，也可以直接拖到书架上',
   },
   import: {

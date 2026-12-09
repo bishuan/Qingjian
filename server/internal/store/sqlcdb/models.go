@@ -91,6 +91,13 @@ type ReadingSession struct {
 	Seconds int64
 }
 
+type RemovedBook struct {
+	LibraryID string
+	FilePath  string
+	FileHash  string
+	RemovedAt int64
+}
+
 type Session struct {
 	TokenHash  string
 	UserID     string

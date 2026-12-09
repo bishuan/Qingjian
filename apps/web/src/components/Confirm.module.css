@@ -1,0 +1,60 @@
+/* Confirmation dialog: same scrim and glass card as the directory picker. */
+.mask {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(30, 60, 55, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: fade 0.18s ease;
+}
+:global(.dark) .mask {
+  background: rgba(0, 0, 0, 0.4);
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+.dialog {
+  width: 400px;
+  max-width: 100%;
+  padding: 24px 24px 20px;
+  border-radius: 24px;
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 30px 80px -24px rgba(24, 44, 41, 0.4),
+    var(--glass-highlight);
+  outline: none;
+  animation: popIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dialog h4 {
+  font: var(--t-title2) var(--f-ui);
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.dialog p {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-2);
+}
+.acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.danger {
+  /* darkened so white text keeps 4.5:1 */
+  background: color-mix(in srgb, var(--danger) 84%, #000);
+  color: #fff;
+}
+.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 74%, #000);
+}

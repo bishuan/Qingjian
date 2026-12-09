@@ -102,7 +102,7 @@ def report(r, allow=()):
 
 
 def setup_admin(r):
-    """First run: the setup wizard creates the admin and lands on settings."""
+    """First run: the setup wizard creates the admin and lands on the shelf."""
     page = r.page
     page.goto(r.a.base + '/')
     page.wait_for_url('**/setup')
@@ -110,7 +110,19 @@ def setup_admin(r):
     page.fill('#password', r.a.password)
     page.fill('#confirm', r.a.password)
     page.get_by_role('button', name='创建账号').click()
-    page.wait_for_url('**/settings**')
+    page.wait_for_url(r.a.base + '/')
+    expect(page.get_by_role('link', name='书架')).to_have_attribute('aria-current', 'page')
+
+
+def assert_rail(page):
+    """Every icon in the sidebar is laid out (a collapsed rail once hid them all)."""
+    icons = page.locator('aside .ic')
+    expect(icons.first).to_be_visible()
+    n = icons.count()
+    assert n >= 4, f'sidebar has {n} icons'
+    for i in range(n):
+        box = icons.nth(i).bounding_box()
+        assert box is not None and box['width'] > 0, f'sidebar icon {i} has no box: {box}'
 
 
 def covers_loaded(page):

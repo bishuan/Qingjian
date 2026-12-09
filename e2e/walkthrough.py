@@ -12,7 +12,7 @@ import re
 from playwright.sync_api import expect
 
 from common import (EXAMPLES, covers_loaded, frame_with, images_loaded, parse_args, progress_saved,
-                    reader_ready, report, run, setup_admin, turn)
+                    reader_ready, report, run, setup_admin, turn, assert_rail)
 
 a = parse_args('walkthrough', lambda ap: ap.add_argument('--library', default=EXAMPLES))
 
@@ -29,9 +29,24 @@ with run(a) as r:
     page.wait_for_url('**/setup')
     expect(page.get_by_role('heading', name='欢迎使用青简')).to_be_visible()
     r.shot('01-setup')
-    setup_admin(r)
+    setup_admin(r)  # lands on the shelf, empty for now
+    expect(page.get_by_role('heading', name='书架还是空的')).to_be_visible()
 
-    # 2. add the example library
+    # 1b. below 1280 px the sidebar is an icon rail: every icon stays visible
+    # and clickable, and the shelf's own chips keep the group filters.
+    page.set_viewport_size({'width': 1200, 'height': 800})
+    assert_rail(page)
+    expect(page.locator('aside b')).to_be_hidden()  # labels collapse, icons don't
+    page.get_by_role('link', name='设置').click()
+    page.wait_for_url('**/settings**')
+    assert_rail(page)
+    page.get_by_role('link', name='书架').click()
+    page.wait_for_url(a.base + '/')
+    page.set_viewport_size({'width': 1440, 'height': 900})
+
+    # 2. add the example library (through the sidebar's settings button)
+    page.get_by_role('link', name='设置').click()
+    page.wait_for_url('**/settings**')
     page.fill('#lib-path', a.library)
     page.fill('#lib-name', '示例书库')
     page.get_by_role('button', name='添加书库').click()
@@ -146,5 +161,20 @@ with run(a) as r:
     reader_ready(page)
     frame_with(page, 'p')
     r.shot('18-reader-txt')
+    page.get_by_role('button', name='返回').click()
+    page.wait_for_url(a.base + '/')
+
+    # 8. Remove a library book from the shelf (its file stays on disk)
+    expect(page.get_by_test_id('book')).to_have_count(5)
+    cell = page.get_by_test_id('book').filter(has_text='背影').locator('..')
+    cell.hover()
+    cell.get_by_test_id('book-more').click()
+    page.get_by_role('menuitem', name='从书架删除').click()
+    dialog = page.get_by_role('alertdialog')
+    expect(dialog).to_contain_text('源文件仍留在书库目录里')
+    r.shot('19-shelf-remove-confirm')
+    dialog.get_by_test_id('confirm').click()
+    expect(page.get_by_test_id('book')).to_have_count(4)
+    expect(page.get_by_test_id('book').filter(has_text='背影')).to_have_count(0)
 
 report(r, allow=('status of 401',))  # /api/auth/me before the admin exists

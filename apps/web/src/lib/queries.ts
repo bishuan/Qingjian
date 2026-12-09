@@ -134,3 +134,17 @@ export const useDirs = (path: string, enabled: boolean) =>
     retry: false,
     staleTime: 10_000,
   })
+
+/** Admin: take a book off the shelf (uploads also lose their file). */
+export function useDeleteBook() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE('/api/books/{id}', { params: { path: { id } } })),
+    onSuccess: (_, id) => {
+      qc.removeQueries({ queryKey: keys.book(id) })
+      void qc.invalidateQueries({ queryKey: keys.books })
+      void qc.invalidateQueries({ queryKey: keys.libraries })
+      void qc.invalidateQueries({ queryKey: keys.stats })
+    },
+  })
+}

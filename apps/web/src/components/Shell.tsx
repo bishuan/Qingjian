@@ -54,17 +54,23 @@ export function Shell() {
           <Logo size={32} />
           <b>{t('app.name')}</b>
         </div>
-        <Link to="/" className={`${s.navItem} ${onShelf ? s.on : ''}`} title={t('nav.shelf')}>
+        <Link
+          to="/"
+          className={`${s.navItem} ${onShelf ? s.on : ''}`}
+          title={t('nav.shelf')}
+          aria-label={t('nav.shelf')}
+          aria-current={onShelf ? 'page' : undefined}
+        >
           <Icon name="books" size={20} />
           <span>{t('nav.shelf')}</span>
           <em>{books.length || ''}</em>
         </Link>
-        <button className={s.navItem} disabled title={t('nav.soon')}>
+        <button className={s.navItem} disabled title={`${t('nav.notes')} · ${t('nav.soon')}`}>
           <Icon name="note" size={20} />
           <span>{t('nav.notes')}</span>
           <em>{t('nav.soon')}</em>
         </button>
-        <button className={s.navItem} disabled title={t('nav.soon')}>
+        <button className={s.navItem} disabled title={`${t('nav.ideas')} · ${t('nav.soon')}`}>
           <Icon name="bulb" size={20} />
           <span>{t('nav.ideas')}</span>
           <em>{t('nav.soon')}</em>
