@@ -1,0 +1,138 @@
+import type { QueryClient } from '@tanstack/react-query'
+import {
+  Outlet,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  redirect,
+} from '@tanstack/react-router'
+import { Shell } from './components/Shell'
+import { Splash } from './components/Splash'
+import { Toast } from './components/Toast'
+import { isUnauthorized, setUnauthorizedHandler } from './lib/api'
+import { FILTERS, type ShelfFilter } from './lib/format'
+import { keys, meQuery, setupQuery } from './lib/queries'
+import { ComicPage } from './routes/Comic'
+import { LoginPage, SetupPage } from './routes/Auth'
+import { ReaderPage } from './routes/Reader'
+import { SettingsPage, type SettingsTab } from './routes/Settings'
+import { ShelfPage } from './routes/Shelf'
+
+interface Ctx {
+  queryClient: QueryClient
+}
+
+const rootRoute = createRootRouteWithContext<Ctx>()({
+  component: () => (
+    <>
+      <Outlet />
+      <Toast />
+    </>
+  ),
+})
+
+/** Public pages: first-run setup and sign-in. */
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/setup',
+  beforeLoad: async ({ context }) => {
+    const s = await context.queryClient.fetchQuery(setupQuery)
+    if (!s.needsSetup) throw redirect({ to: '/login' })
+  },
+  component: SetupPage,
+})
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  validateSearch: (s: Record<string, unknown>): { next?: string } =>
+    typeof s.next === 'string' && s.next.startsWith('/') ? { next: s.next } : {},
+  beforeLoad: async ({ context }) => {
+    const s = await context.queryClient.fetchQuery(setupQuery)
+    if (s.needsSetup) throw redirect({ to: '/setup' })
+  },
+  component: LoginPage,
+})
+
+/** Everything else requires a session. */
+const authRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'auth',
+  beforeLoad: async ({ context, location }) => {
+    try {
+      const me = await context.queryClient.ensureQueryData(meQuery)
+      return { me }
+    } catch (e) {
+      if (!isUnauthorized(e)) throw e
+      context.queryClient.removeQueries({ queryKey: keys.me })
+      const s = await context.queryClient.fetchQuery({ ...setupQuery, staleTime: 0 })
+      if (s.needsSetup) throw redirect({ to: '/setup' })
+      throw redirect({ to: '/login', search: { next: location.href } })
+    }
+  },
+  component: () => (
+    <>
+      <Splash />
+      <Outlet />
+    </>
+  ),
+})
+
+const shellRoute = createRoute({ getParentRoute: () => authRoute, id: 'shell', component: Shell })
+
+const shelfRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/',
+  validateSearch: (s: Record<string, unknown>): { filter?: ShelfFilter } =>
+    FILTERS.includes(s.filter as ShelfFilter) && s.filter !== 'all'
+      ? { filter: s.filter as ShelfFilter }
+      : {},
+  component: ShelfPage,
+})
+
+const TABS: SettingsTab[] = ['libraries', 'appearance', 'comic', 'account']
+const settingsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/settings',
+  validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab } =>
+    TABS.includes(s.tab as SettingsTab) ? { tab: s.tab as SettingsTab } : {},
+  component: SettingsPage,
+})
+
+const readRoute = createRoute({
+  getParentRoute: () => authRoute,
+  path: '/read/$bookId',
+  component: ReaderPage,
+})
+const comicRoute = createRoute({
+  getParentRoute: () => authRoute,
+  path: '/comic/$bookId',
+  component: ComicPage,
+})
+
+const routeTree = rootRoute.addChildren([
+  setupRoute,
+  loginRoute,
+  authRoute.addChildren([shellRoute.addChildren([shelfRoute, settingsRoute]), readRoute, comicRoute]),
+])
+
+export function makeRouter(queryClient: QueryClient) {
+  const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' })
+  setUnauthorizedHandler(() => {
+    const path = router.state.location.pathname
+    if (path === '/login' || path === '/setup') return
+    queryClient.removeQueries({ queryKey: keys.me })
+    void router.navigate({ to: '/login', search: { next: router.state.location.href } })
+  })
+  return router
+}
+
+export type AppRouter = ReturnType<typeof makeRouter>
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: AppRouter
+  }
+}
+
+export { shelfRoute, settingsRoute, readRoute, comicRoute, loginRoute, authRoute }

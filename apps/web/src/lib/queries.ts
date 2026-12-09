@@ -1,0 +1,98 @@
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, unwrap } from './api'
+import { localDay } from './format'
+
+export const keys = {
+  setup: ['setup'] as const,
+  me: ['me'] as const,
+  books: ['books'] as const,
+  book: (id: string) => ['book', id] as const,
+  pages: (id: string) => ['pages', id] as const,
+  bookmarks: (id: string) => ['bookmarks', id] as const,
+  stats: ['stats'] as const,
+  libraries: ['libraries'] as const,
+}
+
+export const setupQuery = queryOptions({
+  queryKey: keys.setup,
+  queryFn: () => unwrap(api.GET('/api/setup')),
+  staleTime: 60_000,
+})
+
+export const meQuery = queryOptions({
+  queryKey: keys.me,
+  queryFn: () => unwrap(api.GET('/api/auth/me')),
+  staleTime: 5 * 60_000,
+  retry: false,
+})
+
+export const booksQuery = queryOptions({
+  queryKey: keys.books,
+  queryFn: () => unwrap(api.GET('/api/books')),
+})
+
+export const bookQuery = (id: string) =>
+  queryOptions({
+    queryKey: keys.book(id),
+    queryFn: () => unwrap(api.GET('/api/books/{id}', { params: { path: { id } } })),
+  })
+
+export const pagesQuery = (id: string) =>
+  queryOptions({
+    queryKey: keys.pages(id),
+    queryFn: () => unwrap(api.GET('/api/books/{id}/pages', { params: { path: { id } } })),
+    staleTime: Infinity,
+  })
+
+export const useBooks = () => useQuery(booksQuery)
+
+export const useStats = () =>
+  useQuery({
+    queryKey: keys.stats,
+    queryFn: () => unwrap(api.GET('/api/stats', { params: { query: { day: localDay() } } })),
+  })
+
+export const useLibraries = (poll: boolean) =>
+  useQuery({
+    queryKey: keys.libraries,
+    queryFn: () => unwrap(api.GET('/api/libraries')),
+    refetchInterval: poll ? 1000 : false,
+  })
+
+export const useBookmarks = (id: string) =>
+  useQuery({
+    queryKey: keys.bookmarks(id),
+    queryFn: () => unwrap(api.GET('/api/books/{id}/bookmarks', { params: { path: { id } } })),
+  })
+
+export function useSaveProgress(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: {
+      locator: string
+      percent: number
+      chapter?: string
+      deviceId?: string
+      readSeconds?: number
+      updatedAt?: number
+    }) =>
+      unwrap(
+        api.PUT('/api/books/{id}/progress', {
+          params: { path: { id } },
+          body: { ...body, day: localDay(), updatedAt: body.updatedAt ?? Date.now() },
+        }),
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.books })
+      void qc.invalidateQueries({ queryKey: keys.stats })
+    },
+  })
+}
+
+export function useInvalidateShelf() {
+  const qc = useQueryClient()
+  return () => {
+    void qc.invalidateQueries({ queryKey: keys.books })
+    void qc.invalidateQueries({ queryKey: keys.libraries })
+  }
+}

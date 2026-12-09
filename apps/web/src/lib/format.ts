@@ -1,0 +1,76 @@
+import type { Book } from '@qingjian/api'
+
+/** 早上好 / 中午好 / 下午好 / 晚上好 by local hour. */
+export function greetingKey(hour: number): 'morning' | 'noon' | 'afternoon' | 'evening' {
+  if (hour >= 5 && hour < 11) return 'morning'
+  if (hour >= 11 && hour < 13) return 'noon'
+  if (hour >= 13 && hour < 18) return 'afternoon'
+  return 'evening'
+}
+
+export type ShelfFilter = 'all' | 'reading' | 'comic' | 'novel' | 'pro' | 'done'
+export const FILTERS: ShelfFilter[] = ['all', 'reading', 'comic', 'novel', 'pro', 'done']
+
+/** F-SH-03 filter rules. */
+export function matchFilter(b: Book, f: ShelfFilter): boolean {
+  const p = b.progress
+  switch (f) {
+    case 'all':
+      return true
+    case 'reading':
+      return !!p && !p.finished && p.percent > 0
+    case 'done':
+      return !!p?.finished
+    default:
+      return b.type === f
+  }
+}
+
+export const percent = (x: number | undefined): number => Math.round((x ?? 0) * 100)
+
+/** DRD §11 time format: 刚刚 / 今天 14:32 / 昨天 / 12月8日. */
+export function relativeTime(ms: number, now = Date.now()): string {
+  if (!ms) return ''
+  const d = new Date(ms)
+  const n = new Date(now)
+  if (now - ms < 60_000) return '刚刚'
+  const sameDay = d.toDateString() === n.toDateString()
+  if (sameDay)
+    return `今天 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const y = new Date(now - 86_400_000)
+  if (d.toDateString() === y.toDateString()) return '昨天'
+  return `${d.getMonth() + 1}月${d.getDate()}日`
+}
+
+/** Local calendar date YYYY-MM-DD (reading stats are per local day). */
+export function localDay(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** Stable colour for generated covers (F-SH-06). */
+const COVER_COLORS: [string, string][] = [
+  ['#15223F', '#FFFFFF'],
+  ['#1D4434', '#E4CD94'],
+  ['#C08A3E', '#22170C'],
+  ['#6C8098', '#F4F5F7'],
+  ['#D9664D', '#FFFFFF'],
+  ['#F1EEE6', '#1C1D1F'],
+  ['#0D0E10', '#F2F2F0'],
+  ['#4A3B5C', '#F1E9F7'],
+]
+export function coverColors(title: string): [string, string] {
+  let h = 0
+  for (const ch of title) h = (h * 31 + ch.codePointAt(0)!) >>> 0
+  return COVER_COLORS[h % COVER_COLORS.length]!
+}
+
+/** Corner badge for professional books and comic kinds (DRD §7.2.4). */
+export function badgeOf(
+  b: Pick<Book, 'type' | 'direction' | 'lang'>,
+): { text: string; comic: boolean } | null {
+  if (b.type === 'pro') return { text: '专业', comic: false }
+  if (b.type !== 'comic') return null
+  if (b.direction === 'ttb') return { text: '条漫', comic: true }
+  if (b.direction === 'rtl' || /^ja/i.test(b.lang)) return { text: '日漫', comic: true }
+  return { text: '彩漫', comic: true }
+}

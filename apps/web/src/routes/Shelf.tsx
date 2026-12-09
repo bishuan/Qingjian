@@ -1,0 +1,233 @@
+import type { Book } from '@qingjian/api'
+import { getRouteApi, useNavigate } from '@tanstack/react-router'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
+import { Cover } from '../components/Cover'
+import { Icon } from '../components/Icon'
+import { FILTERS, greetingKey, matchFilter, percent } from '../lib/format'
+import { useBooks, useStats } from '../lib/queries'
+import { useUI } from '../lib/store'
+import s from './Shelf.module.css'
+
+const authApi = getRouteApi('/auth')
+const shelfApi = getRouteApi('/auth/shell/')
+
+export const bookPath = (b: Pick<Book, 'id' | 'type'>) =>
+  b.type === 'comic'
+    ? ({ to: '/comic/$bookId', params: { bookId: b.id } } as const)
+    : ({ to: '/read/$bookId', params: { bookId: b.id } } as const)
+
+function status(b: Book, t: TFunction) {
+  if (b.error) return <small className={s.broken}>{t('shelf.broken')}</small>
+  if (b.progress?.finished) return <small className={s.done}>{t('shelf.finished')}</small>
+  if (b.progress && b.progress.percent > 0)
+    return <small>{t('shelf.read', { percent: Math.max(1, percent(b.progress.percent)) })}</small>
+  return <small>{t('shelf.notStarted')}</small>
+}
+
+export function ShelfPage() {
+  const { t } = useTranslation()
+  const { me } = authApi.useRouteContext()
+  const { filter = 'all' } = shelfApi.useSearch()
+  const navigate = useNavigate()
+  const showToast = useUI((u) => u.showToast)
+  const { data, isLoading } = useBooks()
+  const { data: stats } = useStats()
+  const [q, setQ] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  // ⌘K / Ctrl+K focuses search (F-SH-07)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        searchRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const books = useMemo(() => data?.books ?? [], [data])
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase()
+    return books.filter(
+      (b) =>
+        matchFilter(b, filter) &&
+        (!needle ||
+          b.title.toLowerCase().includes(needle) ||
+          b.authors.some((a) => a.toLowerCase().includes(needle))),
+    )
+  }, [books, filter, q])
+
+  const hero =
+    books.find((b) => b.progress && !b.progress.finished && !b.error) ?? books.find((b) => !b.error)
+  const open = (b: Book) => void navigate(bookPath(b))
+  const greeting = t(`greeting.${greetingKey(new Date().getHours())}`, { name: me.user.name })
+  const todayPct = stats ? Math.min(100, Math.round((stats.todayMinutes / stats.goalMinutes) * 100)) : 0
+
+  return (
+    <>
+      <header className={s.head}>
+        <h2>{greeting}</h2>
+        <label className={s.search}>
+          <Icon name="search" size={18} />
+          <input
+            ref={searchRef}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t('shelf.search')}
+            aria-label={t('shelf.search')}
+          />
+          <kbd>⌘K</kbd>
+        </label>
+        <button
+          className="wbtn pri"
+          onClick={() => void navigate({ to: '/settings', search: { tab: 'libraries' } })}
+          title={t('shelf.importHint')}
+        >
+          <Icon name="import" size={18} />
+          {t('shelf.import')}
+        </button>
+      </header>
+      <div className={s.scroll}>
+        {hero ? (
+          <section className={s.hero} aria-label={t('shelf.continue')}>
+            <button onClick={() => open(hero)} style={{ alignSelf: 'flex-start' }} aria-label={hero.title}>
+              <Cover book={hero} width={132} />
+            </button>
+            <div className={s.info}>
+              <span className={s.eyebrow}>{t('shelf.continue')}</span>
+              <h3>{hero.title}</h3>
+              <span className={s.chapter}>
+                {[hero.authors.join(' / '), hero.progress?.chapter].filter(Boolean).join(' · ') || '\u00a0'}
+              </span>
+              <div className={s.prog}>
+                <div className="bar">
+                  <i style={{ width: `${percent(hero.progress?.percent)}%` }} />
+                </div>
+                {t('shelf.left', { percent: percent(hero.progress?.percent) })}
+              </div>
+              <div className={s.acts}>
+                <button className="wbtn pri" onClick={() => open(hero)}>
+                  <Icon name="open" size={18} />
+                  {t('shelf.continue')}
+                </button>
+                <button
+                  className="wbtn sec"
+                  onClick={() => showToast(t('nav.soon'))}
+                  disabled={hero.type === 'comic'}
+                >
+                  <Icon name="headphones" size={18} />
+                  {t('shelf.listen')}
+                </button>
+                <button className="wbtn ghost" onClick={() => showToast(t('nav.soon'))}>
+                  <span className={s.ai}>
+                    <Icon name="sparkles" size={18} />
+                  </span>
+                  {t('shelf.aiGuide')}
+                </button>
+              </div>
+            </div>
+            <div className={s.stat}>
+              <div className={s.today}>
+                <div className="ring" style={{ ['--p' as string]: todayPct }} aria-hidden="true" />
+                <div>
+                  <b>
+                    {stats?.todayMinutes ?? 0}
+                    <span> 分钟</span>
+                  </b>
+                  <small>{t('shelf.today', { goal: stats?.goalMinutes ?? 45 })}</small>
+                </div>
+              </div>
+              <div>
+                <b>
+                  {Math.floor((stats?.weekMinutes ?? 0) / 60) > 0 ? (
+                    <>
+                      {Math.floor((stats?.weekMinutes ?? 0) / 60)}
+                      <span> 小时 </span>
+                      {(stats?.weekMinutes ?? 0) % 60}
+                      <span> 分</span>
+                    </>
+                  ) : (
+                    <>
+                      {stats?.weekMinutes ?? 0}
+                      <span> 分钟</span>
+                    </>
+                  )}
+                </b>
+                <small>{t('shelf.week')}</small>
+              </div>
+              <div>
+                <b>
+                  {stats?.streakDays ?? 0}
+                  <span> 天</span>
+                </b>
+                <small>{t('shelf.streak')}</small>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        <div className={s.filter}>
+          <h3>{filter === 'all' ? t('shelf.allBooks') : t(`filters.${filter}`)}</h3>
+          {FILTERS.map((f) => (
+            <button
+              key={f}
+              className={`chip ${filter === f ? 'on' : ''}`}
+              onClick={() => void navigate({ to: '/', search: f === 'all' ? {} : { filter: f } })}
+            >
+              {t(`filters.${f}`)}
+              <em>{books.filter((b) => matchFilter(b, f)).length}</em>
+            </button>
+          ))}
+          <span className={s.sp} />
+          <button className="icon-btn on" aria-label="grid">
+            <Icon name="grid" size={20} />
+          </button>
+        </div>
+
+        {isLoading ? (
+          <div className={s.grid}>
+            {Array.from({ length: 7 }, (_, i) => (
+              <div key={i} className={`skeleton ${s.skel}`} />
+            ))}
+          </div>
+        ) : books.length === 0 ? (
+          <div className="empty">
+            <Icon name="books" size={28} />
+            <h3>{t('shelf.emptyTitle')}</h3>
+            <p>{t('shelf.emptyDesc')}</p>
+            <button
+              className="wbtn pri"
+              onClick={() => void navigate({ to: '/settings', search: { tab: 'libraries' } })}
+            >
+              {t('shelf.emptyAction')}
+            </button>
+          </div>
+        ) : shown.length === 0 ? (
+          <div className="empty">
+            <p>{t('shelf.noMatch')}</p>
+          </div>
+        ) : (
+          <div className={s.grid}>
+            {shown.map((b) => (
+              <button
+                key={b.id}
+                className={s.book}
+                onClick={() => open(b)}
+                data-testid="book"
+                title={b.title}
+              >
+                <Cover book={b} />
+                <p>{b.title}</p>
+                {status(b, t)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  )
+}

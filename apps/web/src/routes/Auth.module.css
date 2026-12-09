@@ -1,0 +1,49 @@
+.page {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  padding: 24px;
+  overflow: auto;
+}
+.card {
+  width: 400px;
+  max-width: 100%;
+  padding: 40px 36px 32px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--sh-card);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.head h1 {
+  margin-top: 12px;
+  font: var(--t-title1) var(--f-serif);
+  letter-spacing: 0.06em;
+}
+.head p {
+  font: var(--t-callout) var(--f-ui);
+  color: var(--text-2);
+}
+.slogan {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+  letter-spacing: 0.2em;
+}
+.note {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+  text-align: center;
+}

@@ -1,0 +1,129 @@
+.reader {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--rd-bg);
+  color: var(--rd-text);
+  transition:
+    background 0.3s,
+    color 0.3s;
+}
+.top {
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  gap: 4px;
+  color: var(--rd-text);
+  transition:
+    transform var(--motion-menu),
+    opacity var(--motion-menu);
+  z-index: 10;
+}
+.top :global(.icon-btn) {
+  color: var(--rd-text);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--rd-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 16px;
+}
+.stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.view {
+  position: absolute;
+  inset: 0;
+}
+.foot {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--rd-sub);
+  transition:
+    transform var(--motion-menu),
+    opacity var(--motion-menu);
+}
+.foot input {
+  width: 240px;
+  flex: none;
+  --track: rgba(127, 127, 127, 0.22);
+}
+.immersive .top {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.immersive .foot {
+  opacity: 0.55;
+}
+.immersive .foot input {
+  visibility: hidden;
+}
+.loading,
+.error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--rd-sub);
+  text-align: center;
+}
+.error h3 {
+  font: var(--t-title2) var(--f-ui);
+  color: var(--rd-text);
+}
+.skelCol {
+  width: min(680px, 90%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.skelCol i {
+  height: 14px;
+  border-radius: 7px;
+  background: rgba(127, 127, 127, 0.14);
+}
+.popover {
+  top: 52px;
+  right: 16px;
+}
+.tabs {
+  margin: 0 20px 12px;
+}
+.empty {
+  padding: 32px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.bm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bm small {
+  color: var(--text-3);
+}
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+}
