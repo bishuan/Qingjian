@@ -20,7 +20,7 @@ date: 2026-12-10
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
-| v1.1 | 2026-12-10 | 镜像名更正为 `ghcr.io/bishuan/qingjian`；补充 foliate-js 本地补丁机制（6.1、16）；CI 增加 docker compose 冒烟测试（11） |
+| v1.1 | 2026-12-10 | 镜像名更正为 `ghcr.io/bishuan/qingjian`；补充 foliate-js 本地补丁机制（6.1、16）；CI 增加 docker compose 冒烟测试；新增 Release 工作流：打 `v*` tag 发布镜像（版本号 + `latest`）与六平台单文件二进制（11） |
 
 # 2. 目标与约束
 
@@ -230,7 +230,7 @@ qingjian/
 | 方式 | 说明 |
 |---|---|
 | Docker（推荐） | `ghcr.io/bishuan/qingjian`，支持 amd64 / arm64；挂载 `/books`（只读）和 `/data` |
-| 二进制 | GitHub Releases 提供 Linux / macOS / Windows 单文件 |
+| 二进制 | GitHub Releases 提供 Linux / macOS / Windows（amd64 / arm64）单文件，内嵌 Web 界面，附 SHA256SUMS |
 | 桌面应用 | 自带服务端，不需要单独部署 |
 
 ```
