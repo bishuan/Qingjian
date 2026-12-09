@@ -20,6 +20,13 @@ describe('tokens → CSS', () => {
     expect(css).toMatch(/\.dark \{[^}]*--glass-bg: rgba\(22,24,27,\.55\);/)
     expect(css).not.toMatch(/3A5BD9|6E5BFF|3A8DFF/i)
   })
+  it('emits on-colours for primary and the AI gradient', () => {
+    expect(css).toContain('--ai-on: #12302C;')
+    expect(css).toContain('--ai-line: #CFDCE8;')
+    expect(css).toContain('--on-primary: #FFFFFF;')
+    expect(css).toMatch(/\.dark \{[^}]*--ai-line: #33405A;/)
+    expect(css).toMatch(/\.dark \{[^}]*--on-primary: #0F2420;/)
+  })
   it('emits the four reading themes', () => {
     for (const [name, bg] of [
       ['paper', '#F7F7F5'],

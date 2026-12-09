@@ -51,6 +51,9 @@ Token 文件随素材包提供（tokens.css、tokens.json），开发必须引�
 | brand-100 / primary-tint | #DCEEEA | #264440 | 浅色着色 |
 | ai-1 → ai-2 | #6FB3A8 → #8FA3D6 | 同左 | AI 渐变（135°，青瓷 → 柔和长春花蓝） |
 | ai-weak / ai-text | #EEF3F7 / #4F6E9E | #222A3A / #A9BCEB | AI 指令底色与文字 |
+| ai-on | #12302C | 同左 | AI 渐变上的文字与图标（白字在浅渐变上对比度不足） |
+| ai-line | #CFDCE8 | #33405A | AI 卡片 / Chip 的描边 |
+| on-primary | #FFFFFF | #0F2420 | 主色底上的文字与图标 |
 | text-1 / 2 / 3 | #1C1D1F / #5F646C / #9A9EA6 | #ECEBE8 / #A9ACB3 / #6E7279 | 主文字 / 次要 / 辅助 |
 | bg / surface | #F6F5F1 / #FFFFFF | #141517 / #1E1F22 | 页面底（暖纸色）/ 卡片 |
 | fill / line | #EFEFEC / #E6E6E2 | #2A2B2F / #2E3034 | 控件底 / 分割线 |

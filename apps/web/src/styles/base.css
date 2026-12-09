@@ -178,7 +178,7 @@ a {
 }
 .wbtn.pri {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   box-shadow:
     0 6px 16px -8px rgba(47, 110, 103, 0.7),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -200,6 +200,33 @@ a {
 .wbtn.ghost:hover:not(:disabled) {
   background: rgba(90, 158, 150, 0.1);
   color: var(--text-1);
+}
+/* AI surfaces: text on the AI gradient uses --ai-on (white fails contrast on
+   the light celadon→periwinkle gradient); outlines use --ai-line. */
+.ai-badge {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: var(--ai-grad);
+  color: var(--ai-on);
+  font: 600 11px/20px var(--f-ui);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.ai-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  border: 1px solid var(--ai-line);
+  background: var(--ai-weak);
+  color: var(--ai-text);
+  font: 500 13px var(--f-ui);
+}
+.ai-chip.on {
+  background: var(--ai-grad);
+  border-color: transparent;
+  color: var(--ai-on);
 }
 .wbtn.danger {
   color: var(--danger);
@@ -884,10 +911,4 @@ a {
     radial-gradient(46vmax 40vmax at 4% 2%, var(--amb-1), transparent 68%),
     radial-gradient(44vmax 36vmax at 78% 104%, var(--amb-2), transparent 68%),
     radial-gradient(34vmax 30vmax at 18% 92%, var(--amb-3), transparent 70%), var(--bg);
-}
-.dark .wbtn.pri {
-  color: #0e1f1c;
-}
-.dark .wbtn.pri:hover:not(:disabled) {
-  color: #0e1f1c;
 }

@@ -21,9 +21,20 @@ writeFileSync(
 export type ReadingThemeName = ${themeNames}
 export interface ReadingTheme { bg: string; text: string; sub: string }
 export interface GlassRecipe { bg: string; bgStrong: string; border: string; shadow: string; filter: string }
+/** Colours every theme defines; the rest of a theme is open-ended. */
+export type ThemeColours = Record<string, string> & {
+  primary: string
+  /** Text and icons on --primary (white in light, deep celadon in dark). */
+  'on-primary': string
+  'ai-grad': string
+  /** Text and icons on the AI gradient (dark ink; white fails contrast on it). */
+  'ai-on': string
+  /** Hairline borders of AI surfaces (chips, panels). */
+  'ai-line': string
+}
 export interface Tokens {
-  light: Record<string, string>
-  dark: Record<string, string>
+  light: ThemeColours
+  dark: Record<string, string> & { primary: string; 'on-primary': string; 'ai-line': string }
   brand: Record<'50' | '100' | '500' | '600' | '700', string>
   aiGradient: [string, string]
   iconGradient: [string, string, string]
