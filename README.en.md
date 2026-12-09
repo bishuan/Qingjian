@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue" /></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue" /></a>
   <a href="https://github.com/bishuan/Qingjian/pkgs/container/qingjian"><img alt="Docker" src="https://img.shields.io/badge/docker-ghcr.io%2Fbishuan%2Fqingjian-2C47B5" /></a>
 </p>
 
@@ -130,4 +130,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute.
 
 - Reading engine: [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT).
 - Texts in the example library are in the public domain, taken from [Chinese Wikisource](https://zh.wikisource.org/); the sample comics are original to this project (AI-generated art), for demonstration only.
-- Qingjian is released under the [GNU AGPL-3.0](LICENSE).
+- Qingjian is released under the [GNU GPL-3.0](LICENSE).

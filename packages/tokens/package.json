@@ -2,7 +2,7 @@
   "name": "@qingjian/tokens",
   "version": "0.1.0",
   "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "GPL-3.0-only",
   "description": "Design tokens from the DRD (§4) compiled to CSS variables and a typed JS object",
   "type": "module",
   "exports": {

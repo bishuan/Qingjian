@@ -2,7 +2,7 @@
   "name": "@qingjian/comic",
   "version": "0.1.0",
   "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "GPL-3.0-only",
   "description": "Platform-independent comic paging logic: reading direction, spreads, webtoon detection, tap zones",
   "type": "module",
   "exports": {

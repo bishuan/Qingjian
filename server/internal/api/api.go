@@ -62,7 +62,7 @@ var (
 func Config(version string) huma.Config {
 	cfg := huma.DefaultConfig("青简 Qingjian API", version)
 	cfg.Info.Description = "Self-hosted reader server. Authenticate with the `qj_session` cookie (set by /api/setup and /api/auth/login) or an `Authorization: Bearer <token>` header."
-	cfg.Info.License = &huma.License{Name: "AGPL-3.0-only", URL: "https://www.gnu.org/licenses/agpl-3.0.html"}
+	cfg.Info.License = &huma.License{Name: "GPL-3.0-only", URL: "https://www.gnu.org/licenses/gpl-3.0.html"}
 	cfg.OpenAPIPath = "/api/openapi"
 	cfg.DocsPath = "/api/docs"
 	cfg.SchemasPath = "/api/schemas"

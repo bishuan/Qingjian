@@ -34,8 +34,8 @@ pnpm build       # 类型检查 + 构建
 
 ## 许可
 
-提交贡献即表示你同意以 [AGPL-3.0](LICENSE) 授权你的代码。
+提交贡献即表示你同意以 [GPL-3.0](LICENSE) 授权你的代码。
 
 ---
 
-**English summary.** Run `make deps` once and `make dev` for development. Before opening a PR, run `make test`, `make lint` and `pnpm build`. If you change the API, run `make openapi` and commit the regenerated files. Use design-token CSS variables instead of literal colours, put UI strings in `packages/i18n` (Chinese and English), add tests for scanner/metadata changes, and use Conventional Commits. Report security issues privately (see SECURITY.md). Contributions are licensed under AGPL-3.0.
+**English summary.** Run `make deps` once and `make dev` for development. Before opening a PR, run `make test`, `make lint` and `pnpm build`. If you change the API, run `make openapi` and commit the regenerated files. Use design-token CSS variables instead of literal colours, put UI strings in `packages/i18n` (Chinese and English), add tests for scanner/metadata changes, and use Conventional Commits. Report security issues privately (see SECURITY.md). Contributions are licensed under GPL-3.0.

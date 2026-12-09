@@ -51,4 +51,4 @@ ENTRYPOINT ["/usr/local/bin/qingjian"]
 LABEL org.opencontainers.image.title="Qingjian 青简" \
       org.opencontainers.image.description="Self-hosted reader for novels and comics" \
       org.opencontainers.image.source="https://github.com/bishuan/Qingjian" \
-      org.opencontainers.image.licenses="AGPL-3.0-only"
+      org.opencontainers.image.licenses="GPL-3.0-only"

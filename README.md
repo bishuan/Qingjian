@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/bishuan/Qingjian/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue" /></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue" /></a>
   <a href="https://github.com/bishuan/Qingjian/pkgs/container/qingjian"><img alt="Docker" src="https://img.shields.io/badge/docker-ghcr.io%2Fbishuan%2Fqingjian-2C47B5" /></a>
 </p>
 
@@ -130,4 +130,4 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 
 - 阅读引擎：[foliate-js](https://github.com/johnfactotum/foliate-js)（MIT）。
 - 示例书库中的文字作品均为公有领域，文本取自[中文维基文库](https://zh.wikisource.org/)；示例漫画为本项目原创（AI 生成画面），仅用于演示。
-- 青简以 [GNU AGPL-3.0](LICENSE) 发布。
+- 青简以 [GNU GPL-3.0](LICENSE) 发布。

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "青简 · 开源、可自托管的小说与漫画阅读器",
-  "license": "AGPL-3.0-only",
+  "license": "GPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "https://github.com/bishuan/Qingjian.git"

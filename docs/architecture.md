@@ -244,7 +244,7 @@ docker run -d -p 8080:8080 \
 
 | 项目 | 规范 |
 |---|---|
-| 许可证 | 建议 AGPL-3.0（防止被闭源改成 SaaS）；如果更看重被广泛采用，可改用 MIT，待定 |
+| 许可证 | GPL-3.0（2026-12-09 定） |
 | 分支与提交 | main 为主干，功能分支走 PR；Conventional Commits |
 | 版本 | 语义化版本；各端统一版本号；Changesets 生成变更日志 |
 | CI（GitHub Actions） | lint（golangci-lint、ESLint、Prettier）→ 单元测试 → OpenAPI 与 TS 类型一致性检查 → Playwright E2E → 构建镜像 |
@@ -290,7 +290,7 @@ M1 完成后发布第一个公开预览版（v0.1），之后每个里程碑发�
 
 | 编号 | 问题 | 建议 |
 |---|---|---|
-| T-01 | 开源许可证 | AGPL-3.0 |
+| T-01 | 开源许可证 | 已定：GPL-3.0 |
 | T-02 | iOS 是否上架 App Store | 先 TestFlight |
 | T-03 | 默认推荐的云端 TTS 服务商 | 先做 OpenAI 兼容接口，再加其他 |
 | T-04 | 项目与组织名（GitHub、镜像名） | 与产品名一起定 |
