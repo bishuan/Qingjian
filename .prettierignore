@@ -1,0 +1,8 @@
+vendor/
+server/
+dist/
+pnpm-lock.yaml
+packages/api/openapi.json
+packages/api/src/schema.d.ts
+*.md
+examples/
