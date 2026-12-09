@@ -6,7 +6,7 @@ EMBED_DIR := server/internal/webui/dist
 BIN := bin/qingjian
 IMAGE ?= ghcr.io/bishuan/qingjian
 
-.PHONY: help deps dev web server build test test-go test-web lint lint-go lint-web openapi examples docker run e2e e2e-import e2e-fixtures clean
+.PHONY: help deps dev web server build test test-go test-web lint lint-go lint-web sqlc openapi examples docker run e2e e2e-import e2e-fixtures clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
@@ -43,6 +43,9 @@ lint-go:
 
 lint-web:
 	pnpm lint
+
+sqlc: ## Regenerate server/internal/store/sqlcdb from queries/*.sql (sqlc v1.31.1)
+	cd server && sqlc generate
 
 openapi: ## Regenerate packages/api/openapi.json and its TypeScript types from the Go handlers
 	pnpm --filter @qingjian/api generate

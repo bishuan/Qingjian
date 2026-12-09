@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/bishuan/Qingjian/server/internal/store/sqlcdb"
 )
 
 // Progress is a user's position in a book.
@@ -28,16 +30,12 @@ type Bookmark struct {
 
 // GetProgress returns the user's progress for a book.
 func (s *Store) GetProgress(ctx context.Context, userID, bookID string) (*Progress, error) {
-	p := Progress{BookID: bookID}
-	var fin int
-	err := s.r.QueryRowContext(ctx, `SELECT locator, percent, chapter, device_id, finished, updated_at
-		FROM progress WHERE user_id = ? AND book_id = ?`, userID, bookID).
-		Scan(&p.Locator, &p.Percent, &p.Chapter, &p.DeviceID, &fin, &p.UpdatedAt)
+	r, err := s.rq.GetProgress(ctx, sqlcdb.GetProgressParams{UserID: userID, BookID: bookID})
 	if err != nil {
 		return nil, notFound(err)
 	}
-	p.Finished = fin == 1
-	return &p, nil
+	return &Progress{BookID: bookID, Locator: r.Locator, Percent: r.Percent, Chapter: r.Chapter,
+		DeviceID: r.DeviceID, Finished: r.Finished == 1, UpdatedAt: r.UpdatedAt}, nil
 }
 
 // SaveProgress upserts progress. Last-writer-wins on updated_at: an update
@@ -46,15 +44,9 @@ func (s *Store) SaveProgress(ctx context.Context, userID string, p *Progress) (*
 	if p.UpdatedAt == 0 {
 		p.UpdatedAt = Now()
 	}
-	_, err := s.w.ExecContext(ctx, `
-		INSERT INTO progress (user_id, book_id, locator, percent, chapter, device_id, finished, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(user_id, book_id) DO UPDATE SET locator = excluded.locator, percent = excluded.percent,
-			chapter = excluded.chapter, device_id = excluded.device_id, finished = excluded.finished,
-			updated_at = excluded.updated_at
-		WHERE excluded.updated_at >= progress.updated_at`,
-		userID, p.BookID, p.Locator, p.Percent, p.Chapter, p.DeviceID, b2i(p.Finished), p.UpdatedAt)
-	if err != nil {
+	if err := s.wq.SaveProgress(ctx, sqlcdb.SaveProgressParams{UserID: userID, BookID: p.BookID, Locator: p.Locator,
+		Percent: p.Percent, Chapter: p.Chapter, DeviceID: p.DeviceID, Finished: b2i(p.Finished),
+		UpdatedAt: p.UpdatedAt}); err != nil {
 		return nil, err
 	}
 	return s.GetProgress(ctx, userID, p.BookID)
@@ -65,9 +57,8 @@ func (s *Store) AddReadingTime(ctx context.Context, userID, bookID, day string, 
 	if seconds <= 0 {
 		return nil
 	}
-	_, err := s.w.ExecContext(ctx, `INSERT INTO reading_sessions (user_id, book_id, day, seconds) VALUES (?, ?, ?, ?)
-		ON CONFLICT(user_id, book_id, day) DO UPDATE SET seconds = seconds + excluded.seconds`, userID, bookID, day, seconds)
-	return err
+	return s.wq.AddReadingTime(ctx, sqlcdb.AddReadingTimeParams{UserID: userID, BookID: bookID, Day: day,
+		Seconds: int64(seconds)})
 }
 
 // Stats summarises reading time.
@@ -80,22 +71,13 @@ type Stats struct {
 // ReadingStats computes today / last-7-days totals and the streak of
 // consecutive days (ending today or yesterday) with any reading.
 func (s *Store) ReadingStats(ctx context.Context, userID string, today time.Time) (Stats, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT day, sum(seconds) FROM reading_sessions WHERE user_id = ? GROUP BY day`, userID)
+	rows, err := s.rq.ReadingDays(ctx, userID)
 	if err != nil {
 		return Stats{}, err
 	}
-	defer func() { _ = rows.Close() }()
-	days := map[string]int{}
-	for rows.Next() {
-		var d string
-		var n int
-		if err := rows.Scan(&d, &n); err != nil {
-			return Stats{}, err
-		}
-		days[d] = n
-	}
-	if err := rows.Err(); err != nil {
-		return Stats{}, err
+	days := make(map[string]int, len(rows))
+	for _, r := range rows {
+		days[r.Day] = int(r.Seconds)
 	}
 	const layout = "2006-01-02"
 	var st Stats
@@ -116,53 +98,30 @@ func (s *Store) ReadingStats(ctx context.Context, userID string, today time.Time
 
 // Bookmarks lists live bookmarks of a book.
 func (s *Store) Bookmarks(ctx context.Context, userID, bookID string) ([]Bookmark, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT id, book_id, locator, label, updated_at FROM bookmarks
-		WHERE user_id = ? AND book_id = ? AND deleted_at IS NULL ORDER BY updated_at`, userID, bookID)
+	rows, err := s.rq.Bookmarks(ctx, sqlcdb.BookmarksParams{UserID: userID, BookID: bookID})
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
 	var out []Bookmark
-	for rows.Next() {
-		var b Bookmark
-		if err := rows.Scan(&b.ID, &b.BookID, &b.Locator, &b.Label, &b.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, b)
+	for _, r := range rows {
+		out = append(out, Bookmark{ID: r.ID, BookID: r.BookID, Locator: r.Locator, Label: r.Label, UpdatedAt: r.UpdatedAt})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SaveBookmark inserts or updates a bookmark (the id may come from the client).
+// An id that belongs to another user is ErrNotFound.
 func (s *Store) SaveBookmark(ctx context.Context, userID string, b *Bookmark) error {
 	if b.ID == "" {
 		b.ID = NewID()
 	}
 	b.UpdatedAt = Now()
-	res, err := s.w.ExecContext(ctx, `INSERT INTO bookmarks (id, user_id, book_id, locator, label, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET locator = excluded.locator, label = excluded.label, updated_at = excluded.updated_at,
-			deleted_at = NULL WHERE bookmarks.user_id = excluded.user_id`,
-		b.ID, userID, b.BookID, b.Locator, b.Label, b.UpdatedAt)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound // id belongs to another user
-	}
-	return nil
+	return affected(s.wq.SaveBookmark(ctx, sqlcdb.SaveBookmarkParams{ID: b.ID, UserID: userID, BookID: b.BookID,
+		Locator: b.Locator, Label: b.Label, UpdatedAt: b.UpdatedAt}))
 }
 
 // DeleteBookmark tombstones a bookmark.
 func (s *Store) DeleteBookmark(ctx context.Context, userID, id string) error {
-	res, err := s.w.ExecContext(ctx, `UPDATE bookmarks SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
-		Now(), Now(), id, userID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return affected(s.wq.DeleteBookmark(ctx, sqlcdb.DeleteBookmarkParams{Now: sql.NullInt64{Int64: Now(), Valid: true},
+		ID: id, UserID: userID}))
 }
-
-var _ = sql.ErrNoRows

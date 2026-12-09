@@ -171,6 +171,8 @@ qingjian/
 
 所有用户数据的主键都是客户端生成的 UUIDv7，离线新建的记录同步时不会冲突。
 
+**查询层**：SQL 只写在 `server/internal/store/queries/*.sql`，由 sqlc（v1.31.1，配置 `server/sqlc.yaml`）对照 goose 迁移生成 `server/internal/store/sqlcdb/`（已提交，不要手改）；`internal/store` 只做行到领域模型的转换。改完 SQL 或迁移后运行 `make sqlc`，CI 会重新生成并在生成代码与提交不一致时失败。书库搜索用 `instr(lower(列), lower(词)) > 0` 匹配书名 / 作者 / 系列：大小写不敏感仅限 ASCII（SQLite 的 `lower()` 不处理其他字母，中文不受影响），且 `%`、`_` 按字面匹配，不再是 LIKE 通配符。
+
 # 8. 同步方案
 
 **模型**：客户端本地库是主库，服务端是汇合点。每次本地写入都记一条变更（实体、id、字段、时间戳），联网时批量推送。
