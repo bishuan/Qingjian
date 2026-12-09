@@ -139,8 +139,12 @@ const TYPES = {
   '.map': 'application/json',
 }
 
-/** @returns {import('vite').Plugin} */
-export function foliate({ base = '/foliate/' } = {}) {
+/**
+ * @param {{ base?: string, copy?: boolean }} [opts] `copy: false` for builds
+ *   that bundle foliate-js (patched by `transform`) instead of shipping it.
+ * @returns {import('vite').Plugin}
+ */
+export function foliate({ base = '/foliate/', copy = true } = {}) {
   let outDir = 'dist'
   return {
     name: 'qingjian-foliate',
@@ -152,6 +156,17 @@ export function foliate({ base = '/foliate/' } = {}) {
       checkPDFJSVersion()
       for (const rel of Object.keys(FOLIATE_PATCHES))
         patchFoliate(rel, readFileSync(join(FOLIATE_DIR, rel), 'utf8'))
+    },
+    // A build that bundles foliate-js instead of loading it at runtime (the
+    // App's standalone reader page) gets the same patches here.
+    transform(code, id) {
+      const file = normalize(id.split('?')[0])
+      if (!file.startsWith(FOLIATE_DIR + sep)) return null
+      const rel = file
+        .slice(FOLIATE_DIR.length + 1)
+        .split(sep)
+        .join('/')
+      return FOLIATE_PATCHES[rel] ? { code: patchFoliate(rel, code), map: null } : null
     },
     configureServer(server) {
       server.middlewares.use(base, (req, res, next) => {
@@ -169,6 +184,7 @@ export function foliate({ base = '/foliate/' } = {}) {
       })
     },
     closeBundle() {
+      if (!copy) return
       cpSync(FOLIATE_DIR, join(outDir, base), {
         recursive: true,
         filter: (src) => {

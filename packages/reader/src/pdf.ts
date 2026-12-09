@@ -95,13 +95,18 @@ const docParams = (a: Assets): Record<string, unknown> => ({
  * Opens a PDF. A URL is read with Range requests (the server supports them),
  * so only the pages being viewed are downloaded; a Blob is read by slices.
  */
-export async function openPDF(source: string | Blob, base?: string): Promise<PDFDocument> {
+export async function openPDF(
+  source: string | Blob,
+  base?: string,
+  headers?: Record<string, string>,
+): Promise<PDFDocument> {
   const a = await loadPDFJS(base)
   if (typeof source === 'string') {
     return a.lib.getDocument({
       ...docParams(a),
       url: new URL(source, location.href).href,
       withCredentials: false, // same-origin requests send the session cookie anyway
+      httpHeaders: headers,
       rangeChunkSize: 256 * 1024,
       disableAutoFetch: true,
       disableStream: true,

@@ -43,6 +43,11 @@ export interface OpenOptions {
   lastLocation?: string | null
   /** Book format from the server (`pdf` opens through pdf.js with Range requests). */
   format?: string
+  /**
+   * Extra request headers for a URL source, e.g. `Authorization: Bearer …`
+   * for clients without the session cookie (the App's WebView).
+   */
+  headers?: Record<string, string>
 }
 
 /** Zoom of a fixed-layout (PDF) book: fit modes or an absolute scale (1 = 100%). */
@@ -112,12 +117,12 @@ export class Reader {
 
     let input: string | Blob | File | Record<string, unknown> = source
     if (opts.format === 'pdf') {
-      input = await makePDFBook(await openPDF(source, this.#foliateBase), this.#foliateBase)
+      input = await makePDFBook(await openPDF(source, this.#foliateBase, opts.headers), this.#foliateBase)
       if (this.#spread === 'none') (input.rendition as Record<string, unknown>).spread = 'none'
     } else if (typeof source === 'string') {
       // Fetch ourselves (same-origin, with the session cookie) and pass a File
       // so foliate-js picks the right parser from the name/type.
-      const res = await fetch(source, { credentials: 'same-origin' })
+      const res = await fetch(source, { credentials: 'same-origin', headers: opts.headers })
       if (!res.ok) throw new Error(`无法下载书籍（${res.status}）`)
       const type = res.headers.get('Content-Type')?.split(';')[0] ?? ''
       const name = /\.\w+$/.test(source) ? source : `book${extForType(type)}`
