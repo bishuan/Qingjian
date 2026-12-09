@@ -74,14 +74,17 @@ function Libraries() {
   const [picking, setPicking] = useState(false)
   const libs = data?.libraries ?? []
   const busyScan = libs.some((l) => l.scan.status === 'queued' || l.scan.status === 'running')
-  const wasBusy = useRef(false)
+  // Changes whenever a scan finishes, even one so quick that no poll saw it running.
+  const scans = libs.map((l) => `${l.id}@${l.lastScanAt ?? ''}`).join(',')
+  const lastScans = useRef<string | null>(null)
 
   // Poll while scanning; refresh the shelf when a scan finishes.
+  useEffect(() => setPoll(busyScan), [busyScan])
   useEffect(() => {
-    if (wasBusy.current && !busyScan) invalidate()
-    wasBusy.current = busyScan
-    setPoll(busyScan)
-  }, [busyScan, invalidate])
+    if (!data) return
+    if (lastScans.current !== null && lastScans.current !== scans) invalidate()
+    lastScans.current = scans
+  }, [data, scans, invalidate])
 
   if (me.user.role !== 'admin') return <p className={s.desc}>{t('settings.adminOnly')}</p>
 

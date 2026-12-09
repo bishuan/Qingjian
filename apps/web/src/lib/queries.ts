@@ -84,8 +84,28 @@ export function useSaveProgress(id: string) {
           body: { ...body, day: localDay(), updatedAt: body.updatedAt ?? Date.now() },
         }),
       ),
+    // Reopening the book in this session must start where it was left, even
+    // before the save round-trips: the reader opens from the cached book.
+    onMutate: (body) => {
+      qc.setQueryData(bookQuery(id).queryKey, (old) =>
+        old
+          ? {
+              ...old,
+              progress: {
+                ...old.progress,
+                locator: body.locator,
+                percent: body.percent,
+                chapter: body.chapter ?? '',
+                finished: old.progress?.finished ?? false,
+                updatedAt: body.updatedAt ?? Date.now(),
+              },
+            }
+          : old,
+      )
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.books })
+      void qc.invalidateQueries({ queryKey: keys.book(id) })
       void qc.invalidateQueries({ queryKey: keys.stats })
     },
   })
