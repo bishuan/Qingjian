@@ -48,13 +48,15 @@ export function createApi(opts: ClientOptions = {}) {
     fetch: opts.fetch,
   })
   const mw: Middleware = {
+    // Neither hook returns its argument: openapi-fetch checks a returned value
+    // with `instanceof Response`, which fails for fetch implementations whose
+    // Response is another class (React Native / expo/fetch). Returning nothing
+    // keeps the original (mutated) request and response.
     onRequest({ request }) {
       if (opts.token) request.headers.set('Authorization', `Bearer ${opts.token}`)
-      return request
     },
     onResponse({ response }) {
       if (response.status === 401) opts.onUnauthorized?.()
-      return response
     },
   }
   client.use(mw)

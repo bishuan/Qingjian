@@ -49,6 +49,33 @@ describe('generated API', () => {
   })
 })
 
+describe('non-standard fetch', () => {
+  it('accepts a Response that is not the global class (React Native)', async () => {
+    class OtherResponse {
+      status = 200
+      ok = true
+      statusText = 'OK'
+      headers = new Headers({ 'Content-Type': 'application/json', 'Content-Length': '17' })
+      body = {}
+      clone() {
+        return this
+      }
+      async json() {
+        return { needsSetup: true }
+      }
+      async text() {
+        return '{"needsSetup":true}'
+      }
+    }
+    const api = createApi({
+      baseUrl: 'http://x',
+      fetch: (async () => new OtherResponse()) as unknown as typeof fetch,
+    })
+    const data = await unwrap(api.GET('/api/setup'))
+    expect(data).toMatchObject({ needsSetup: true })
+  })
+})
+
 /** Minimal XMLHttpRequest stand-in driven by the test. */
 class FakeXHR {
   status = 0
