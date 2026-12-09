@@ -1,0 +1,95 @@
+name: Android APK
+description: >-
+  Builds the 青简 Android release APK from apps/mobile (expo prebuild + Gradle
+  assembleRelease). Signs with the release key when it is given, otherwise with
+  the React Native debug key. Expects the repo checked out with submodules and
+  `pnpm install` done.
+inputs:
+  version-code:
+    description: >-
+      Android versionCode; empty = minutes since the Unix epoch, which keeps
+      CI and release builds monotonic so each installs over the previous one
+    required: false
+    default: ""
+  file-name:
+    description: Name of the APK file to produce
+    required: true
+  keystore-base64:
+    description: Release keystore (PKCS12 or JKS), base64-encoded; empty for debug signing
+    required: false
+    default: ""
+  store-password:
+    description: Keystore password
+    required: false
+    default: ""
+  key-alias:
+    description: Key alias
+    required: false
+    default: ""
+  key-password:
+    description: Key password
+    required: false
+    default: ""
+outputs:
+  apk:
+    description: Path of the built APK
+    value: ${{ steps.apk.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "17"
+    - uses: gradle/actions/setup-gradle@v4
+    - name: Generated sources (tokens, reader page, icons)
+      shell: bash
+      run: pnpm turbo run build --filter=@qingjian/mobile...
+    - name: expo prebuild --platform android
+      shell: bash
+      working-directory: apps/mobile
+      env:
+        VERSION_CODE: ${{ inputs.version-code }}
+        CI: "1"
+      run: |
+        QJ_VERSION_CODE="${VERSION_CODE:-$(( $(date +%s) / 60 ))}"
+        export QJ_VERSION_CODE
+        echo "versionCode $QJ_VERSION_CODE"
+        npx expo prebuild --platform android --no-install --clean
+        # R8 and the JS bundle need more than Gradle's default heap on CI.
+        sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g/' android/gradle.properties
+    - name: Release signing key
+      id: key
+      shell: bash
+      env:
+        KEYSTORE: ${{ inputs.keystore-base64 }}
+      run: |
+        if [[ -n "$KEYSTORE" ]]; then
+          echo "$KEYSTORE" | base64 -d >"$RUNNER_TEMP/release.keystore"
+          echo "file=$RUNNER_TEMP/release.keystore" >>"$GITHUB_OUTPUT"
+          echo "Signing with the release key"
+        else
+          echo "::warning::No release keystore secret (QJ_KEYSTORE_BASE64): the APK is signed with the debug key"
+        fi
+    - name: gradlew assembleRelease
+      shell: bash
+      working-directory: apps/mobile/android
+      env:
+        NODE_ENV: production
+        QJ_UPLOAD_STORE_FILE: ${{ steps.key.outputs.file }}
+        QJ_UPLOAD_STORE_PASSWORD: ${{ inputs.store-password }}
+        QJ_UPLOAD_KEY_ALIAS: ${{ inputs.key-alias }}
+        QJ_UPLOAD_KEY_PASSWORD: ${{ inputs.key-password }}
+      run: ./gradlew assembleRelease --no-daemon --stacktrace
+    - name: Collect and verify the APK
+      id: apk
+      shell: bash
+      run: |
+        set -euo pipefail
+        src=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+        dest="$RUNNER_TEMP/${{ inputs.file-name }}"
+        cp "$src" "$dest"
+        apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+        "$apksigner" verify --print-certs "$dest" | tee "$RUNNER_TEMP/apk-signature.txt"
+        ls -l "$dest"
+        echo "path=$dest" >>"$GITHUB_OUTPUT"

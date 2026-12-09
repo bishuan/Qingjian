@@ -12,3 +12,6 @@ screenshots
 e2e-results
 e2e
 examples
+apps/mobile/android
+apps/mobile/.expo
+apps/mobile/src/generated

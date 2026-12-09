@@ -4,6 +4,7 @@ name: Release
 #   - ghcr.io/bishuan/qingjian:<0.1.0>, :<0.1> and :latest (amd64 + arm64)
 #   - a GitHub Release with single-file binaries (web UI embedded) for
 #     linux / darwin / windows × amd64 / arm64, plus SHA256SUMS
+#   - the Android APK (apps/mobile), attached to the same release
 on:
   push:
     tags: ["v*.*.*"]
@@ -116,3 +117,37 @@ jobs:
           flags=(--generate-notes --verify-tag --title "青简 ${TAG}")
           [[ "$TAG" == *-* ]] && flags+=(--prerelease)
           gh release create "$TAG" dist/* "${flags[@]}"
+
+  android:
+    name: Android · attach the APK to the release
+    runs-on: ubuntu-latest
+    needs: [binaries]
+    timeout-minutes: 75
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: build
+        uses: ./.github/actions/android-apk
+        with:
+          file-name: qingjian-${{ github.ref_name }}-android.apk
+          keystore-base64: ${{ secrets.QJ_KEYSTORE_BASE64 }}
+          store-password: ${{ secrets.QJ_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.QJ_KEY_ALIAS }}
+          key-password: ${{ secrets.QJ_KEY_PASSWORD }}
+      - name: Upload to the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          apk="${{ steps.build.outputs.apk }}"
+          (cd "$(dirname "$apk")" && sha256sum "$(basename "$apk")" >"$apk.sha256")
+          gh release upload "$TAG" "$apk" "$apk.sha256" --clobber

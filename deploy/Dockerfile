@@ -13,15 +13,20 @@ WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY apps/web/package.json apps/web/
+COPY apps/mobile/package.json apps/mobile/
 COPY packages/api/package.json packages/api/
 COPY packages/comic/package.json packages/comic/
+COPY packages/core/package.json packages/core/
 COPY packages/i18n/package.json packages/i18n/
 COPY packages/reader/package.json packages/reader/
 COPY packages/tokens/package.json packages/tokens/
-RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+# Only the Web UI and the packages it uses (not the Android app's toolchain).
+RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --filter "@qingjian/web..."
 COPY apps apps
 COPY packages packages
-RUN pnpm build
+RUN pnpm turbo run build --filter "@qingjian/web..."
+
 
 # ---- Go binary ----
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS server
