@@ -55,6 +55,7 @@ jobs:
         run: |
           pnpm --filter @qingjian/api generate
           git diff --exit-code -- packages/api/openapi.json packages/api/src/schema.d.ts
+      - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build

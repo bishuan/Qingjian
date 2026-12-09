@@ -8,9 +8,12 @@ import {
   configureUploads,
   detectedKind,
   extOf,
+  interruptOnReload,
+  isFinished,
   precheck,
   uploadError,
   useUploads,
+  type UploadItem,
 } from './uploads'
 
 const limits = { maxBytes: 1024, extensions: DEFAULT_EXTENSIONS }
@@ -159,5 +162,77 @@ describe('upload queue', () => {
     // The panel cannot be closed while something is still uploading.
     useUploads.getState().close()
     expect(useUploads.getState().panelOpen).toBe(true)
+  })
+})
+
+describe('upload panel across reloads', () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+  let calls: { name: string; resolve(r: UploadResult): void }[]
+  beforeEach(() => {
+    calls = []
+    sessionStorage.clear()
+    useUploads.setState({ items: [], fresh: {}, panelOpen: false, collapsed: false })
+    configureUploads({
+      uploader: (_f, name) => new Promise<UploadResult>((resolve) => calls.push({ name, resolve })),
+      onResult: () => {},
+    })
+  })
+  const saved = () =>
+    JSON.parse(sessionStorage.getItem('qingjian.uploads') ?? '{}') as { state: { items: UploadItem[] } }
+
+  it('keeps finished results and marks killed uploads as interrupted', async () => {
+    useUploads
+      .getState()
+      .add([file('done.epub'), file('slow.pdf'), file('waiting.txt'), file('x.exe')], limits)
+    calls[0]!.resolve({ status: 'created', book: { id: 'b1', type: 'novel' } as UploadResult['book'] })
+    await flush()
+    expect(saved().state.items.map((i) => i.state)).toEqual(['created', 'uploading', 'uploading', 'failed'])
+
+    // A full reload: the store is rebuilt from sessionStorage.
+    await useUploads.persist.rehydrate()
+    const items = useUploads.getState().items
+    expect(items.map((i) => i.state)).toEqual(['created', 'interrupted', 'interrupted', 'failed'])
+    expect(items[0]).toMatchObject({ bookId: 'b1', name: 'done.epub' })
+    expect(items[1]!.error).toEqual({ key: 'interrupted' })
+    expect(items[3]!.error).toEqual({ key: 'unsupported' })
+    expect(useUploads.getState().panelOpen).toBe(true)
+    // Interrupted rows are finished: the panel can be closed.
+    expect(items.every((i) => isFinished(i.state))).toBe(true)
+    // The browser dropped the File objects; no blind retry.
+    expect(canRetry(items[1]!)).toBe(false)
+  })
+
+  it('treats an upload that was fully sent as possibly added', () => {
+    const item: UploadItem = { id: 'u1', name: 'a.epub', size: 10, loaded: 10, state: 'processing' }
+    expect(interruptOnReload(item)).toMatchObject({ state: 'interrupted', error: { key: 'interruptedSent' } })
+    expect(interruptOnReload({ ...item, state: 'exists' }).state).toBe('exists')
+  })
+
+  it('restarts an interrupted upload with the file picked again', async () => {
+    useUploads.setState({
+      items: [
+        {
+          id: 'old',
+          name: 'slow.pdf',
+          size: 10,
+          loaded: 0,
+          state: 'interrupted',
+          error: { key: 'interrupted' },
+        },
+      ],
+      panelOpen: true,
+    })
+    useUploads.getState().reattach('old', file('slow.pdf', 20))
+    expect(useUploads.getState().items[0]).toMatchObject({ id: 'old', state: 'uploading', size: 20 })
+    expect(calls.map((c) => c.name)).toEqual(['slow.pdf'])
+    calls[0]!.resolve({ status: 'created', book: { id: 'b9', type: 'pro' } as UploadResult['book'] })
+    await flush()
+    expect(useUploads.getState().items[0]).toMatchObject({ state: 'created', bookId: 'b9' })
+  })
+
+  it('gives restored and new uploads distinct ids', () => {
+    useUploads.getState().add([file('a.epub'), file('b.epub')], limits)
+    const ids = useUploads.getState().items.map((i) => i.id)
+    expect(new Set(ids).size).toBe(2)
   })
 })

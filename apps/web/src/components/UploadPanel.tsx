@@ -1,4 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatBytes } from '../lib/format'
 import { canRetry, extOf, isFinished, useUploads, type UploadItem } from '../lib/uploads'
@@ -16,7 +17,8 @@ const kindOf = (name: string): string => {
 function Row({ it }: { it: UploadItem }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { cancel, retry } = useUploads()
+  const { cancel, retry, reattach } = useUploads()
+  const picker = useRef<HTMLInputElement>(null)
   const pct = it.size ? Math.round((it.loaded / it.size) * 100) : 0
   const status = (() => {
     switch (it.state) {
@@ -32,6 +34,8 @@ function Row({ it }: { it: UploadItem }) {
         return t('import.exists')
       case 'canceled':
         return t('import.canceled')
+      case 'interrupted':
+        return t(`import.${it.error?.key === 'interruptedSent' ? 'interruptedSent' : 'interrupted'}`)
       case 'failed': {
         const params = { ...it.error?.params }
         if (params.kind) params.detected = t(`import.kinds.${params.kind}`)
@@ -85,6 +89,30 @@ function Row({ it }: { it: UploadItem }) {
         >
           <Icon name="x" size={18} />
         </button>
+      ) : it.state === 'interrupted' ? (
+        <>
+          <button
+            className={`icon-btn ${s.act}`}
+            onClick={() => picker.current?.click()}
+            aria-label={`${t('import.reselect')} ${it.name}`}
+            title={t('import.reselect')}
+            data-testid="upload-reselect"
+          >
+            <Icon name="sync" size={18} />
+          </button>
+          <input
+            ref={picker}
+            type="file"
+            hidden
+            accept={extOf(it.name) || undefined}
+            data-testid="upload-reselect-input"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) reattach(it.id, f)
+              e.target.value = ''
+            }}
+          />
+        </>
       ) : canRetry(it) ? (
         <button
           className={`icon-btn ${s.act}`}
@@ -118,7 +146,7 @@ export function UploadPanel() {
   const finished = items.filter((i) => isFinished(i.state))
   const running = finished.length < items.length
   const count = (st: UploadItem['state']) => items.filter((i) => i.state === st).length
-  const failed = count('failed')
+  const failed = count('failed') + count('interrupted')
   const totalBytes = items
     .filter((i) => i.state !== 'failed' && i.state !== 'canceled')
     .reduce((n, i) => n + i.size, 0)
@@ -156,6 +184,7 @@ export function UploadPanel() {
           className="icon-btn"
           onClick={close}
           disabled={running}
+          data-testid="upload-close"
           aria-label={t('import.close')}
           title={t('import.close')}
         >

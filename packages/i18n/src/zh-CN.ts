@@ -37,7 +37,6 @@ export const zhCN = {
   shelf: {
     allBooks: '全部书籍',
     search: '搜索书名、作者或系列',
-    import: '导入书籍',
     continue: '继续阅读',
     listen: '听书',
     aiGuide: '让 AI 带读本章',
@@ -78,6 +77,9 @@ export const zhCN = {
     createdBroken: '已导入，但暂时无法打开',
     exists: '书架上已有这本书',
     canceled: '已取消',
+    interrupted: '页面刷新时中断，重新选择文件即可继续',
+    interruptedSent: '刷新前已上传完，可能已加入书架，请在书架上确认',
+    reselect: '重新选择文件',
     cancel: '取消上传',
     retry: '重试',
     clear: '清除已完成',

@@ -17,7 +17,7 @@ services:
       # QJ_MULTI_USER: "false"
       # QJ_SECURE_COOKIES: "true"   # behind an HTTPS reverse proxy
     volumes:
-      - ./examples/library:/books:ro   # replace with your book folder
+      - ./examples/library:/books:ro # replace with your book folder
       - qingjian-data:/data
 
 volumes:

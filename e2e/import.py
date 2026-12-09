@@ -167,6 +167,47 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     shot(page, '07-canceled-and-summary')
 
+    # 6b. reload mid-upload → the panel survives; rows that were in flight are
+    #     interrupted and can be picked again; finished rows stay finished
+    STAR = os.path.join(LIB, '漫画', '星海拾荒者 第7话.cbz')
+    throttle(cdp, 32 * 1024)
+    pair = [payload('星海拾荒者 第7话.cbz', read(STAR), 'application/vnd.comicbook+zip'),
+            payload('中断的扫描版.pdf', b'%PDF-1.4\n' + os.urandom(2 << 20), 'application/pdf')]
+    drag(page, pair)
+    drop(page, pair)
+    expect(items).to_have_count(7)
+    page.wait_for_function("() => document.querySelectorAll('[data-testid=upload-item]')[5]?.dataset.state === 'uploading'")
+    page.reload()
+    throttle(cdp, 0)
+    panel = page.get_by_test_id('upload-panel')
+    items = page.get_by_test_id('upload-item')
+    expect(panel).to_be_visible()
+    expect(items).to_have_count(7)
+    for i, st in enumerate(['created', 'created', 'exists', 'failed', 'canceled', 'interrupted', 'interrupted']):
+        expect(items.nth(i)).to_have_attribute('data-state', st)
+    expect(items.nth(5).get_by_test_id('upload-status')).to_contain_text('重新选择文件')
+    expect(items.nth(5).get_by_test_id('upload-reselect')).to_be_visible()
+    items.nth(6).scroll_into_view_if_needed()
+    shot(page, '07b-reload-interrupted')
+    # the row has its own hidden picker (the shelf has another file input)
+    items.nth(5).get_by_test_id('upload-reselect-input').set_input_files(STAR)
+    expect(items.nth(5)).to_have_attribute('data-state', 'created', timeout=30000)
+    expect(page.get_by_test_id('book')).to_have_count(3, timeout=10000)
+    items.nth(6).get_by_test_id('upload-reselect-input').set_input_files({
+        'name': '中断的扫描版.pdf', 'mimeType': 'application/pdf', 'buffer': b'not a pdf at all'})
+    expect(items.nth(6)).to_have_attribute('data-state', 'failed', timeout=15000)
+    # reload again once everything has finished: same rows, same outcomes
+    page.reload()
+    items = page.get_by_test_id('upload-item')
+    expect(items).to_have_count(7)
+    expect(items.nth(5)).to_have_attribute('data-state', 'created')
+    expect(items.nth(6)).to_have_attribute('data-state', 'failed')
+    page.get_by_test_id('upload-close').click()
+    expect(page.get_by_test_id('upload-panel')).to_be_hidden()
+    page.reload()
+    expect(page.get_by_test_id('book')).to_have_count(3)
+    expect(page.get_by_test_id('upload-panel')).to_be_hidden()
+
     # 7. add a library with the directory browser
     page.goto(a.base + '/settings?tab=libraries')
     expect(page.get_by_test_id('upload-target')).to_be_visible()
@@ -194,7 +235,7 @@ with sync_playwright() as p:
     shot(page, '10-library-added')
 
     page.goto(a.base + '/')
-    expect(page.get_by_test_id('book')).to_have_count(5, timeout=15000)  # 2 uploads + 3 new (呐喊 & 狐灯 deduplicated)
+    expect(page.get_by_test_id('book')).to_have_count(5, timeout=15000)  # 3 uploads + 2 new (呐喊, 狐灯 & 星海 deduplicated)
     page.wait_for_function("() => [...document.querySelectorAll('.cover img')].every(i => i.complete && i.naturalWidth > 0)")
     page.wait_for_timeout(400)
     shot(page, '11-shelf-after-library')

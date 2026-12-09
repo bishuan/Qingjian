@@ -1,5 +1,6 @@
 import { ApiError, UploadAbortedError, uploadBook, type UploadResult } from '@qingjian/api'
 import { create } from 'zustand'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import { formatBytes } from './format'
 
 /** Accepted extensions; the server's /api/uploads/settings is authoritative. */
@@ -19,7 +20,16 @@ export const DEFAULT_MAX_BYTES = 2 * 1024 ** 3
 /** Parallel uploads: enough to overlap server-side parsing without starving the link. */
 const CONCURRENCY = 2
 
-export type UploadState = 'queued' | 'uploading' | 'processing' | 'created' | 'exists' | 'failed' | 'canceled'
+export type UploadState =
+  | 'queued'
+  | 'uploading'
+  | 'processing'
+  | 'created'
+  | 'exists'
+  | 'failed'
+  | 'canceled'
+  /** Was in flight when the page reloaded; the browser dropped the file. */
+  | 'interrupted'
 
 /** An i18n key under `import.errors` plus its interpolation values. */
 export interface UploadErrorInfo {
@@ -50,7 +60,19 @@ export const extOf = (name: string): string => {
 }
 
 export const isFinished = (s: UploadState): boolean =>
-  s === 'created' || s === 'exists' || s === 'failed' || s === 'canceled'
+  s === 'created' || s === 'exists' || s === 'failed' || s === 'canceled' || s === 'interrupted'
+
+/**
+ * After a reload, uploads that were still running are interrupted: the File
+ * objects are gone, so the user has to pick the file again. One that had
+ * been fully sent may still have been added by the server.
+ */
+export function interruptOnReload(it: UploadItem): UploadItem {
+  if (it.state === 'queued' || it.state === 'uploading')
+    return { ...it, state: 'interrupted', loaded: 0, error: { key: 'interrupted' } }
+  if (it.state === 'processing') return { ...it, state: 'interrupted', error: { key: 'interruptedSent' } }
+  return it
+}
 
 /** Checks a file before sending it, so obviously bad files fail instantly. */
 export function precheck(file: { name: string; size: number }, limits: UploadLimits): UploadErrorInfo | null {
@@ -112,6 +134,8 @@ interface Uploads {
   add(files: File[], limits: UploadLimits): void
   cancel(id: string): void
   retry(id: string): void
+  /** Restarts an interrupted upload with the file picked again. */
+  reattach(id: string, file: File): void
   clearFinished(): void
   close(): void
   setCollapsed(v: boolean): void
@@ -124,6 +148,8 @@ let limitsRef: UploadLimits = { maxBytes: DEFAULT_MAX_BYTES, extensions: DEFAULT
 let uploader: Uploader = uploadBook
 let onResult: (r: UploadResult, file: File) => void = () => {}
 let seq = 0
+// Ids must stay unique across reloads, since items are restored from storage.
+const newId = () => `u${Date.now().toString(36)}${(++seq).toString(36)}`
 
 /** Test hook and app wiring: what runs the upload and who hears about results. */
 export function configureUploads(opts: {
@@ -134,109 +160,141 @@ export function configureUploads(opts: {
   if (opts.onResult) onResult = opts.onResult
 }
 
-export const useUploads = create<Uploads>()((set, get) => {
-  const patch = (id: string, p: Partial<UploadItem>) =>
-    set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, ...p } : it)) }))
+export const useUploads = create<Uploads>()(
+  persist(
+    (set, get) => {
+      const patch = (id: string, p: Partial<UploadItem>) =>
+        set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...it, ...p } : it)) }))
 
-  const pump = () => {
-    const { items } = get()
-    let active = items.filter((i) => i.state === 'uploading' || i.state === 'processing').length
-    for (const it of items) {
-      if (active >= CONCURRENCY) break
-      if (it.state !== 'queued') continue
-      active++
-      void run(it.id)
-    }
-  }
-
-  const run = async (id: string) => {
-    const file = files.get(id)
-    if (!file) return
-    const ctl = new AbortController()
-    controllers.set(id, ctl)
-    patch(id, { state: 'uploading', loaded: 0, error: undefined })
-    try {
-      const res = await uploader(file, file.name, {
-        signal: ctl.signal,
-        onProgress: (loaded, total) => {
-          // The body includes multipart framing; report against the file size.
-          const l = Math.min(file.size, Math.round((loaded / Math.max(total, 1)) * file.size))
-          patch(id, { loaded: l, state: loaded >= total ? 'processing' : 'uploading' })
-        },
-      })
-      files.delete(id)
-      patch(id, {
-        state: res.status === 'exists' ? 'exists' : 'created',
-        loaded: file.size,
-        bookId: res.book.id,
-        bookType: res.book.type,
-        broken: !!res.book.error,
-      })
-      set((s) => ({ fresh: { ...s.fresh, [res.book.id]: Date.now() } }))
-      onResult(res, file)
-    } catch (e) {
-      if (e instanceof UploadAbortedError) patch(id, { state: 'canceled' })
-      else patch(id, { state: 'failed', error: uploadError(e, limitsRef.maxBytes) })
-    } finally {
-      controllers.delete(id)
-      pump()
-    }
-  }
-
-  return {
-    items: [],
-    fresh: {},
-    panelOpen: false,
-    collapsed: false,
-    add(list, limits) {
-      limitsRef = limits
-      const added: UploadItem[] = list.map((f) => {
-        const id = `u${++seq}`
-        const error = precheck(f, limits) ?? undefined
-        if (!error) files.set(id, f)
-        return { id, name: f.name, size: f.size, loaded: 0, state: error ? 'failed' : 'queued', error }
-      })
-      if (!added.length) return
-      set((s) => ({ items: [...s.items, ...added], panelOpen: true, collapsed: false }))
-      pump()
-    },
-    cancel(id) {
-      const it = get().items.find((i) => i.id === id)
-      if (!it) return
-      if (it.state === 'queued') {
-        patch(id, { state: 'canceled' })
-        return
+      const pump = () => {
+        const { items } = get()
+        let active = items.filter((i) => i.state === 'uploading' || i.state === 'processing').length
+        for (const it of items) {
+          if (active >= CONCURRENCY) break
+          if (it.state !== 'queued') continue
+          active++
+          void run(it.id)
+        }
       }
-      controllers.get(id)?.abort()
+
+      const run = async (id: string) => {
+        const file = files.get(id)
+        if (!file) return
+        const ctl = new AbortController()
+        controllers.set(id, ctl)
+        patch(id, { state: 'uploading', loaded: 0, error: undefined })
+        try {
+          const res = await uploader(file, file.name, {
+            signal: ctl.signal,
+            onProgress: (loaded, total) => {
+              // The body includes multipart framing; report against the file size.
+              const l = Math.min(file.size, Math.round((loaded / Math.max(total, 1)) * file.size))
+              patch(id, { loaded: l, state: loaded >= total ? 'processing' : 'uploading' })
+            },
+          })
+          files.delete(id)
+          patch(id, {
+            state: res.status === 'exists' ? 'exists' : 'created',
+            loaded: file.size,
+            bookId: res.book.id,
+            bookType: res.book.type,
+            broken: !!res.book.error,
+          })
+          set((s) => ({ fresh: { ...s.fresh, [res.book.id]: Date.now() } }))
+          onResult(res, file)
+        } catch (e) {
+          if (e instanceof UploadAbortedError) patch(id, { state: 'canceled' })
+          else patch(id, { state: 'failed', error: uploadError(e, limitsRef.maxBytes) })
+        } finally {
+          controllers.delete(id)
+          pump()
+        }
+      }
+
+      return {
+        items: [],
+        fresh: {},
+        panelOpen: false,
+        collapsed: false,
+        add(list, limits) {
+          limitsRef = limits
+          const added: UploadItem[] = list.map((f) => {
+            const id = newId()
+            const error = precheck(f, limits) ?? undefined
+            if (!error) files.set(id, f)
+            return { id, name: f.name, size: f.size, loaded: 0, state: error ? 'failed' : 'queued', error }
+          })
+          if (!added.length) return
+          set((s) => ({ items: [...s.items, ...added], panelOpen: true, collapsed: false }))
+          pump()
+        },
+        cancel(id) {
+          const it = get().items.find((i) => i.id === id)
+          if (!it) return
+          if (it.state === 'queued') {
+            patch(id, { state: 'canceled' })
+            return
+          }
+          controllers.get(id)?.abort()
+        },
+        retry(id) {
+          const it = get().items.find((i) => i.id === id)
+          if (!it || !canRetry(it)) return
+          patch(id, { state: 'queued', loaded: 0, error: undefined })
+          pump()
+        },
+        reattach(id, file) {
+          const it = get().items.find((i) => i.id === id)
+          if (!it || it.state !== 'interrupted') return
+          const error = precheck(file, limitsRef) ?? undefined
+          if (!error) files.set(id, file)
+          patch(id, {
+            name: file.name,
+            size: file.size,
+            loaded: 0,
+            state: error ? 'failed' : 'queued',
+            error,
+            bookId: undefined,
+          })
+          set({ panelOpen: true, collapsed: false })
+          pump()
+        },
+        clearFinished() {
+          set((s) => {
+            const items = s.items.filter((i) => !isFinished(i.state))
+            for (const i of s.items) if (isFinished(i.state)) files.delete(i.id)
+            return { items, panelOpen: items.length > 0 }
+          })
+        },
+        close() {
+          const { items } = get()
+          if (items.some((i) => !isFinished(i.state))) return
+          for (const i of items) files.delete(i.id)
+          set({ items: [], panelOpen: false })
+        },
+        setCollapsed: (collapsed) => set({ collapsed }),
+        clearFresh: (id) =>
+          set((s) => {
+            const fresh = { ...s.fresh }
+            delete fresh[id]
+            return { fresh }
+          }),
+      }
     },
-    retry(id) {
-      const it = get().items.find((i) => i.id === id)
-      if (!it || !canRetry(it)) return
-      patch(id, { state: 'queued', loaded: 0, error: undefined })
-      pump()
+    {
+      // Survives a full reload of this tab, not a new tab or a restart.
+      name: 'qingjian.uploads',
+      version: 1,
+      storage: createJSONStorage(() => sessionStorage),
+      partialize: (s) => ({ items: s.items, fresh: s.fresh, panelOpen: s.panelOpen, collapsed: s.collapsed }),
+      merge: (saved, current) => {
+        const p = (saved ?? {}) as Partial<Uploads>
+        const items = (p.items ?? []).map(interruptOnReload)
+        return { ...current, ...p, items, panelOpen: !!p.panelOpen && items.length > 0 }
+      },
     },
-    clearFinished() {
-      set((s) => {
-        const items = s.items.filter((i) => !isFinished(i.state))
-        for (const i of s.items) if (isFinished(i.state)) files.delete(i.id)
-        return { items, panelOpen: items.length > 0 }
-      })
-    },
-    close() {
-      const { items } = get()
-      if (items.some((i) => !isFinished(i.state))) return
-      for (const i of items) files.delete(i.id)
-      set({ items: [], panelOpen: false })
-    },
-    setCollapsed: (collapsed) => set({ collapsed }),
-    clearFresh: (id) =>
-      set((s) => {
-        const fresh = { ...s.fresh }
-        delete fresh[id]
-        return { fresh }
-      }),
-  }
-})
+  ),
+)
 
 /** Failures that can succeed on a second attempt (unlike a wrong file type). */
 const RETRYABLE = new Set(['network', 'server', 'target', 'noSpace', 'auth'])

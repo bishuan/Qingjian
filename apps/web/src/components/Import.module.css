@@ -287,8 +287,13 @@
   color: var(--danger);
   white-space: normal;
 }
-.row[data-state='failed'] .sub {
+.row[data-state='failed'] .sub,
+.row[data-state='interrupted'] .sub {
   align-items: flex-start;
+}
+.row[data-state='interrupted'] .status {
+  color: var(--warning);
+  white-space: normal;
 }
 .row[data-state='canceled'] .status {
   color: var(--text-3);

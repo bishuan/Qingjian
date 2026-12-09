@@ -53,7 +53,6 @@ export const en: Messages = {
   shelf: {
     allBooks: 'All books',
     search: 'Search title, author or series',
-    import: 'Import',
     continue: 'Continue',
     listen: 'Listen',
     aiGuide: 'Read this chapter with AI',
@@ -95,6 +94,9 @@ export const en: Messages = {
     createdBroken: 'Imported, but cannot be opened yet',
     exists: 'Already on your shelf',
     canceled: 'Cancelled',
+    interrupted: 'Interrupted by a page reload; pick the file again to continue',
+    interruptedSent: 'Fully sent before the reload; it may already be on the shelf',
+    reselect: 'Pick the file again',
     cancel: 'Cancel upload',
     retry: 'Retry',
     clear: 'Clear finished',
