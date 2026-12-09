@@ -1,35 +1,27 @@
 #!/usr/bin/env python3
-"""Import walkthrough against a running server with an EMPTY data directory.
+"""Import walkthrough against a server with an EMPTY data directory.
 
   create admin → drop an EPUB and a CBZ on the shelf (overlay, progress, new
   books highlighted) → drop the same EPUB again (already exists) → drop an
-  .exe renamed to .epub (rejected) → cancel one upload → add a library with the
-  directory browser.
+  .exe renamed to .epub (rejected) → cancel one upload → reload mid-upload and
+  after finishing (the panel survives) → add a library with the directory browser.
 
-Usage: python3 e2e/import.py [--base URL] [--out DIR]
+Usage: python3 e2e/import.py [--base URL] [--out DIR] [--scale 2] [--trace]
 Requires: pip install playwright && playwright install chromium
 """
-import argparse, base64, os, sys
-from playwright.sync_api import sync_playwright, expect
+import base64
+import os
+import re
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-LIB = os.path.abspath(os.path.join(HERE, '..', 'examples', 'library'))
+from playwright.sync_api import expect
+
+from common import EXAMPLES as LIB
+from common import covers_loaded, parse_args, report, run, setup_admin
+
 EPUB = os.path.join(LIB, '小说', '呐喊（选）.epub')
 CBZ = os.path.join(LIB, '漫画', '狐灯夜行 第3话.cbz')
 
-ap = argparse.ArgumentParser()
-ap.add_argument('--base', default='http://127.0.0.1:8080')
-ap.add_argument('--out', default='screenshots')
-ap.add_argument('--password', default='qingjian-demo')
-a = ap.parse_args()
-os.makedirs(a.out, exist_ok=True)
-errors = []
-
-
-def shot(page, name):
-    path = os.path.join(a.out, f'import-{name}.png')
-    page.screenshot(path=path)
-    print('screenshot', path)
+a = parse_args('import')
 
 
 def payload(name, data, mime='application/octet-stream'):
@@ -77,23 +69,16 @@ def throttle(cdp, bytes_per_sec):
     })
 
 
-with sync_playwright() as p:
-    browser = p.chromium.launch()
-    ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, device_scale_factor=1.5, locale='zh-CN')
-    page = ctx.new_page()
-    cdp = ctx.new_cdp_session(page)
+with run(a) as r:
+    page = r.page
+    cdp = r.ctx.new_cdp_session(page)
     cdp.send('Network.enable')
-    page.on('console', lambda m: errors.append(f'console.{m.type}: {m.text}') if m.type == 'error' else None)
-    page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+
+    def shot(page, name):
+        r.shot(f'import-{name}', page)
 
     # 1. first run → admin → empty shelf
-    page.goto(a.base + '/')
-    page.wait_for_url('**/setup')
-    page.fill('#password', a.password)
-    page.fill('#confirm', a.password)
-    page.get_by_role('button', name='创建账号').click()
-    page.wait_for_url('**/settings**')
-    page.wait_for_timeout(2600)  # splash, once per session
+    setup_admin(r)
     page.goto(a.base + '/')
     expect(page.get_by_role('heading', name='书架还是空的')).to_be_visible()
     shot(page, '01-empty-shelf')
@@ -103,7 +88,6 @@ with sync_playwright() as p:
              payload('狐灯夜行 第3话.cbz', read(CBZ), 'application/vnd.comicbook+zip')]
     drag(page, first)
     expect(page.get_by_test_id('drop-overlay')).to_be_visible()
-    page.wait_for_timeout(500)
     shot(page, '02-drop-overlay')
 
     # 3. drop with a slow uplink so the progress panel is visible mid-upload
@@ -114,7 +98,6 @@ with sync_playwright() as p:
     expect(panel).to_be_visible()
     page.wait_for_function("""() => [...document.querySelectorAll('[data-testid=upload-item]')]
         .some(r => r.dataset.state === 'uploading' && /上传中 [1-9]/.test(r.textContent))""", timeout=15000)
-    page.wait_for_timeout(700)
     shot(page, '03-progress')
     throttle(cdp, 0)
     items = page.get_by_test_id('upload-item')
@@ -123,8 +106,7 @@ with sync_playwright() as p:
         expect(items.nth(i)).to_have_attribute('data-state', 'created', timeout=30000)
     expect(page.get_by_test_id('book')).to_have_count(2, timeout=10000)
     expect(page.locator('[data-testid=book][data-fresh=true]')).to_have_count(2)
-    page.wait_for_function("() => [...document.querySelectorAll('.cover img')].every(i => i.complete && i.naturalWidth > 0)")
-    page.wait_for_timeout(600)
+    covers_loaded(page)
     shot(page, '04-shelf-new-books')
     titles = page.get_by_test_id('book').all_inner_texts()
     assert any('呐喊' in t for t in titles) and any('狐灯' in t for t in titles), titles
@@ -137,7 +119,6 @@ with sync_playwright() as p:
     expect(items.nth(2)).to_have_attribute('data-state', 'exists', timeout=15000)
     expect(items.nth(2).get_by_test_id('upload-status')).to_have_text('书架上已有这本书')
     expect(page.get_by_test_id('book')).to_have_count(2)
-    page.wait_for_timeout(300)
     shot(page, '05-already-exists')
 
     # 5. a Windows executable renamed to .epub → rejected by the magic-number check
@@ -149,22 +130,28 @@ with sync_playwright() as p:
     expect(items.nth(3)).to_have_attribute('data-state', 'failed', timeout=15000)
     expect(items.nth(3).get_by_test_id('upload-status')).to_contain_text('文件内容与扩展名不符')
     expect(page.get_by_test_id('book')).to_have_count(2)
-    page.wait_for_timeout(300)
     shot(page, '06-rejected-fake-epub')
 
-    # 6. cancel one file while it uploads
-    throttle(cdp, 64 * 1024)
+    # 6. cancel one file while it uploads. The request is held in the browser
+    #    (never reaches the server), so the cancel cannot race the upload.
+    held = []
+    page.route('**/api/books/upload', lambda route: held.append(route))
     big = [payload('很大的扫描版.pdf', b'%PDF-1.4\n' + os.urandom(3 << 20), 'application/pdf')]
     drag(page, big)
     drop(page, big)
     expect(items).to_have_count(5)
-    page.wait_for_function("() => document.querySelectorAll('[data-testid=upload-item]')[4]?.dataset.state === 'uploading'")
-    page.wait_for_timeout(1200)
+    expect(items.nth(4)).to_have_attribute('data-state', re.compile('^(uploading|processing)$'))
     items.nth(4).get_by_test_id('upload-cancel').click()
-    expect(items.nth(4)).to_have_attribute('data-state', 'canceled', timeout=10000)
-    throttle(cdp, 0)
-    expect(panel.get_by_test_id('upload-summary')).to_contain_text('新增 2', timeout=10000)
-    page.wait_for_timeout(300)
+    expect(items.nth(4)).to_have_attribute('data-state', 'canceled')
+    assert held, 'the upload request was not intercepted'
+    for route in held:  # abort before unroute, which would let it through
+        try:
+            route.abort()
+        except Exception:
+            pass  # already gone with the cancelled request
+    page.unroute('**/api/books/upload')
+    expect(panel.get_by_test_id('upload-summary')).to_contain_text('新增 2')
+    expect(page.get_by_test_id('book')).to_have_count(2)
     shot(page, '07-canceled-and-summary')
 
     # 6b. reload mid-upload → the panel survives; rows that were in flight are
@@ -215,13 +202,11 @@ with sync_playwright() as p:
     picker = page.get_by_test_id('dir-picker')
     expect(picker).to_be_visible()
     expect(picker.get_by_test_id('dir-entry').first).to_be_visible()
-    page.wait_for_timeout(300)
     shot(page, '08-dir-picker-root')
     for seg in [s for s in LIB.split('/') if s]:
         picker.get_by_test_id('dir-entry').filter(has_text=seg).first.click()
         expect(picker.locator('footer code')).to_have_text(LIB[:LIB.index(seg) + len(seg)])
     expect(picker.get_by_test_id('dir-entry')).to_have_count(2)  # 小说 / 漫画
-    page.wait_for_timeout(300)
     shot(page, '09-dir-picker-library')
     picker.get_by_test_id('dir-pick').click()
     expect(picker).to_be_hidden()
@@ -231,19 +216,11 @@ with sync_playwright() as p:
     expect(page.get_by_test_id('libraries').get_by_text('示例书库')).to_be_visible(timeout=10000)
     page.wait_for_function("""() => [...document.querySelectorAll('[data-testid=scan-status]')]
         .every(e => e.textContent.includes('上次扫描'))""", timeout=30000)
-    page.wait_for_timeout(400)
     shot(page, '10-library-added')
 
     page.goto(a.base + '/')
     expect(page.get_by_test_id('book')).to_have_count(5, timeout=15000)  # 3 uploads + 2 new (呐喊, 狐灯 & 星海 deduplicated)
-    page.wait_for_function("() => [...document.querySelectorAll('.cover img')].every(i => i.complete && i.naturalWidth > 0)")
-    page.wait_for_timeout(400)
+    covers_loaded(page)
     shot(page, '11-shelf-after-library')
 
-    browser.close()
-
-real = [e for e in errors if 'status of 4' not in e]  # expected 4xx from the rejected upload
-if real:
-    print('\n'.join(real))
-    sys.exit(1)
-print('import walkthrough OK')
+report(r, allow=('status of 4',))  # 401 before setup, 4xx from the rejected upload

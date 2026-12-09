@@ -193,6 +193,7 @@ export function ReaderPage() {
     <div
       className={`${s.reader} rd-${theme.name} ${night ? 'dark' : ''} ${immersive ? s.immersive : ''} ${fixed ? s.fixed : ''}`}
       data-testid="reader"
+      data-state={state}
     >
       <div className={s.top}>
         <button className="icon-btn" onClick={close} aria-label={t('common.back')}>

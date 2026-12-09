@@ -6,7 +6,7 @@ EMBED_DIR := server/internal/webui/dist
 BIN := bin/qingjian
 IMAGE ?= ghcr.io/bishuan/qingjian
 
-.PHONY: help deps dev web server build test test-go test-web lint lint-go lint-web openapi examples docker run e2e e2e-import clean
+.PHONY: help deps dev web server build test test-go test-web lint lint-go lint-web openapi examples docker run e2e e2e-import e2e-fixtures clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
@@ -53,11 +53,14 @@ examples: ## Rebuild examples/library (needs network + the design prototype)
 run: build ## Build and run with ./data and the example library
 	QJ_DATA_DIR=./data QJ_LIBRARIES=$(CURDIR)/examples/library ./$(BIN)
 
-e2e: ## Playwright walkthrough against a running server (screenshots in ./screenshots)
-	python3 e2e/walkthrough.py --out screenshots
+e2e: ## All Playwright walkthroughs, each on a fresh server from bin/ (what CI runs; output in screenshots/e2e)
+	scripts/e2e.sh
 
-e2e-import: ## Import walkthrough (drag & drop, duplicates, rejection, directory browser); needs a fresh data dir
-	python3 e2e/import.py --out screenshots
+e2e-import: ## Only the import walkthrough (drag & drop, duplicates, cancel, reload, directory browser)
+	scripts/e2e.sh import
+
+e2e-fixtures: ## Regenerate e2e/fixtures/library (text + scanned PDF, CBR)
+	python3 e2e/fixtures/make_fixtures.py
 
 docker: ## Build the multi-arch image locally (current platform)
 	docker build -f deploy/Dockerfile -t $(IMAGE):dev --build-arg VERSION=$(VERSION) .

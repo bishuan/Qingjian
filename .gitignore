@@ -32,6 +32,11 @@ test-results/
 .env.*
 !.env.example
 
-# e2e screenshots
+# e2e screenshots, traces and logs
 /screenshots/
+/e2e-results/
 /tmp/
+
+# python
+__pycache__/
+*.pyc

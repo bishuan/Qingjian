@@ -329,6 +329,7 @@ export function ComicPage() {
           style={{ top: 56, bottom: 72 }}
           aria-hidden="true"
           data-testid="guide"
+          data-visible={guide}
         >
           {mode === 'scroll' ? (
             <div className={s.c}>

@@ -14,7 +14,10 @@
 make test        # go test ./server/... + pnpm test
 make lint        # golangci-lint + eslint
 pnpm build       # 类型检查 + 构建
+make build && make e2e   # Playwright 端到端（需 pip install -r e2e/requirements.txt && playwright install chromium）
 ```
+
+`make e2e` 与 CI 的 E2E 任务相同：`scripts/e2e.sh` 为 `import` / `walkthrough` / `formats` 各启动一个使用空数据目录的服务端，截图、失败时的 Playwright trace 与服务端日志写入 `screenshots/e2e/`。脚本只等待选择器、URL 或请求，不使用固定延时；新增步骤请保持这一点。
 
 - **改了 API**（`server/internal/api`）：运行 `make openapi` 重新生成 `packages/api/openapi.json` 与 TS 类型，并一起提交。CI 会检查两者是否一致。
 - **改了界面**：颜色、圆角、字号一律引用 `packages/tokens` 的 CSS 变量，不写死色值（DRD §4）。中文文案放在 `packages/i18n`，并同步英文。
@@ -38,4 +41,4 @@ pnpm build       # 类型检查 + 构建
 
 ---
 
-**English summary.** Run `make deps` once and `make dev` for development. Before opening a PR, run `make test`, `make lint` and `pnpm build`. If you change the API, run `make openapi` and commit the regenerated files. Use design-token CSS variables instead of literal colours, put UI strings in `packages/i18n` (Chinese and English), add tests for scanner/metadata changes, and use Conventional Commits. Report security issues privately (see SECURITY.md). Contributions are licensed under GPL-3.0.
+**English summary.** Run `make deps` once and `make dev` for development. Before opening a PR, run `make test`, `make lint` and `pnpm build`, and `make build && make e2e` for the Playwright walkthroughs (the same as the CI E2E job; waits on selectors, never on fixed delays). If you change the API, run `make openapi` and commit the regenerated files. Use design-token CSS variables instead of literal colours, put UI strings in `packages/i18n` (Chinese and English), add tests for scanner/metadata changes, and use Conventional Commits. Report security issues privately (see SECURITY.md). Contributions are licensed under GPL-3.0.
