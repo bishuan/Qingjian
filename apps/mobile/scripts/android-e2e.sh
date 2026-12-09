@@ -32,6 +32,27 @@ status=0
 adb logcat -d -v threadtime >"$OUT/logcat.txt" || true
 adb exec-out screencap -p >"$OUT/zz-last-screen.png" || true
 
+if [[ "$status" != 0 ]]; then
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml "$OUT/zz-last-ui.xml" >/dev/null 2>&1 || true
+  echo "::group::UI hierarchy at failure"
+  cat "$OUT/zz-last-ui.xml" 2>/dev/null || true
+  echo "::endgroup::"
+fi
+
+# Screenshots also go into the log (small JPEGs, base64) so they can be
+# reviewed where artifacts can't be downloaded.
+echo "::group::screenshots (base64 jpeg)"
+while IFS= read -r -d '' shot; do
+  name="$(basename "$shot" .png)"
+  if convert "$shot" -resize 432x -quality 70 "/tmp/qj-shot.jpg" 2>/dev/null; then
+    echo "QJSHOT-BEGIN $name"
+    base64 -w 0 /tmp/qj-shot.jpg
+    echo
+    echo "QJSHOT-END $name"
+  fi
+done < <(find "$OUT" -name '*.png' -print0 | sort -z)
+echo "::endgroup::"
+
 # JS errors (console.error, uncaught exceptions, reader page errors) and native crashes.
 if grep -E ' E ReactNativeJS|FATAL EXCEPTION|AndroidRuntime: (FATAL|Process)' "$OUT/logcat.txt" >"$OUT/errors.txt"; then
   echo "::error::errors in logcat:"
