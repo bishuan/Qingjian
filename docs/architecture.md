@@ -20,6 +20,7 @@ date: 2026-12-10
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.4 | 2026-12-10 | Android App 改为独立应用（6.4）：打开即书架，书在手机上导入（`@qingjian/core/formats` 在设备上解析 EPUB / TXT / PDF / MOBI / AZW3 / FB2 / CBZ），本地库 expo-sqlite，阅读页作为 Android 资源从 `file:///android_asset` 离线加载；服务端只用于「设置 → 同步（可选）」；阅读页在 file:// 受限时自动退回桥接传书与 srcdoc 框架；Maestro 在飞行模式下走查，最后单独测试同步 |
 | v1.3 | 2026-12-10 | M2 划线 / 笔记 / 灵感（不含 AI 助读）在 Web 与 Android 交付：annotations / ideas 表与接口、Markdown 导出、阅读引擎的选区 / 高亮 / 闪烁接口、App 阅读页协议扩展（7.4） |
 | v1.2 | 2026-12-10 | Android App MVP 提前于 M4 交付（6.4）：小说阅读区改为 WebView 加载随 App 打包的单文件阅读页（同一阅读引擎与 foliate-js 补丁），不用 Expo DOM 组件；不用 EAS，APK 由 GitHub Actions 构建、Maestro 在模拟器上走查；新增 packages/core；iOS 仍按 M4 计划，T-02 未定 |
 | v1.1 | 2026-12-10 | 镜像名更正为 `ghcr.io/bishuan/qingjian`；补充 foliate-js 本地补丁机制（6.1、16）；CI 增加 docker compose 冒烟测试；新增 Release 工作流：打 `v*` tag 发布镜像（版本号 + `latest`）与六平台单文件二进制（11） |
@@ -127,24 +128,28 @@ qingjian/
 ## 6.4 App（Expo）
 
 - 书架、笔记、灵感、设置、漫画、播放器为原生页面；小说阅读区承载共享阅读引擎，与原生层只交换翻页命令和异步的进度 / 目录 / 菜单事件，以及选中文字、点按划线事件和划线 / 闪烁命令（M2）。
-- 书籍文件下载到 App 沙盒，可离线阅读；本地库为 expo-sqlite，表结构与服务端同步模型一致。
+- 书在手机上导入（或从可选的同步服务端下载）到 App 沙盒，离线阅读；本地库为 expo-sqlite，表结构与服务端同步模型一致。
 - TTS：系统语音用 expo-speech；云端音色由服务端合成音频，交给 track-player 播放（支持后台和锁屏）。
 - 分发：GitHub Releases 提供 Android APK；iOS 先走 TestFlight，是否上架另行决定（T-02）。
 
-**Android MVP（2026-12，提前于 M4）**——已在 `apps/mobile` 交付，范围与实现：
+**Android App（2026-12，提前于 M4）**——已在 `apps/mobile` 交付。它是**独立应用**：不需要服务端，打开即书架，书从手机导入，所有数据在手机上，断网可用；服务端只是可选的同步对象。
 
 | 项目 | 实现 |
 |---|---|
 | 框架 | Expo SDK 58（React Native 0.88，新架构、Hermes）+ Expo Router；pnpm workspace 成员，Metro 用 Expo 默认的 monorepo 配置 |
-| 连接与认证 | 首次输入服务端地址（规范化后探测 `/api/health`、`/api/setup`），登录或首次创建管理员；`@qingjian/api` 带 Bearer 令牌，令牌存 expo-secure-store；401 回到登录页；允许明文 HTTP（局域网自托管） |
-| 书架 | expo-image 带鉴权头取封面，与 Web 相同的筛选 Chip（`@qingjian/core`）、搜索、继续阅读、下拉刷新；管理员长按删除（F-SH-09） |
-| 小说阅读 | **WebView 加载随 App 打包的单文件阅读页**：Vite 把 `@qingjian/reader` 和锁定的 foliate-js 打成一个 HTML（`FOLIATE_PATCHES` 由 `foliate()` 插件的 transform 同样打上），以服务端为 origin 载入（同源取书，Bearer 头）；翻页、滑动、排版都在页面内完成，原生层只收进度 / 目录 / 菜单事件并异步上报进度。PDF 的 pdf.js 及其 wasm / cmap 从服务端 `/foliate/` 加载 |
-| 漫画 | 原生：PagerView（翻页 / 日漫，日漫 RTL）、FlashList + expo-image 条漫；按屏宽取 `/pages/{n}?w=`，预加载后 5 页；进度同步 |
-| 设置 | 服务器、账号与退出、外观（跟随系统 / 浅 / 深）、语言（zh-CN / en）、版本 |
+| 本地库 | expo-sqlite（`src/lib/db/`：books、comic_pages、comic_chapters、progress、bookmarks、annotations、ideas、reading_time、settings，字段与服务端同步模型一致，删除写墓碑）；书文件、漫画页、封面放在 App 私有目录（`files/books`、`files/covers`），路径相对存库。仓储层 `repo.ts` 是纯 TS，Vitest 用 Node 内置 SQLite 跑同一套 SQL |
+| 导入 | 系统文件选择器（单选 / 多选）与 SAF 文件夹（三层子目录）、「打开方式 → 青简」，以及 `files/inbox/`（启动时导入，E2E 用 adb 放书）。在设备上用 `@qingjian/core/formats` 解析：EPUB / MOBI / AZW3 / FB2 元数据与封面、TXT 编码与书名、CBZ / ZIP 解压到本地并按自然序排页；SHA-256 去重；逐个文件显示进度与错误。CBR（RAR）/ CB7（7z）暂不支持，导入时明确提示 |
+| 书架 | 与 Web 相同的筛选 Chip（`@qingjian/core`）、搜索、继续阅读；长按看详情或删除（连同文件） |
+| 小说阅读 | **WebView 加载随 APK 打包的单文件阅读页** `file:///android_asset/qingjian/reader.html`：Vite 把 `@qingjian/reader`、锁定的 foliate-js（`FOLIATE_PATCHES` 由 `foliate()` 插件的 transform 打上）和 pdf.js（legacy 构建，worker 在页面线程内运行）打成一个 HTML，pdf.js 的 cmaps / 字体 / wasm 放在同一 assets 目录（`plugins/with-android-assets.js` 在 prebuild 时拷入）。页面用 file:// XHR 直接读书；读不到时向原生要文件，原生按 1.5 MB 分块 base64 传入（桥接）。TXT 在页面里转 EPUB（`txtToEPUB`），PDF 首页渲染为书架封面 |
+| file:// 退路 | foliate 把每个章节放进 blob: URL 的 iframe 并直接访问其 document，这要求页面有可用的 origin。WebView 打开 `allowFileAccess` / `allowFileAccessFromFileURLs` / `allowUniversalAccessFromFileURLs` 时成立；否则 file:// 页的 origin 是不透明的，blob: 框架跨域、什么都渲染不出来。阅读页启动时探测一次（`reader-web/frames.ts`），不行就让 foliate 改用 srcdoc 加载框架（XHTML 先转成 HTML 序列化；经 `__foliateLoadFrame` 补丁接管 paginator / fixed-layout 的 `iframe.src`）。打开失败时原生层用「安全模式」重开一次：强制桥接传书 + srcdoc 框架。`scripts/e2e.sh app-reader` 在 Chromium 里验证 EPUB / TXT / PDF 在直接读取、桥接（不透明 origin）和安全模式下都能打开 |
+| 漫画 | 原生：PagerView（翻页 / 日漫，日漫 RTL）、FlashList + expo-image 条漫，读本地解压的页面；进度写本地库 |
+| 笔记 | 划线、笔记、灵感写本地库，笔记 / 灵感两个 Tab，Markdown 由 `@qingjian/core` 在本地生成后系统分享 |
+| 同步（可选） | 「设置 → 同步（可选）」：输入地址（规范化后探测 `/api/health`、`/api/setup`），登录或创建管理员，令牌存 expo-secure-store；浏览服务端书库并把书下载进本地库（记下服务端书 id）；「立即同步」按 `updated_at` 后写者胜合并：已关联书的进度与划线 / 笔记，全部灵感（来源书 id 双向映射）；阅读时长只留在手机上。允许明文 HTTP（局域网自托管） |
+| 设置 | 本机书库统计、今日 / 本周阅读时长与连续天数、同步（可选）、外观（跟随系统 / 浅 / 深）、语言（zh-CN / en）、版本 |
 | 构建与分发 | 不用 EAS：CI 中 `expo prebuild` + Gradle `assembleRelease`，每次推送 main 上传 APK 工件，`v*` tag 附到 Release；有发布密钥 Secrets 时用发布签名，否则用 debug 签名 |
-| 测试 | Vitest（地址规范化、探测、进度映射、阅读页桥接、打包补丁）；CI 在 API 34 模拟器上用 Maestro 走查并截图，logcat 中出现任何 JS 错误或崩溃即失败 |
+| 测试 | Vitest（本地库仓储、同步计划与合并、地址规范化与探测、进度映射、阅读页桥接、打包补丁）；Playwright `app-reader`（阅读页三种取书方式）；CI 在 API 34 模拟器上用 Maestro：`first-run.yaml`、`walkthrough.yaml` 在飞行模式下跑（测试书用 adb 放进 `files/inbox` 并修正属主与 SELinux 上下文，键盘固定为拉丁键盘），然后联网跑 `sync.yaml`（连接 CI 里的服务端、创建管理员、同步、下载一本书），脚本再用 curl 确认灵感已到服务端；截图进工件，logcat 中出现任何 JS 错误或崩溃即失败 |
 
-为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。M2 的划线、笔记、灵感已加入（见 7.4）。暂不包含：离线下载、本地库与同步（随 M4 同步接口）、AI 助读（M2 后续）、听书（M3）、iOS。
+为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。暂不包含：手机上的 CBR / CB7、本地导入的书与服务端同一本书的自动关联（服务端书目还没有内容哈希）、AI 助读（M2 后续）、听书（M3）、iOS。
 
 ## 6.5 桌面端（Wails v3）
 
@@ -303,7 +308,7 @@ docker run -d -p 8080:8080 \
 | 服务端单元 / 集成 | go test、testcontainers（PG） | 扫描、元数据解析、同步冲突、权限 |
 | 共享包 | Vitest | 同步引擎、漫画翻页逻辑、CFI 工具 |
 | Web E2E | Playwright | PRD 第 5 章关键流程、各阅读主题截图对比 |
-| App E2E | Maestro | 书架 → 阅读 → 划线 → 笔记；漫画三种模式 |
+| App E2E | Maestro、Playwright | 飞行模式下：首次打开 → 导入 → 阅读 → 划线 → 笔记 → 灵感；PDF；漫画三种模式；联网后同步。离线阅读页三种取书方式（Playwright） |
 | 兼容性样本 | 测试书库 | EPUB 2 / 3、竖排、固定版式、损坏文件、超大漫画 |
 
 # 15. 里程碑
@@ -316,7 +321,7 @@ docker run -d -p 8080:8080 \
 | M4 · 多端 | 同步接口、SSE、OPDS | Expo App（含后台播放）、Wails 桌面端、离线与同步 |
 | M5 · 进阶 | 漫画翻译任务、OCR Worker | 气泡翻译、框选问 AI、术语标注、语音灵感 |
 
-M1 完成后发布第一个公开预览版（v0.1），之后每个里程碑发一个小版本。M4 的 Android App 以 MVP 形式提前交付（书架、阅读、漫画、设置，见 6.4）；同步、离线、后台播放、iOS 与桌面端仍属于 M4。
+M1 完成后发布第一个公开预览版（v0.1），之后每个里程碑发一个小版本。M4 的 Android App 已提前交付为独立离线应用（本地导入、阅读、漫画、笔记，可选同步，见 6.4）；后台播放、iOS 与桌面端仍属于 M4。
 
 # 16. 风险与对策
 

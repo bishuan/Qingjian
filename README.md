@@ -18,7 +18,7 @@
 
 青简把本地书库里的**小说、专业书和漫画**放进同一个书架：一条 `docker run` 跑在你的 NAS / VPS / 本机上，书籍和阅读记录只存在你自己的服务器里，默认不发出任何遥测。
 
-> 当前版本：**v0.1.1（M1 · 能读，2026-12-10 发布）**，含提前于 M4 推出的 **Android App 预览版**（见 [Android App](#android-app预览)）。**M2 · 读懂**开发中：划线、笔记、灵感和 Markdown 导出已合入 `main`（Web 与 Android 同步），AI 助读紧随其后。听书、iOS 与桌面端见 [路线图](#路线图)。
+> 当前版本：**v0.1.1（M1 · 能读，2026-12-10 发布）**，含提前于 M4 推出的 **Android App 预览版**——独立运行、离线可用，服务器仅用于可选同步（见 [Android App](#android-app预览)）。**M2 · 读懂**开发中：划线、笔记、灵感和 Markdown 导出已合入 `main`（Web 与 Android 同步），AI 助读紧随其后。听书、iOS 与桌面端见 [路线图](#路线图)。
 
 ## 截图
 
@@ -79,14 +79,15 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 ### Android App（预览）
 
-App 是原生 Android 应用（不是网页套壳），连接你自己的青简服务端：书架、小说阅读（与 Web 同一个阅读引擎）、漫画（原生翻页 / 日漫 / 条漫）、设置，进度与 Web 互通。iOS 版本以后再做。
+App 是**独立的原生 Android 应用**（不是网页套壳），**不需要服务器**：装好就打开书架，从手机里导入书，书、阅读进度、划线、笔记和灵感都存在手机上，断网（飞行模式）也能完整使用。自建的青简服务端只是「设置 → 同步（可选）」里的一个选项。iOS 版本以后再做。
 
 1. **下载 APK**：在 [Releases](https://github.com/bishuan/Qingjian/releases/latest) 里下载 `qingjian-v0.1.1-android.apk`（不需要登录，旁边的 `.sha256` 用来校验）。想用最新开发版，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿的运行底部 Artifacts 里下载 `qingjian-android-apk`（需要登录 GitHub）。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
 2. **安装**：在手机上打开 APK，按提示允许「安装未知应用」。需要 Android 7.0 及以上（arm64 / armv7 / x86_64）。
-3. **连接服务器**：首次打开输入服务端地址，例如 `http://192.168.1.10:8080`（局域网里的 NAS 可以直接用 HTTP；公网建议放在 HTTPS 反向代理后面）。App 会先检查这是不是青简服务端，然后登录；全新的服务端会引导创建管理员。
-4. 令牌保存在系统密钥库里；在「设置」里可以切换服务器、退出登录、切换深浅色和语言。管理员在书架上长按封面可以删除书籍。
+3. **导入书籍**：首次打开就是空书架，点「导入书籍」选择文件或整个文件夹（系统文件选择器，不需要存储权限）；也可以在文件管理器里用「打开方式 → 青简」。导入在手机上完成：EPUB、TXT（自动识别 UTF-8 / GBK / Big5 与章节，转为 EPUB）、PDF（内置 pdf.js，首页作封面）、MOBI / AZW3 / FB2、CBZ / ZIP 漫画（解压到本地，原生翻页 / 日漫 / 条漫）。**CBR（RAR）和 CB7（7z）漫画暂不支持在手机上导入**，会给出明确提示；可以先在电脑上转成 CBZ。
+4. **阅读与笔记**：阅读页与 Web 同一个引擎，打包在 APK 里离线加载；长按选字划线、写笔记、记灵感，笔记 / 灵感各有一个 Tab，可分享 Markdown。设置里有本机书库统计、阅读时长、深浅色和语言；在书架上长按封面可以查看详情或删除。
+5. **同步（可选）**：在「设置 → 同步（可选）」里填自建服务端地址（例如 `http://192.168.1.10:8080`，局域网可以直接用 HTTP；公网建议放在 HTTPS 反向代理后面）并登录，全新的服务端会引导创建管理员。之后可以浏览服务端书库、把书下载到手机，并「立即同步」：从服务端下载的书同步阅读进度和划线 / 笔记，灵感全部同步（以最后修改为准）。令牌保存在系统密钥库里。不连接服务器，App 的所有功能照样可用。
 
-> 服务端需要 v0.1.1 或更新（`ghcr.io/bishuan/qingjian:latest`）：App 用令牌访问 API，打开书籍和 PDF 时也会从服务端加载阅读引擎与 pdf.js。
+> 同步需要服务端 v0.1.1 或更新（`ghcr.io/bishuan/qingjian:latest`）。从手机本地导入的书暂不与服务端上的同一本书自动关联，它们的划线只保存在手机上（灵感照常同步）。
 
 ### 配置
 
@@ -126,7 +127,7 @@ make e2e       # Playwright 走查（导入、M1 全流程、各格式），截�
 
 `E2E_OLD_ENGINE=1 scripts/e2e.sh formats` 会去掉新版浏览器才有的内置 API，模拟未更新的 Android WebView，检查兼容路径（CI 每次都跑）。
 
-Android App 在 `apps/mobile`（Expo SDK 58 + Expo Router）。本地开发需要 Android SDK 与 JDK 17：`pnpm --filter @qingjian/mobile generate` 生成阅读页与图标，然后在 `apps/mobile` 下 `npx expo run:android`。CI 用 `expo prebuild` + Gradle 构建 APK，并在模拟器上用 Maestro 走查（`apps/mobile/maestro/`）。
+Android App 在 `apps/mobile`（Expo SDK 58 + Expo Router）。本地开发需要 Android SDK 与 JDK 17：`pnpm --filter @qingjian/mobile generate` 生成阅读页与图标，然后在 `apps/mobile` 下 `npx expo run:android`。CI 用 `expo prebuild` + Gradle 构建 APK，并在模拟器上用 Maestro 走查（`apps/mobile/maestro/`）：首次打开与完整走查在飞行模式下进行（导入、阅读、划线、笔记、灵感、PDF、漫画），最后联网连接 CI 里启动的服务端测试同步。`scripts/e2e.sh app-reader` 在 Chromium 里从 file:// 打开 App 的离线阅读页，检查 EPUB / TXT / PDF 在直接读取文件和桥接传输两种方式下都能打开。
 
 ### 项目结构
 
@@ -155,7 +156,7 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 | **M1 · 能读**（v0.1.1 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
 | **M2 · 读懂**（开发中） | 划线、笔记、灵感、导出 Markdown（已合入 main）；AI 助读（OpenAI 兼容接口）；Web 与 Android App 同步提供 |
 | M3 · 能听 | 系统语音与云端音色、句子高亮 |
-| M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App MVP 已提前推出：书架、阅读、漫画、设置；iOS 待定） |
+| M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App 已提前推出：独立离线的书架、阅读、漫画、笔记，服务端同步可选；手机上的 CBR / CB7、本地书与服务端书自动关联待做；iOS 待定） |
 | M5 · 进阶 | 漫画 AI 翻译、框选问 AI、术语标注 |
 
 ## 致谢与许可

@@ -18,7 +18,7 @@
 
 Qingjian puts the **novels, technical books and comics** in your own folders on one shelf. One `docker run` on your NAS, VPS or laptop; books and reading data stay on your server, and nothing is sent anywhere by default.
 
-> Current release: **v0.1.1 (M1 — "Read", released 2026-12-10)**, including an **Android app preview** shipped ahead of M4 (see [Android app](#android-app-preview)). **M2 — "Understand"** is in progress: highlights, notes, ideas and Markdown export are on `main` (Web and Android together), AI-assisted reading comes next. Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
+> Current release: **v0.1.1 (M1 — "Read", released 2026-12-10)**, including an **Android app preview** shipped ahead of M4 — standalone and offline, with a server only for optional sync (see [Android app](#android-app-preview)). **M2 — "Understand"** is in progress: highlights, notes, ideas and Markdown export are on `main` (Web and Android together), AI-assisted reading comes next. Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
 
 ## Screenshots
 
@@ -79,14 +79,15 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 ### Android app (preview)
 
-A native Android app (not a web wrapper) that connects to your own Qingjian server: shelf, book reader (the same reading engine as the Web), comics (native paging / manga / webtoon) and settings, with progress shared with the Web. iOS comes later.
+A **standalone native Android app** (not a web wrapper) that **needs no server**: it opens on your shelf, imports books from the phone, and keeps books, reading progress, highlights, notes and ideas on the phone — it works fully offline (airplane mode included). Your self-hosted Qingjian server is just an option under Settings → Sync (optional). iOS comes later.
 
 1. **Download the APK**: get `qingjian-v0.1.1-android.apk` from [Releases](https://github.com/bishuan/Qingjian/releases/latest) (no login needed; check it against the `.sha256` beside it). For the latest development build, download `qingjian-android-apk` under Artifacts of the latest green [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) run (requires a GitHub login). The APK is currently signed with a debug key; when it switches to a release key you'll need to uninstall before installing.
 2. **Install**: open the APK on the phone and allow installing unknown apps. Android 7.0+ (arm64 / armv7 / x86_64).
-3. **Connect**: enter the server address, e.g. `http://192.168.1.10:8080` (plain HTTP is fine in a LAN; put public servers behind an HTTPS reverse proxy). The app checks that it is a Qingjian server, then signs in — or walks you through creating the admin on a fresh server.
-4. The token is kept in the Android keystore; Settings switches servers, signs out, and changes theme and language. Admins long-press a cover to remove a book.
+3. **Import books**: the first launch shows an empty shelf; tap Import to pick files or a whole folder (the system picker — no storage permission needed), or use "Open with → 青简" in a file manager. Import happens on the phone: EPUB, TXT (UTF-8 / GBK / Big5 and chapters detected, converted to EPUB), PDF (bundled pdf.js; the first page becomes the cover), MOBI / AZW3 / FB2, CBZ / ZIP comics (extracted locally; native paging / manga / webtoon). **CBR (RAR) and CB7 (7z) comics can't be imported on the phone yet** — the app says so clearly; convert them to CBZ first.
+4. **Reading and notes**: the reader is the same engine as the Web, bundled in the APK and loaded offline; long-press to highlight, write a note or capture an idea; Notes and Ideas have their own tabs and share as Markdown. Settings shows the library on the phone, reading time, theme and language; long-press a cover for details or to remove a book.
+5. **Sync (optional)**: under Settings → Sync (optional), enter your server's address (e.g. `http://192.168.1.10:8080`; plain HTTP is fine on a LAN, use an HTTPS reverse proxy on the internet) and sign in — a fresh server walks you through creating the admin. Then browse the server's library, download books onto the phone, and Sync now: books downloaded from the server sync progress and highlights / notes, and all ideas sync (last write wins). The token is kept in the Android keystore. Without a server, everything in the app still works.
 
-> The server must be v0.1.1 or newer (`ghcr.io/bishuan/qingjian:latest`): the app talks to the API with a token and loads the reading engine and pdf.js from the server.
+> Sync needs server v0.1.1 or newer (`ghcr.io/bishuan/qingjian:latest`). Books imported on the phone aren't linked to the same book on the server yet, so their highlights stay on the phone (ideas still sync).
 
 ### Configuration
 
@@ -126,7 +127,7 @@ make e2e       # Playwright walkthroughs (import, M1 flow, formats); screenshots
 
 `E2E_OLD_ENGINE=1 scripts/e2e.sh formats` hides built-ins that only new browsers have, like an Android WebView that was never updated, and checks the fallback path (CI runs it on every push).
 
-The Android app lives in `apps/mobile` (Expo SDK 58 + Expo Router). Local development needs the Android SDK and JDK 17: `pnpm --filter @qingjian/mobile generate` builds the reading page and icons, then `npx expo run:android` in `apps/mobile`. CI builds the APK with `expo prebuild` + Gradle and walks it on an emulator with Maestro (`apps/mobile/maestro/`).
+The Android app lives in `apps/mobile` (Expo SDK 58 + Expo Router). Local development needs the Android SDK and JDK 17: `pnpm --filter @qingjian/mobile generate` builds the reading page and icons, then `npx expo run:android` in `apps/mobile`. CI builds the APK with `expo prebuild` + Gradle and walks it on an emulator with Maestro (`apps/mobile/maestro/`): the first run and the full walkthrough run in airplane mode (import, reading, highlights, notes, ideas, PDF, comics), then the network comes back and sync is tested against a server started in CI. `scripts/e2e.sh app-reader` opens the app's offline reading page from file:// in Chromium and checks that EPUB / TXT / PDF open both when the page reads the file itself and when the file is streamed over the bridge.
 
 ### Project layout
 
@@ -155,7 +156,7 @@ See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) to contribute.
 | **M1 · Read** (v0.1.1, released) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
 | **M2 · Understand** (in progress) | Highlights, notes, ideas, Markdown export (on main); AI-assisted reading (OpenAI-compatible) — on the Web and the Android app |
 | M3 · Listen | System and cloud voices, sentence highlighting |
-| M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (an Android app MVP shipped early: shelf, reader, comics, settings; iOS undecided) |
+| M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (the Android app shipped early: a standalone offline shelf, reader, comics and notes, with optional server sync; CBR / CB7 on the phone and linking phone imports to server books still to do; iOS undecided) |
 | M5 · Beyond | AI comic translation, ask-AI on a panel, term annotations |
 
 ## Credits & license
