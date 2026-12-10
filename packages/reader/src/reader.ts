@@ -127,6 +127,10 @@ export class Reader {
   /** Set when a click hit a highlight, so it is not also a tap. */
   #markHit = false
   #selectTimer: ReturnType<typeof setTimeout> | undefined
+  /** Pending overlay redraw (one animation frame after a relayout). */
+  #redrawFrame = 0
+  /** Rendered section documents, by section index. */
+  #docs = new Map<number, Document>()
 
   constructor(container: HTMLElement, opts: ReaderOptions = {}) {
     this.element = container
@@ -387,17 +391,54 @@ export class Reader {
     const view = this.#view
     if (!view) return
     await view.goTo(cfi)
-    clearTimeout(this.#flashTimer)
+    // A flash still running on another passage ends now; its timer would
+    // otherwise be cancelled and leave the blink drawn there for good.
+    this.#endFlash()
     this.#flash = cfi
     await view.addAnnotation?.({ value: cfi })?.catch(noop)
+    if (this.#flash !== cfi) return
+    clearTimeout(this.#flashTimer)
     this.#flashTimer = setTimeout(() => {
-      if (this.#flash !== cfi) return
-      this.#flash = null
-      const p = this.#marks.has(cfi)
-        ? view.addAnnotation?.({ value: cfi })
-        : view.deleteAnnotation?.({ value: cfi })
-      void p?.catch(noop)
+      if (this.#flash === cfi) this.#endFlash()
     }, FLASH_MS)
+  }
+
+  /** Puts the flashed passage back to its highlight (or nothing). */
+  #endFlash(): void {
+    clearTimeout(this.#flashTimer)
+    const cfi = this.#flash
+    const view = this.#view
+    this.#flash = null
+    if (!cfi || !view) return
+    const p = this.#marks.has(cfi)
+      ? view.addAnnotation?.({ value: cfi })
+      : view.deleteAnnotation?.({ value: cfi })
+    void p?.catch(noop)
+  }
+
+  /**
+   * Redraws every highlight from its live range once layout settles. foliate
+   * redraws when a page's box changes size, but a font that finishes loading
+   * (or a font setting) can re-justify the lines without changing any box,
+   * which would leave the marks measured against the old glyph positions.
+   */
+  #redrawSoon(): void {
+    cancelAnimationFrame(this.#redrawFrame)
+    this.#redrawFrame = requestAnimationFrame(() => {
+      this.#redrawFrame = 0
+      for (const c of this.#view?.renderer?.getContents?.() ?? []) c.overlayer?.redraw()
+    })
+  }
+
+  /** Redraws after the fonts the current styles need have loaded. */
+  #redrawAfterFonts(): void {
+    // One frame first, so a style just set has been applied and has started
+    // the font loads that fonts.ready waits for.
+    requestAnimationFrame(() => {
+      for (const c of this.#view?.renderer?.getContents?.() ?? [])
+        void c.doc?.fonts?.ready?.then(() => this.#redrawSoon())
+      this.#redrawSoon()
+    })
   }
 
   /** Clears the selection in every rendered section. */
@@ -408,6 +449,9 @@ export class Reader {
 
   close(): void {
     clearTimeout(this.#flashTimer)
+    cancelAnimationFrame(this.#redrawFrame)
+    this.#flash = null
+    this.#docs.clear()
     clearTimeout(this.#selectTimer)
     this.#view?.close()
     this.#view?.remove()
@@ -425,6 +469,8 @@ export class Reader {
     r?.setStyles?.(themeCSS(this.#theme))
     this.element.style.setProperty('--rd-bg', THEMES[this.#theme.name].bg)
     for (const { doc } of r?.getContents?.() ?? []) this.#tint(doc)
+    // Font, size and spacing changes move the glyphs under the highlights.
+    this.#redrawAfterFonts()
   }
 
   /** Tints a fixed-layout page for the reading theme (PDF pages are white). */
@@ -478,6 +524,11 @@ export class Reader {
 
   #onLoad({ doc, index }: { doc: Document; index: number }): void {
     this.#tint(doc)
+    for (const [i, d] of this.#docs) if (!d.defaultView) this.#docs.delete(i)
+    this.#docs.set(index, doc)
+    // Late web fonts re-justify CJK lines without resizing anything.
+    doc.fonts?.addEventListener?.('loadingdone', () => this.#redrawSoon())
+    void doc.fonts?.ready?.then(() => this.#redrawSoon())
     const frame = doc.defaultView?.frameElement as HTMLElement | null
     doc.addEventListener('click', (e: MouseEvent) => {
       if (e.defaultPrevented || (e.target as Element | null)?.closest?.('a[href]')) return
@@ -570,21 +621,26 @@ export class Reader {
   #onOverlay(index: number): void {
     const view = this.#view
     if (!view) return
-    for (const cfi of this.#marks.keys()) {
-      if (sectionOf(view, cfi) === index) void view.addAnnotation?.({ value: cfi })?.catch(noop)
-    }
-    if (this.#flash && sectionOf(view, this.#flash) === index)
-      void view.addAnnotation?.({ value: this.#flash })?.catch(noop)
+    // Measure once the section's fonts are in, not against fallback metrics.
+    const ready = this.#docs.get(index)?.fonts?.ready ?? Promise.resolve()
+    void ready.then(() => {
+      if (this.#view !== view) return
+      const cfis = new Set(this.#marks.keys())
+      if (this.#flash) cfis.add(this.#flash)
+      for (const cfi of cfis) {
+        if (sectionOf(view, cfi) === index) void view.addAnnotation?.({ value: cfi })?.catch(noop)
+      }
+    }, noop)
   }
 
   #onDraw({ draw, annotation }: DrawDetail): void {
     const cfi = annotation.value
     if (this.#flash === cfi) {
-      draw(drawFlash, { color: this.#marks.get(cfi)?.color ?? FLASH_COLOR })
+      draw(drawFlash, { color: this.#marks.get(cfi)?.color ?? FLASH_COLOR, cfi })
       return
     }
     const m = this.#marks.get(cfi)
-    if (m) draw(drawMarker, { color: m.color, note: !!m.note })
+    if (m) draw(drawMarker, { color: m.color, note: !!m.note, cfi })
   }
 }
 
@@ -625,6 +681,17 @@ export function normalizeQuote(text: string): string {
 }
 
 /**
+ * The <g> one annotation draws into, tagged with its CFI and style so the
+ * overlay of a passage can be found (and counted) again.
+ */
+function annotationGroup(kind: string, opts: Record<string, unknown>): SVGGElement {
+  const g = document.createElementNS(SVG, 'g')
+  if (opts.cfi) g.setAttribute('data-qj-annotation', String(opts.cfi))
+  g.setAttribute('data-qj-kind', kind)
+  return g
+}
+
+/**
  * Marker highlight: the lower 45% of each line box is filled (DRD §7.3.3),
  * plus a dashed reference line under passages that carry a note.
  */
@@ -633,7 +700,7 @@ export function drawMarker(
   opts: Record<string, unknown> = {},
 ): SVGElement {
   const color = String(opts.color ?? FLASH_COLOR)
-  const g = document.createElementNS(SVG, 'g')
+  const g = annotationGroup('marker', opts)
   g.setAttribute('fill', color)
   for (const { left, top, width, height } of markerRects(rects)) {
     const el = document.createElementNS(SVG, 'rect')
@@ -678,7 +745,7 @@ export function markerRects(
 
 /** A full-height block that blinks for FLASH_MS, then fades out. */
 function drawFlash(rects: ArrayLike<DOMRectReadOnly>, opts: Record<string, unknown> = {}): SVGElement {
-  const g = document.createElementNS(SVG, 'g')
+  const g = annotationGroup('flash', opts)
   g.setAttribute('fill', String(opts.color ?? FLASH_COLOR))
   for (const { left, top, width, height } of Array.from(rects)) {
     if (!width || !height) continue

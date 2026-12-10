@@ -14,8 +14,10 @@ Needs a server with an EMPTY data directory and the example library, e.g.
   (apps/mobile/src/generated/reader-html.ts, built by `make build`) on a phone
   sized window with the newest built-ins removed (like the emulator's old
   WebView): highlights drawn from the native side, a selection and a tap on a
-  highlight posted back, flash. Screenshots at 1440×900 and 1200×800 of the
-  reader, the 笔记 page and the 灵感 page.
+  highlight posted back, flash. Every highlight overlay must end where its
+  passage's live range ends (±2 px) and stay one per annotation through
+  recolours, relayouts and back-to-back flashes. Screenshots at 1440×900 and
+  1200×800 of the reader, the 笔记 page and the 灵感 page.
 
 Usage: python3 e2e/notes.py [--base URL] [--out DIR] [--scale 2] [--prefix m2-] [--trace]
 """
@@ -23,6 +25,7 @@ import json
 import os
 import re
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect
 
 from common import ROOT, covers_loaded, frame_with, parse_args, reader_ready, report, run, setup_admin
@@ -77,6 +80,56 @@ ON_SCREEN = """(text) => {
   }
   return false
 }"""
+
+
+# How the overlay drawn for annotation `cfi` lines up with its passage `text`
+# on screen now: the number of overlays tagged with the CFI, their style, and
+# the right edges (page coordinates) of the last line of the live range and of
+# the drawn rect on that line. foliate's overlayer is a sibling of the book
+# iframe (inside a closed shadow root), reachable from the frame itself.
+MARK_FIT = """([cfi, text]) => {
+  const frame = window.frameElement, fr = frame.getBoundingClientRect()
+  const groups = [...frame.parentElement.querySelectorAll('g[data-qj-annotation]')]
+    .filter(g => g.getAttribute('data-qj-annotation') === cfi)
+  let range = null
+  for (const p of document.querySelectorAll('p')) {
+    const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+    for (let n = w.nextNode(); n && !range; n = w.nextNode()) {
+      const j = n.textContent.indexOf(text)
+      if (j < 0) continue
+      range = document.createRange(); range.setStart(n, j); range.setEnd(n, j + text.length)
+    }
+    if (range) break
+  }
+  const out = { count: groups.length, kind: groups[0] ? groups[0].getAttribute('data-qj-kind') : null }
+  if (!range || !groups.length) return out
+  const lastLine = (rs) => rs.filter(r => r.width > 0 && r.height > 0).reduce((a, b) =>
+    !a || b.bottom > a.bottom + 1 || (Math.abs(b.bottom - a.bottom) <= 1 && b.right > a.right) ? b : a, null)
+  const live = lastLine([...range.getClientRects()])
+  const drawn = lastLine([...groups[0].querySelectorAll('rect')].map(e => e.getBoundingClientRect()))
+  if (!live || !drawn) return out
+  out.rangeRight = fr.left + live.right
+  out.rangeLeft = fr.left + live.left
+  out.drawnRight = drawn.right
+  out.drawnLeft = drawn.left
+  return out
+}"""
+
+
+def marks_fit(page, marks, kind='marker', timeout=5_000):
+    """Asserts that each (cfi, text) highlight has exactly one overlay, drawn
+    as `kind`, whose last line ends where the passage's live range ends
+    (within 2 px): not measured before the fonts/justification settled, and
+    no stale copy left behind by a recolour or relayout."""
+    frame = frame_with(page, 'p')
+    ok = f"""(marks) => marks.every(m => {{ const f = ({MARK_FIT})(m)
+      return f.count === 1 && f.kind === {kind!r} && f.rangeRight !== undefined &&
+        Math.abs(f.drawnRight - f.rangeRight) <= 2 && Math.abs(f.drawnLeft - f.rangeLeft) <= 2 }})"""
+    try:
+        frame.wait_for_function(ok, arg=marks, timeout=timeout)
+    except PlaywrightTimeout:
+        got = [frame.evaluate(MARK_FIT, m) for m in marks]
+        raise AssertionError(f'highlight overlays do not fit their passages: {got}') from None
 
 
 def on_screen(page, text, timeout=10_000):
@@ -164,6 +217,10 @@ with run(a) as r:
     with saved_annotation(page) as resp:
         bar.get_by_test_id('sel-color-amber').click()
     assert resp.value.json()['color'] == 'amber'
+    # One overlay per annotation after the recolour, each covering its whole
+    # passage (the last glyph included).
+    web_marks = [[hl['locator'], first['text']], [note['locator'], second['text']]]
+    marks_fit(page, web_marks)
 
     # 5. Notes panel (F-RD-07) and the TOC 笔记 tab (F-RD-05).
     page.get_by_test_id('notes-panel-btn').click()
@@ -195,6 +252,7 @@ with run(a) as r:
 
     # Screenshot: highlights, the selection toolbar and the notes panel.
     def reader_shot():
+        marks_fit(page, web_marks)  # redrawn for the new window size
         frame_with(page, 'p').evaluate(SELECT, [1, 14])
         expect(bar).to_be_visible()
     shoot(r, 'reader', prepare=reader_shot)
@@ -319,6 +377,25 @@ with run(a) as r:
         app.evaluate('(marks) => window.__qjCommand({ type: "highlights", marks })', marks)
         # The note passage was flashed into view; tapping its highlight reports it.
         on_screen(app, second['text'])
+        app_marks = [[hl['locator'], first['text']], [note['locator'], second['text']]]
+        # The flash ends as the note's marker; both fit their passages at 390 px.
+        marks_fit(app, app_marks, timeout=8_000)
+        # Recolour from the native side (and back): one overlay per annotation,
+        # in the new colour.
+        fills = """(cfi) => [...window.frameElement.parentElement.querySelectorAll('g[data-qj-annotation]')]
+          .filter(g => g.getAttribute('data-qj-annotation') === cfi).map(g => g.getAttribute('fill'))"""
+        for color in ('#5A9E96', '#E0A33E'):
+            marks[0]['color'] = color
+            app.evaluate('(marks) => window.__qjCommand({ type: "highlights", marks })', marks)
+            marks_fit(app, app_marks)
+            got = frame_with(app, 'p').evaluate(fills, hl['locator'])
+            assert got == [color], got
+        # Two flashes in a row: the first one's blink must not stay behind.
+        app.evaluate('(cfi) => window.__qjCommand({ type: "flash", cfi })', hl['locator'])
+        app.wait_for_timeout(300)
+        app.evaluate('(cfi) => window.__qjCommand({ type: "flash", cfi })', note['locator'])
+        app.wait_for_timeout(300)
+        marks_fit(app, app_marks, timeout=8_000)
         hit = frame_with(app, 'p').evaluate("""(text) => {
           const fr = window.frameElement.getBoundingClientRect()
           for (const p of document.querySelectorAll('p')) {
@@ -341,9 +418,12 @@ with run(a) as r:
         app.wait_for_function("() => window.__msgs.some(m => m.type === 'select' && m.selection)")
         sel = [m for m in msgs() if m['type'] == 'select' and m['selection']][-1]['selection']
         assert sel['cfi'].startswith('epubcfi(') and sel['rect']['width'] > 0 and len(sel['text']) == 8, sel
-        r.shot('app-reader', page=app)
         app.evaluate('() => window.__qjCommand({ type: "clearSelection" })')
         app.wait_for_function("() => { const m = window.__msgs.filter(m => m.type === 'select'); return m[m.length - 1].selection === null }")
+        # Shot without the selection tint (it is teal too and would sit on a
+        # highlight), after checking the overlays once more.
+        marks_fit(app, app_marks)
+        r.shot('app-reader', page=app)
         app.close()
         print('  app reader page: OK')
 

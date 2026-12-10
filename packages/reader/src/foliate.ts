@@ -32,7 +32,7 @@ export interface FoliateRenderer extends HTMLElement {
   setStyles?(css: string): void
   next(): Promise<void>
   prev(): Promise<void>
-  getContents?(): { doc: Document; index?: number }[]
+  getContents?(): { doc: Document; index?: number; overlayer?: { redraw(): void } }[]
 }
 
 export interface FoliateView extends HTMLElement {
