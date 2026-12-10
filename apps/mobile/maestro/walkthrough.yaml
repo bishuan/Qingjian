@@ -137,6 +137,10 @@ env:
     visible:
       id: note-input
     timeout: 10000
+# autoFocus inside the sliding sheet is not reliable on the emulator (CI run
+# 48576986970 saved the note empty, as a plain highlight): focus it first.
+- tapOn:
+    id: note-input
 - inputText: ${NOTE}
 - hideKeyboard
 - takeScreenshot: 18-reader-note
@@ -159,6 +163,10 @@ env:
     visible:
       id: idea-input
     timeout: 10000
+# autoFocus inside the sliding sheet is not reliable on the emulator (CI run
+# 48576986970 saved the note empty, as a plain highlight): focus it first.
+- tapOn:
+    id: idea-input
 - inputText: ${IDEA}
 - hideKeyboard
 - takeScreenshot: 19-reader-idea

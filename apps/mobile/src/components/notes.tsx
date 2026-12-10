@@ -1,6 +1,6 @@
 import type { Annotation, HighlightColor, Idea } from '@qingjian/api'
 import { HIGHLIGHT_COLORS, sourceLabel } from '@qingjian/core'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { HIGHLIGHT_HEX, timeLabel } from '../lib/notes'
@@ -257,6 +257,13 @@ export function NoteSheet({
   const [body, setBody] = useState(initialBody)
   const [tags, setTags] = useState(initialTags)
   const [tag, setTag] = useState('')
+  const input = useRef<ComponentRef<typeof TextInput>>(null)
+  // autoFocus alone loses the race with the sheet's slide-in on some devices.
+  useEffect(() => {
+    if (!visible) return
+    const timer = setTimeout(() => input.current?.focus(), 350)
+    return () => clearTimeout(timer)
+  }, [visible])
   const addTag = () => {
     const v = tag.trim().replace(/^#/, '')
     if (v && !tags.includes(v)) setTags([...tags, v])
@@ -273,6 +280,7 @@ export function NoteSheet({
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
         <Quote text={quote} />
         <TextInput
+          ref={input}
           testID="note-input"
           value={body}
           onChangeText={setBody}
