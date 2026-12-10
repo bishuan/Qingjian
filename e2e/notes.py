@@ -183,7 +183,7 @@ with run(a) as r:
     bar = page.get_by_test_id('selection-bar')
     for label in ('划线', '笔记', '灵感', '复制'):
         expect(bar.get_by_role('button', name=label)).to_be_visible()
-    expect(bar.get_by_role('button', name='问 AI')).to_have_count(0)  # AI 助读 arrives later
+    expect(bar.get_by_role('button', name='问 AI')).to_be_visible()  # AI 助读 (e2e/ai.py)
     with saved_annotation(page) as resp:
         bar.get_by_test_id('sel-highlight').click()
     hl = resp.value.json()
