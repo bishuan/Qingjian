@@ -109,7 +109,7 @@ jobs:
       # Old engines (an Android WebView the Play Store never updated) must get
       # the legacy pdf.js build and still open every format.
       - name: Formats on an old engine (legacy pdf.js)
-        run: scripts/e2e.sh formats -- --prefix old-
+        run: scripts/e2e.sh formats app-reader -- --prefix old-
         env:
           E2E_OUT: e2e-results
           E2E_OLD_ENGINE: "1"
@@ -190,14 +190,16 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Start the server with the sample books
+      # The optional sync server (part 3, maestro/sync.yaml): fresh, with the
+      # sample books in its library. Parts 1 and 2 run in airplane mode.
+      - name: Start the sync server with the sample books
         run: |
           mkdir -p "$RUNNER_TEMP/qj-data" android-e2e
           QJ_DATA_DIR="$RUNNER_TEMP/qj-data" QJ_LISTEN=127.0.0.1:18080 QJ_WATCH=false \
             QJ_LIBRARIES="$PWD/examples/library:$PWD/e2e/fixtures/library" \
             bin/qingjian >android-e2e/server.log 2>&1 &
           curl -sf --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:18080/api/health
-      - name: Walkthrough on the emulator
+      - name: First run and walkthrough offline, then sync, on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
           OUT: ${{ github.workspace }}/android-e2e
@@ -208,7 +210,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: APK="$(ls apk/*.apk)" OUT="$OUT" apps/mobile/scripts/android-e2e.sh
+          script: APK="$(ls apk/*.apk)" OUT="$OUT" SERVER=http://127.0.0.1:18080 apps/mobile/scripts/android-e2e.sh
       - name: Upload screenshots, logcat and server log
         if: always()
         uses: actions/upload-artifact@v4

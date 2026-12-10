@@ -1,50 +1,211 @@
 #!/usr/bin/env bash
 # Android E2E on a running emulator (CI: reactivecircus/android-emulator-runner).
-# Installs the APK, runs the Maestro walkthrough against a Qingjian server on
-# the host (10.0.2.2 from the emulator), collects screenshots and logcat, and
-# fails on any JavaScript error or crash in the log — nothing is whitelisted.
 #
-#   APK=path/to.apk OUT=dir apps/mobile/scripts/android-e2e.sh
+# The App is a standalone phone app, so most of this runs with no network:
+#
+#   1. maestro/first-run.yaml    airplane mode: a fresh install opens on the
+#                                empty shelf, import offers the system picker,
+#                                sync is optional in Settings
+#   2. (adb) the fixture books are pushed into the App's private import inbox
+#   3. maestro/walkthrough.yaml  airplane mode: on-device import, novel / TXT /
+#                                PDF reader, highlight + note + idea, notes and
+#                                ideas tabs, comics, delete, relaunch, settings
+#   4. maestro/sync.yaml         network back on: connect the optional sync
+#                                server (a Qingjian server on the host, reached
+#                                as 10.0.2.2), sync the idea, download a book
+#   5. the server is asked (curl) whether the idea really arrived
+#
+# Screenshots, Maestro reports and logcat go to $OUT; the run fails on any
+# flow failure and on any JavaScript error or crash in the log (nothing is
+# whitelisted).
+#
+#   APK=path/to.apk OUT=dir [SERVER=http://127.0.0.1:18080] apps/mobile/scripts/android-e2e.sh
+#
+# SERVER is the sync server as the host sees it; it must be fresh (no
+# administrator yet): the flow creates one. Without a reachable SERVER the sync
+# part is skipped with a warning (SYNC=required makes that a failure).
 set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../../.." && pwd)"
 APK="$(realpath "${APK:?APK=path to the APK}")"
 OUT="$(realpath -m "${OUT:-maestro-out}")"
-FLOW="$(realpath "$(dirname "$0")/../maestro/walkthrough.yaml")"
+SERVER="${SERVER:-http://127.0.0.1:18080}"
+SYNC="${SYNC:-required}"
+FLOWS="$(realpath "$HERE/../maestro")"
+PKG=io.github.bishuan.qingjian
+# The sync server as the emulator sees the host.
+EMU_SERVER="10.0.2.2:${SERVER##*:}"
+# The administrator sync.yaml creates (digits only: see the keyboard note below).
+SYNC_PASSWORD=20261210
 mkdir -p "$OUT"
 
+log() { echo "[android-e2e] $*"; }
+dsh() { adb shell "$@" | tr -d '\r'; }
+
 adb wait-for-device
-# The App follows the phone's language: run in Simplified Chinese, the default
-# audience (the flow also checks the English UI from settings).
 adb root >/dev/null && adb wait-for-device
-if [[ "$(adb shell getprop persist.sys.locale | tr -d '\r')" != zh-Hans-CN ]]; then
+until [[ "$(dsh getprop sys.boot_completed)" == 1 ]]; do sleep 2; done
+
+# The App follows the phone's language: run in Simplified Chinese, the default
+# audience (the walkthrough also checks the English UI from settings).
+if [[ "$(dsh getprop persist.sys.locale)" != zh-Hans-CN ]]; then
   adb shell setprop persist.sys.locale zh-Hans-CN
   adb shell setprop ctl.restart zygote
   sleep 5
   adb wait-for-device
-  until [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; do sleep 2; done
+  until [[ "$(dsh getprop sys.boot_completed)" == 1 ]]; do sleep 2; done
   sleep 5
 fi
-adb install -r "$APK"
-adb logcat -c
 
-status=0
-(cd "$OUT" && maestro test "$FLOW" --format junit --output "$OUT/report.xml" --debug-output "$OUT/debug") || status=$?
+# A Latin keyboard. In the Chinese locale the default IME may be in pinyin
+# mode and turn typed Latin text into Chinese candidates (CI job 149157870457
+# failed on exactly that), so every other IME is disabled and the AOSP Latin
+# keyboard is the only one left.
+force_latin_keyboard() {
+  local latin="" ime
+  local all
+  all="$(dsh ime list -a -s || true)"
+  log "input methods: $(echo "$all" | tr '\n' ' ')"
+  for ime in com.android.inputmethod.latin/.LatinIME \
+    com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME; do
+    if grep -qxF "$ime" <<<"$all"; then latin="$ime" && break; fi
+  done
+  [[ -n "$latin" ]] || latin="$(grep -i latin <<<"$all" | grep -vi pinyin | head -1 || true)"
+  if [[ -z "$latin" ]]; then
+    echo "::warning::no Latin input method on the emulator; typed text may be converted"
+    return 0
+  fi
+  adb shell ime enable "$latin" >/dev/null
+  adb shell ime set "$latin" >/dev/null
+  while IFS= read -r ime; do
+    [[ -n "$ime" && "$ime" != "$latin" ]] && adb shell ime disable "$ime" >/dev/null 2>&1 || true
+  done < <(dsh ime list -s)
+  adb shell settings put secure default_input_method "$latin"
+  adb shell settings put secure enabled_input_methods "$latin"
+  # No auto-correction or suggestions rewriting what Maestro types.
+  adb shell settings put secure show_ime_with_hard_keyboard 1 || true
+  log "keyboard: $(dsh settings get secure default_input_method)"
+}
+force_latin_keyboard
+
+airplane() { # airplane on|off
+  if [[ "$1" == on ]]; then
+    adb shell cmd connectivity airplane-mode enable
+  else
+    adb shell cmd connectivity airplane-mode disable
+  fi
+  sleep 3
+  log "airplane mode: $(dsh settings get global airplane_mode_on)"
+}
+
+# Copies the fixture books into the App's private import inbox
+# (<files>/inbox, imported on the next start) with the owner and SELinux
+# context of the App's own files, as if the App had written them.
+push_inbox() {
+  local data="/data/data/$PKG" owner ctx
+  adb shell am force-stop "$PKG"
+  adb shell mkdir -p "$data/files/inbox"
+  local books=(
+    "$ROOT/examples/library/小说/呐喊（选）.epub"
+    "$ROOT/examples/library/小说/《背影》朱自清.txt"
+    "$ROOT/examples/library/漫画/星海拾荒者 第7话.cbz"
+    "$ROOT/examples/library/漫画/狐灯夜行 第3话.cbz"
+    "$ROOT/examples/library/漫画/雨停之前 第12话.cbz"
+    "$ROOT/e2e/fixtures/library/文档/Alice (excerpt).pdf"
+    "$ROOT/e2e/fixtures/library/文档/背影（扫描版）.pdf"
+    # Refused on the phone with a clear message (no RAR on the device yet).
+    "$ROOT/e2e/fixtures/library/漫画/星海拾荒者 第7话.cbr"
+  )
+  local f
+  for f in "${books[@]}"; do
+    adb push "$f" "$data/files/inbox/" >/dev/null
+  done
+  owner="$(dsh stat -c %u:%g "$data")"
+  ctx="$(dsh ls -Zd "$data" | awk '{print $1}')"
+  adb shell chown -R "$owner" "$data/files"
+  # restorecon knows the App's MLS categories on current Android; chcon with
+  # the data directory's own context is the fallback.
+  adb shell restorecon -RF "$data/files" >/dev/null 2>&1 || true
+  if [[ "$(dsh ls -Zd "$data/files/inbox" | awk '{print $1}')" != "$ctx" ]]; then
+    adb shell chcon -R "$ctx" "$data/files"
+  fi
+  log "inbox ($owner, $ctx):"
+  adb shell ls -lZ "$data/files/inbox"
+}
 
 # Maestro 2 writes takeScreenshot files next to the flow, not in the working
 # directory; collect them so they reach the artifact (and the android-shots branch).
-for dir in "$(dirname "$FLOW")" "$PWD" "$HOME/.maestro/tests"; do
-  find "$dir" -maxdepth 3 -name '[0-9][0-9]-*.png' -not -path "$OUT/*" -exec mv -f {} "$OUT/" \; 2>/dev/null || true
-done
-ls "$OUT"
+collect_shots() {
+  local dir
+  for dir in "$FLOWS" "$PWD" "$HOME/.maestro/tests"; do
+    find "$dir" -maxdepth 3 -name '[0-9][0-9]-*.png' -not -path "$OUT/*" -exec mv -f {} "$OUT/" \; 2>/dev/null || true
+  done
+}
 
+status=0
+failed=()
+run_flow() { # run_flow name [maestro args]
+  local name="$1"
+  shift
+  log "flow $name"
+  if ! (cd "$OUT" && maestro test "$FLOWS/$name.yaml" "$@" --format junit \
+    --output "$OUT/report-$name.xml" --debug-output "$OUT/debug-$name"); then
+    status=1
+    failed+=("$name")
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 &&
+      adb pull /sdcard/ui.xml "$OUT/zz-$name-ui.xml" >/dev/null 2>&1 || true
+    adb exec-out screencap -p >"$OUT/zz-$name-failed.png" || true
+    echo "::group::UI hierarchy at the failure of $name"
+    cat "$OUT/zz-$name-ui.xml" 2>/dev/null || true
+    echo "::endgroup::"
+  fi
+  collect_shots
+}
+
+adb install -r "$APK"
+adb logcat -c
+
+# 1–3: offline.
+airplane on
+run_flow first-run
+push_inbox
+run_flow walkthrough
+
+# 4: the optional sync, with the network back.
+airplane off
+server_up=0
+for _ in $(seq 1 30); do
+  if adb shell "nc -z -w 2 ${EMU_SERVER%:*} ${EMU_SERVER##*:}" >/dev/null 2>&1; then
+    server_up=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$server_up" == 1 ]] && curl -sf -o /dev/null "$SERVER/api/health"; then
+  run_flow sync -e SERVER="$EMU_SERVER" -e PASSWORD="$SYNC_PASSWORD"
+  # 5: the idea written offline in the walkthrough is on the server now.
+  token="$(curl -sf -H 'Content-Type: application/json' \
+    -d "{\"name\":\"admin\",\"password\":\"$SYNC_PASSWORD\"}" "$SERVER/api/auth/login" |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' || true)"
+  if [[ -n "$token" ]] && curl -sf -H "Authorization: Bearer $token" -o "$OUT/server-ideas.json" "$SERVER/api/ideas" &&
+    grep -q '20261210' "$OUT/server-ideas.json"; then
+    log "the idea reached the sync server"
+  else
+    echo "::error::the idea written on the phone is not on the sync server"
+    status=1
+    failed+=("sync-check")
+  fi
+elif [[ "$SYNC" == required ]]; then
+  echo "::error::the sync server ($SERVER, $EMU_SERVER from the emulator) is not reachable"
+  status=1
+  failed+=("sync-server")
+else
+  echo "::warning::no sync server at $SERVER: sync.yaml skipped"
+fi
+
+ls "$OUT"
 adb logcat -d -v threadtime >"$OUT/logcat.txt" || true
 adb exec-out screencap -p >"$OUT/zz-last-screen.png" || true
-
-if [[ "$status" != 0 ]]; then
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml "$OUT/zz-last-ui.xml" >/dev/null 2>&1 || true
-  echo "::group::UI hierarchy at failure"
-  cat "$OUT/zz-last-ui.xml" 2>/dev/null || true
-  echo "::endgroup::"
-fi
 
 # Screenshots also go into the log (small JPEGs, base64) so they can be
 # reviewed where artifacts can't be downloaded.
@@ -56,7 +217,7 @@ while IFS= read -r -d '' shot; do
     base64 -w 2000 /tmp/qj-shot.jpg
     echo "QJSHOT-END $name"
   fi
-done < <(find "$OUT" -name '*.png' -print0 | sort -z)
+done < <(find "$OUT" -maxdepth 1 -name '*.png' -print0 | sort -z)
 echo "::endgroup::"
 
 # JS errors (console.error, uncaught exceptions, reader page errors) and native crashes.
@@ -64,5 +225,12 @@ if grep -E ' E ReactNativeJS|FATAL EXCEPTION|AndroidRuntime: (FATAL|Process)' "$
   echo "::error::errors in logcat:"
   cat "$OUT/errors.txt"
   status=1
+  failed+=("logcat")
+fi
+# Which way the reading page got its books (file:// read or bridge, blob or srcdoc frames).
+grep -E 'ReactNativeJS.*\[reader\]' "$OUT/logcat.txt" | sed 's/^.*ReactNativeJS: //' || true
+
+if [[ "$status" != 0 ]]; then
+  echo "::error::android e2e failed: ${failed[*]}"
 fi
 exit "$status"

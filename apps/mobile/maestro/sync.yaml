@@ -1,0 +1,113 @@
+# Android E2E, part 3 of 3 — the optional sync, with the network back on.
+# scripts/android-e2e.sh runs a fresh Qingjian server on the host (the
+# emulator reaches it as 10.0.2.2) and passes SERVER (host:port) and PASSWORD.
+# Settings → 同步（可选）→ connect → create the server's administrator →
+# 立即同步 (the idea and highlights written offline in part 2 go up; the
+# script checks the server afterwards) → the server's library → download a
+# book onto the phone → it is on the shelf and opens.
+# Typed text: digits, dots and a colon only (see walkthrough.yaml on the IME).
+appId: io.github.bishuan.qingjian
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: tab-settings
+    timeout: 60000
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-sync
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: settings-sync
+- extendedWaitUntil:
+    visible:
+      id: sync-connect
+    timeout: 10000
+- tapOn:
+    id: sync-connect
+- extendedWaitUntil:
+    visible:
+      id: server-input
+    timeout: 10000
+- tapOn:
+    id: server-input
+- inputText: ${SERVER}
+- hideKeyboard
+- takeScreenshot: 43-sync-server
+- tapOn:
+    id: server-connect
+# A fresh server: create its administrator (the name is prefilled: admin).
+- extendedWaitUntil:
+    visible:
+      id: login-confirm
+    timeout: 30000
+- tapOn:
+    id: login-password
+- inputText: ${PASSWORD}
+- tapOn:
+    id: login-confirm
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: login-submit
+- extendedWaitUntil:
+    visible:
+      id: sync-now
+    timeout: 30000
+- assertVisible:
+    id: sync-user
+- takeScreenshot: 44-sync-connected
+# 立即同步: the result line says how much went up and came down.
+- tapOn:
+    id: sync-now
+- extendedWaitUntil:
+    visible:
+      id: sync-status
+      text: "(已上传|.*sent).*[1-9].*"
+    timeout: 60000
+- takeScreenshot: 45-sync
+# The server's library: download the scanned PDF (it was deleted from the phone in part 2).
+- tapOn:
+    id: sync-library
+- extendedWaitUntil:
+    visible:
+      id: server-library
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "server-download-背影（扫描版）.*"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: 46-sync-library
+- tapOn:
+    id: "server-download-背影（扫描版）.*"
+- extendedWaitUntil:
+    visible:
+      id: "server-book-local-背影（扫描版）.*"
+    timeout: 90000
+- takeScreenshot: 47-sync-downloaded
+- pressKey: back
+- pressKey: back
+- tapOn:
+    id: tab-shelf
+- tapOn:
+    id: filter-all
+- scrollUntilVisible:
+    element:
+      id: "book-背影（扫描版）.*"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: 48-sync-shelf
+- tapOn:
+    id: "book-背影（扫描版）.*"
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- waitForAnimationToEnd
+- takeScreenshot: 49-sync-reader
+- pressKey: back

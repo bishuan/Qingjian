@@ -1,65 +1,49 @@
-# Android E2E walkthrough (CI job "Android · E2E"): server address → first-run
-# setup → shelf → read a novel and turn a page → resume → highlight a passage
-# (long press → selection toolbar → 划线) and write an idea → 笔记 tab → jump
-# back → 灵感 tab → comics (翻页 / 日漫 / 条漫) → admin delete → settings
-# (dark mode, English). Screenshots are
-# reviewed by hand; scripts/android-e2e.sh fails the run on any JS error in logcat.
+# Android E2E, part 2 of 3 — everything offline (the phone is in airplane
+# mode, no server anywhere). scripts/android-e2e.sh has put the fixture books
+# (examples/library, e2e/fixtures/library) into the App's private import inbox
+# with adb; the App imports them on start, on the device: EPUB, TXT, PDF and
+# CBZ comics are added, the RAR comic is refused with a clear message.
+# Then: shelf → novel reader (page turn, contents, appearance) → resume →
+# highlight + note + idea → 笔记 / 灵感 tabs → TXT → PDF → comics
+# (翻页 / 日漫 / 条漫) → details and delete → kill and relaunch: progress is
+# still there → settings (dark mode, English).
+# Typed text is digits only, and scripts/android-e2e.sh also leaves the Latin
+# keyboard as the only input method: the emulator runs a Chinese locale, and
+# an IME in pinyin mode turns Latin letters into Chinese (CI job 149157870457
+# failed on exactly that).
 appId: io.github.bishuan.qingjian
 env:
-  SERVER: http://10.0.2.2:18080
-  PASSWORD: qingjian-e2e
+  IDEA: "20261210"
+  NOTE: "42"
 ---
-- launchApp:
-    clearState: true
+- launchApp
+# The inbox import: per-file progress, then a summary with the refused RAR.
 - extendedWaitUntil:
     visible:
-      id: server-input
+      id: import-panel
     timeout: 60000
-- takeScreenshot: 01-server
-# A wrong address first: the probe must say so instead of moving on.
-- tapOn:
-    id: server-input
-- inputText: http://10.0.2.2:1
-- tapOn:
-    id: server-connect
+- takeScreenshot: 06-importing
 - extendedWaitUntil:
     visible:
-      id: server-error
-    timeout: 20000
-- takeScreenshot: 02-server-error
+      id: import-clear
+    timeout: 180000
+- assertVisible:
+    id: import-error
+    text: ".*RAR.*"
+- takeScreenshot: 07-import-done-rar-refused
 - tapOn:
-    id: server-input-clear
-- tapOn:
-    id: server-input
-- inputText: ${SERVER}
-- tapOn:
-    id: server-connect
-- extendedWaitUntil:
-    visible:
-      id: login-confirm
-    timeout: 30000
-- takeScreenshot: 03-setup
-- tapOn:
-    id: login-password
-- inputText: ${PASSWORD}
-- tapOn:
-    id: login-confirm
-- inputText: ${PASSWORD}
-- hideKeyboard
-- takeScreenshot: 04-setup-filled
-- tapOn:
-    id: login-submit
+    id: import-clear
 - extendedWaitUntil:
     visible:
       id: book-呐喊（选）
-    timeout: 30000
+    timeout: 15000
 - waitForAnimationToEnd
-- takeScreenshot: 05-shelf
+- takeScreenshot: 08-shelf
 
 # Novel: open, turn a page inside the reading engine, open the menu, contents and appearance.
 - tapOn:
     id: filter-novel
-- takeScreenshot: 06-shelf-novels
+- takeScreenshot: 09-shelf-novels
 - tapOn:
     id: book-呐喊（选）
 - extendedWaitUntil:
@@ -68,7 +52,7 @@ env:
       text: ".*%"
     timeout: 45000
 - waitForAnimationToEnd
-- takeScreenshot: 07-reader
+- takeScreenshot: 10-reader
 - tapOn:
     point: 92%,50%
 - extendedWaitUntil:
@@ -76,21 +60,21 @@ env:
       id: reader-progress
       text: ".*[1-9][0-9]?%"
     timeout: 15000
-- takeScreenshot: 08-reader-next-page
+- takeScreenshot: 11-reader-next-page
 - tapOn:
     point: 50%,50%
 - extendedWaitUntil:
     visible:
       id: reader-toc
     timeout: 10000
-- takeScreenshot: 09-reader-menu
+- takeScreenshot: 12-reader-menu
 - tapOn:
     id: reader-toc
 - extendedWaitUntil:
     visible:
       id: reader-toc-sheet
     timeout: 10000
-- takeScreenshot: 10-reader-toc
+- takeScreenshot: 13-reader-toc
 - pressKey: back
 - tapOn:
     id: reader-appearance
@@ -103,16 +87,16 @@ env:
 - tapOn:
     id: reader-font-larger
 - waitForAnimationToEnd
-- takeScreenshot: 11-reader-appearance-sepia
+- takeScreenshot: 14-reader-appearance-sepia
 - pressKey: back
 - tapOn:
     id: reader-back
-# Progress was reported to the server: the shelf offers to continue the book.
+# Progress is saved on the phone: the shelf offers to continue the book.
 - extendedWaitUntil:
     visible:
       id: shelf-continue
     timeout: 20000
-- takeScreenshot: 12-shelf-continue
+- takeScreenshot: 15-shelf-continue
 - tapOn:
     id: shelf-continue
 - extendedWaitUntil:
@@ -120,25 +104,47 @@ env:
       id: reader-progress
       text: ".*[1-9][0-9]?%"
     timeout: 45000
-- takeScreenshot: 13-reader-resumed
+- takeScreenshot: 16-reader-resumed
 
-# M2 notes: long-press selects text in the book; the native toolbar highlights it.
+# Notes: long-press selects text in the book; the native toolbar highlights it.
 - longPressOn:
     point: 50%,35%
 - extendedWaitUntil:
     visible:
       id: selection-toolbar
     timeout: 15000
-- takeScreenshot: 13a-reader-selection
+- takeScreenshot: 17-reader-selection
 - tapOn:
     id: sel-highlight
 - extendedWaitUntil:
     notVisible:
       id: selection-toolbar
     timeout: 10000
+# A note on another passage.
+- longPressOn:
+    point: 50%,55%
+- extendedWaitUntil:
+    visible:
+      id: selection-toolbar
+    timeout: 15000
+- tapOn:
+    id: sel-note
+- extendedWaitUntil:
+    visible:
+      id: note-input
+    timeout: 10000
+- inputText: ${NOTE}
+- hideKeyboard
+- takeScreenshot: 18-reader-note
+- tapOn:
+    id: note-save
+- extendedWaitUntil:
+    notVisible:
+      id: note-sheet
+    timeout: 10000
 # An idea from the reader menu (no selection: the source is the current page).
 - tapOn:
-    point: 50%,60%
+    point: 50%,75%
 - extendedWaitUntil:
     visible:
       id: reader-idea
@@ -149,26 +155,28 @@ env:
     visible:
       id: idea-input
     timeout: 10000
-- inputText: Idea from the emulator
+- inputText: ${IDEA}
 - hideKeyboard
-- takeScreenshot: 13b-reader-idea
+- takeScreenshot: 19-reader-idea
 - tapOn:
     id: idea-save
 - extendedWaitUntil:
     notVisible:
       id: idea-sheet
     timeout: 10000
-- takeScreenshot: 13c-reader-highlighted
+- takeScreenshot: 20-highlight
 - pressKey: back
 - pressKey: back
-# The highlight is in the 笔记 tab; tapping it jumps back into the book.
+# The highlight and the note are in the 笔记 tab; tapping one jumps back into the book.
 - tapOn:
     id: tab-notes
 - extendedWaitUntil:
     visible:
       id: note-card-highlight
     timeout: 20000
-- takeScreenshot: 13d-notes-tab
+- assertVisible:
+    id: note-card-note
+- takeScreenshot: 21-notes
 - tapOn:
     id: note-card-highlight
 - extendedWaitUntil:
@@ -176,22 +184,41 @@ env:
       id: reader-progress
       text: ".*%"
     timeout: 45000
-- takeScreenshot: 13e-notes-jump-back
+- takeScreenshot: 22-notes-jump-back
 - pressKey: back
 # The idea is in the 灵感 tab, with its source book.
 - tapOn:
     id: tab-ideas
 - extendedWaitUntil:
     visible:
-      text: Idea from the emulator
+      text: ${IDEA}
     timeout: 20000
 - assertVisible:
     id: idea-source
-- takeScreenshot: 13f-ideas-tab
+- takeScreenshot: 23-ideas
 - tapOn:
     id: tab-shelf
 
-# PDF through the same engine (pdf.js).
+# TXT: converted to EPUB on the phone (encoding detection, chapters).
+- tapOn:
+    id: filter-all
+- tapOn:
+    id: book-背影
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- waitForAnimationToEnd
+- takeScreenshot: 24-txt
+- pressKey: back
+
+# PDF through the bundled pdf.js; its first page becomes the shelf cover.
+- scrollUntilVisible:
+    element:
+      id: book-Alice.*
+    direction: DOWN
+    timeout: 15000
 - tapOn:
     id: book-Alice.*
 - extendedWaitUntil:
@@ -200,13 +227,18 @@ env:
       text: ".*%"
     timeout: 45000
 - waitForAnimationToEnd
-- takeScreenshot: 14-reader-pdf
+- takeScreenshot: 25-pdf
 - pressKey: back
 
-# Comics: native paging, 日漫 (right to left) and the vertical strip.
+# Comics: native paging over the extracted pages, 日漫 (right to left) and the vertical strip.
+- scrollUntilVisible:
+    element:
+      id: filter-comic
+    direction: UP
+    timeout: 10000
 - tapOn:
     id: filter-comic
-- takeScreenshot: 15-shelf-comics
+- takeScreenshot: 26-shelf-comics
 - tapOn:
     id: book-星海拾荒者
 - extendedWaitUntil:
@@ -215,7 +247,7 @@ env:
       text: ".*1 / 2"
     timeout: 30000
 - waitForAnimationToEnd
-- takeScreenshot: 16-comic
+- takeScreenshot: 27-comic
 - tapOn:
     point: 90%,50%
 - extendedWaitUntil:
@@ -224,14 +256,14 @@ env:
       text: ".*2 / 2"
     timeout: 15000
 - waitForAnimationToEnd
-- takeScreenshot: 17-comic-next-page
+- takeScreenshot: 28-comic-next-page
 - tapOn:
     point: 50%,50%
 - extendedWaitUntil:
     visible:
       id: comic-mode-scroll
     timeout: 10000
-- takeScreenshot: 18-comic-menu
+- takeScreenshot: 29-comic-menu
 - tapOn:
     id: comic-back
 - tapOn:
@@ -249,7 +281,7 @@ env:
       text: ".*2 / 3"
     timeout: 15000
 - waitForAnimationToEnd
-- takeScreenshot: 19-comic-rtl
+- takeScreenshot: 30-comic-manga
 - pressKey: back
 - tapOn:
     id: book-雨停之前
@@ -258,21 +290,42 @@ env:
       id: comic-strip
     timeout: 30000
 - waitForAnimationToEnd
-- takeScreenshot: 20-comic-strip
+- takeScreenshot: 31-comic-webtoon
 - swipe:
     direction: UP
 - waitForAnimationToEnd
-- takeScreenshot: 21-comic-strip-scrolled
+- takeScreenshot: 32-comic-webtoon-scrolled
 - pressKey: back
 
-# Admin: long-press a book to remove it from the shelf (F-SH-09).
+# Long press: details, then delete the book (and its files) from the phone.
+- tapOn:
+    id: filter-all
+- scrollUntilVisible:
+    element:
+      id: book-背影（扫描版）
+    direction: DOWN
+    timeout: 15000
 - longPressOn:
-    id: book-星海拾荒者（RAR）
+    id: book-背影（扫描版）
+- extendedWaitUntil:
+    visible:
+      id: book-menu-details
+    timeout: 10000
+- takeScreenshot: 33-shelf-book-menu
+- tapOn:
+    id: book-menu-details
+- extendedWaitUntil:
+    visible:
+      id: book-details
+    timeout: 10000
+- takeScreenshot: 34-book-details
+- pressKey: back
+- longPressOn:
+    id: book-背影（扫描版）
 - extendedWaitUntil:
     visible:
       id: book-menu-remove
     timeout: 10000
-- takeScreenshot: 22-shelf-book-menu
 - tapOn:
     id: book-menu-remove
 # Android alert: the last button (删除) is the positive one.
@@ -280,47 +333,70 @@ env:
     visible:
       id: android:id/button1
     timeout: 10000
-- takeScreenshot: 23-shelf-remove-confirm
+- takeScreenshot: 35-shelf-remove-confirm
 - tapOn:
     id: android:id/button1
 - extendedWaitUntil:
     notVisible:
-      id: book-星海拾荒者（RAR）
+      id: book-背影（扫描版）
     timeout: 15000
-- takeScreenshot: 24-shelf-removed
+- takeScreenshot: 36-shelf-removed
 
-# Settings: server, account, theme, language, version.
+# Kill and relaunch: the library, the position and the notes are on the phone.
+- stopApp
+- launchApp
+- scrollUntilVisible:
+    element:
+      id: shelf-continue
+    direction: UP
+    timeout: 20000
+- assertVisible:
+    id: shelf-continue-percent
+    text: ".*[1-9][0-9]?%"
+- assertNotVisible:
+    id: import-panel
+- takeScreenshot: 37-relaunch-shelf
+- tapOn:
+    id: shelf-continue
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*[1-9][0-9]?%"
+    timeout: 45000
+- takeScreenshot: 38-relaunch-reader-resumed
+- pressKey: back
+- tapOn:
+    id: tab-notes
+- extendedWaitUntil:
+    visible:
+      id: note-card-highlight
+    timeout: 10000
+
+# Settings: the library on the phone, reading time, optional sync, theme, language.
 - tapOn:
     id: tab-settings
 - extendedWaitUntil:
     visible:
       id: settings-version
     timeout: 10000
-- takeScreenshot: 25-settings
+- assertVisible:
+    id: settings-library
+- takeScreenshot: 39-settings
 - tapOn:
     id: settings-theme-dark
 - waitForAnimationToEnd
-- takeScreenshot: 26-settings-dark
+- takeScreenshot: 40-settings-dark
 - tapOn:
     id: tab-shelf
 - waitForAnimationToEnd
-- takeScreenshot: 27-shelf-dark
+- takeScreenshot: 41-shelf-dark
 - tapOn:
     id: tab-settings
 - tapOn:
     id: settings-language-en
 - waitForAnimationToEnd
-- takeScreenshot: 28-settings-english
+- takeScreenshot: 42-settings-english
 - tapOn:
     id: settings-language-system
 - tapOn:
     id: settings-theme-system
-- tapOn:
-    id: settings-logout
-- tapOn:
-    id: android:id/button1
-- extendedWaitUntil:
-    visible:
-      id: login-submit
-    timeout: 15000
-- takeScreenshot: 29-login
