@@ -1,4 +1,3 @@
-import type { Book } from '@qingjian/api'
 import { FILTERS, coverColors, greetingKey, matchFilter, type ShelfFilter } from '@qingjian/core'
 import { FlashList } from '@shopify/flash-list'
 import { router } from 'expo-router'
@@ -8,44 +7,45 @@ import {
   Alert,
   Modal,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  ToastAndroid,
   View,
   useWindowDimensions,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
+import { BookSheet } from '../../components/BookSheet'
 import { Cover } from '../../components/Cover'
 import { Icon } from '../../components/Icon'
+import { ImportPanel } from '../../components/ImportPanel'
 import { Button, Chip, Glass } from '../../components/ui'
-import { errorMessage } from '../../lib/api'
+import type { LocalBook } from '../../lib/db/repo'
+import { pickFiles, pickFolder } from '../../lib/library/pick'
 import { shownPercent } from '../../lib/progress'
 import { useBooks, useDeleteBook } from '../../lib/queries'
-import { useSession } from '../../lib/session'
 import { radius, type, usePalette } from '../../theme'
 
 const COLUMNS = 3
 const PAD = 20
 const GAP = 16
 
-const openBook = (b: Pick<Book, 'id' | 'type'>) =>
+const openBook = (b: Pick<LocalBook, 'id' | 'type'>) =>
   router.push({ pathname: b.type === 'comic' ? '/comic/[id]' : '/read/[id]', params: { id: b.id } })
 
-/** 书架 (PRD §4.1): continue reading, filter chips, a 3-column cover grid. */
+/** 书架 (PRD §4.1): the books on this phone — continue reading, filters, a 3-column cover grid. */
 export default function ShelfScreen() {
   const { t } = useTranslation()
   const p = usePalette()
   const insets = useSafeAreaInsets()
   const { width } = useWindowDimensions()
-  const user = useSession((s) => s.user)
-  const isAdmin = user?.role === 'admin'
-  const { data, isLoading, isRefetching, refetch, error } = useBooks()
+  const { data, isLoading } = useBooks()
   const [filter, setFilter] = useState<ShelfFilter>('all')
   const [q, setQ] = useState('')
-  const [menu, setMenu] = useState<Book | null>(null)
+  const [menu, setMenu] = useState<LocalBook | null>(null)
+  const [chooser, setChooser] = useState(false)
   const del = useDeleteBook()
 
   const books = useMemo(() => data?.books ?? [], [data])
@@ -56,50 +56,80 @@ export default function ShelfScreen() {
         matchFilter(b, filter) &&
         (!needle ||
           b.title.toLowerCase().includes(needle) ||
+          b.series.toLowerCase().includes(needle) ||
           b.authors.some((a) => a.toLowerCase().includes(needle))),
     )
   }, [books, filter, q])
-  const hero =
-    books.find((b) => b.progress && !b.progress.finished && b.progress.percent > 0 && !b.error) ?? null
+  const hero = books.find((b) => b.progress && !b.progress.finished && b.progress.percent > 0) ?? null
   const cell = Math.floor((width - PAD * 2 - GAP * (COLUMNS - 1)) / COLUMNS)
 
-  const confirmRemove = (b: Book) => {
-    setMenu(null)
-    Alert.alert(
-      t('shelf.removeTitle', { title: b.title }),
-      b.uploaded ? t('shelf.removeUploaded') : t('shelf.removeLibrary'),
-      [
-        { text: t('common.cancel'), style: 'cancel' },
-        {
-          text: t('common.delete'),
-          style: 'destructive',
-          onPress: () =>
-            del.mutate(b.id, {
-              onError: (e) => Alert.alert(errorMessage(e, t('errors.unknown'))),
-            }),
-        },
-      ],
-    )
+  const choose = async (how: 'files' | 'folder') => {
+    setChooser(false)
+    try {
+      if (how === 'files') await pickFiles()
+      else if ((await pickFolder()) === 0) ToastAndroid.show(t('mobile.folderEmpty'), ToastAndroid.SHORT)
+    } catch (e) {
+      Alert.alert(t('mobile.importBooks'), e instanceof Error ? e.message : String(e))
+    }
   }
+
+  const confirmRemove = (b: LocalBook) => {
+    setMenu(null)
+    Alert.alert(t('shelf.removeTitle', { title: b.title }), t('mobile.removeLocal'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.delete'),
+        style: 'destructive',
+        onPress: () =>
+          del.mutate(b.id, {
+            onSuccess: () => ToastAndroid.show(t('shelf.removed'), ToastAndroid.SHORT),
+            onError: (e) => Alert.alert(e instanceof Error ? e.message : t('errors.unknown')),
+          }),
+      },
+    ])
+  }
+
+  const greeting = t(`greeting.${greetingKey(new Date().getHours())}`, { name: '' }).replace(/[，,]\s*$/, '')
 
   const header = (
     <View style={{ gap: 16, paddingBottom: 12, paddingHorizontal: GAP / 2 }}>
-      <Text style={[type.largeTitle, { color: p.text1 }]} testID="shelf-greeting">
-        {t(`greeting.${greetingKey(new Date().getHours())}`, { name: user?.name ?? '' })}
-      </Text>
-      <Glass style={styles.search}>
-        <Icon name="search" size={18} color={p.text2} />
-        <TextInput
-          testID="shelf-search"
-          value={q}
-          onChangeText={setQ}
-          placeholder={t('shelf.search')}
-          placeholderTextColor={p.text3}
-          style={[type.callout, { flex: 1, color: p.text1, paddingVertical: 8 }]}
-          returnKeyType="search"
-          autoCorrect={false}
-        />
-      </Glass>
+      <View style={styles.titleRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={[type.footnote, { color: p.text2 }]}>{greeting}</Text>
+          <Text style={[type.largeTitle, { color: p.text1 }]} testID="shelf-greeting">
+            {t('mobile.tabShelf')}
+          </Text>
+        </View>
+        <Pressable
+          testID="shelf-import"
+          accessibilityRole="button"
+          accessibilityLabel={t('mobile.importBooks')}
+          onPress={() => setChooser(true)}
+          style={({ pressed }) => [
+            styles.addBtn,
+            { backgroundColor: pressed ? p.primaryPressed : p.primary },
+          ]}
+          hitSlop={6}
+        >
+          <Icon name="plus" size={24} color={p.onPrimary} />
+        </Pressable>
+      </View>
+      <ImportPanel />
+      {books.length ? (
+        <Glass style={styles.search}>
+          <Icon name="search" size={18} color={p.text2} />
+          <TextInput
+            testID="shelf-search"
+            value={q}
+            onChangeText={setQ}
+            placeholder={t('shelf.search')}
+            placeholderTextColor={p.text3}
+            style={[type.callout, { flex: 1, color: p.text1, paddingVertical: 8 }]}
+            returnKeyType="search"
+            autoCorrect={false}
+          />
+        </Glass>
+      ) : null}
       {hero && !q ? (
         <Pressable onPress={() => openBook(hero)} testID="shelf-continue" accessibilityRole="button">
           <Glass style={styles.hero}>
@@ -124,53 +154,43 @@ export default function ShelfScreen() {
                   }}
                 />
               </View>
-              <Text style={[type.caption, { color: p.text2 }]}>
+              <Text style={[type.caption, { color: p.text2 }]} testID="shelf-continue-percent">
                 {t('shelf.left', { percent: shownPercent(hero.progress?.percent, true) })}
               </Text>
             </View>
           </Glass>
         </Pressable>
       ) : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-        {FILTERS.map((f) => (
-          <Chip
-            key={f}
-            testID={`filter-${f}`}
-            label={t(`filters.${f}`)}
-            count={books.filter((b) => matchFilter(b, f)).length}
-            on={filter === f}
-            onPress={() => setFilter(f)}
-          />
-        ))}
-      </ScrollView>
+      {books.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {FILTERS.map((f) => (
+            <Chip
+              key={f}
+              testID={`filter-${f}`}
+              label={t(`filters.${f}`)}
+              count={books.filter((b) => matchFilter(b, f)).length}
+              on={filter === f}
+              onPress={() => setFilter(f)}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
     </View>
   )
 
-  const empty = isLoading ? (
-    <View style={styles.grid}>
-      {Array.from({ length: 6 }, (_, i) => (
-        <View
-          key={i}
-          style={{ width: cell, height: cell * 1.5, borderRadius: radius.xs, backgroundColor: p.fill }}
-        />
-      ))}
-    </View>
-  ) : error ? (
+  const empty = isLoading ? null : books.length ? (
     <View style={styles.empty}>
-      <Text style={[type.body, { color: p.text1, textAlign: 'center' }]}>
-        {errorMessage(error, t('errors.network'))}
-      </Text>
-      <Button kind="secondary" label={t('common.retry')} onPress={() => void refetch()} />
+      <Text style={[type.callout, { color: p.text2 }]}>{t('shelf.noMatch')}</Text>
     </View>
   ) : (
     <View style={styles.empty} testID="shelf-empty">
-      <Icon name="books" size={28} color={p.text2} />
-      <Text style={[type.title2, { color: p.text1 }]}>
-        {books.length ? t('shelf.noMatch') : t('shelf.emptyTitle')}
-      </Text>
-      {books.length ? null : (
-        <Text style={[type.callout, { color: p.text2, textAlign: 'center' }]}>{t('mobile.emptyDesc')}</Text>
-      )}
+      <View style={[styles.emptyIcon, { backgroundColor: p.primaryWeak }]}>
+        <Icon name="books" size={32} color={p.primaryText} />
+      </View>
+      <Text style={[type.title1, { color: p.text1, textAlign: 'center' }]}>{t('shelf.emptyTitle')}</Text>
+      <Text style={[type.callout, { color: p.text2, textAlign: 'center' }]}>{t('mobile.emptyDesc')}</Text>
+      <Button testID="shelf-empty-import" label={t('mobile.importBooks')} onPress={() => setChooser(true)} />
+      <Text style={[type.caption, { color: p.text3, textAlign: 'center' }]}>{t('mobile.importHint')}</Text>
     </View>
   )
 
@@ -189,21 +209,13 @@ export default function ShelfScreen() {
           paddingHorizontal: PAD - GAP / 2,
           paddingBottom: 24,
         }}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={() => void refetch()}
-            colors={[p.primary]}
-            progressViewOffset={insets.top}
-          />
-        }
         renderItem={({ item }) => (
           <Pressable
             testID={`book-${item.title}`}
             accessibilityRole="button"
             accessibilityLabel={item.title}
             onPress={() => openBook(item)}
-            onLongPress={isAdmin ? () => setMenu(item) : undefined}
+            onLongPress={() => setMenu(item)}
             style={({ pressed }) => [styles.book, { width: cell + GAP, opacity: pressed ? 0.85 : 1 }]}
           >
             <Cover book={item} width={cell} />
@@ -214,28 +226,25 @@ export default function ShelfScreen() {
           </Pressable>
         )}
       />
-      <Modal visible={!!menu} transparent animationType="fade" onRequestClose={() => setMenu(null)}>
-        <Pressable style={styles.scrim} onPress={() => setMenu(null)} testID="book-menu-scrim">
+      <BookSheet book={menu} onClose={() => setMenu(null)} onRemove={confirmRemove} />
+      <Modal visible={chooser} transparent animationType="fade" onRequestClose={() => setChooser(false)}>
+        <Pressable style={styles.scrim} onPress={() => setChooser(false)} testID="import-chooser-scrim">
           <Glass style={[styles.sheet, { marginBottom: insets.bottom + 12, backgroundColor: p.glassStrong }]}>
-            <Text
-              style={[type.footnote, { color: p.text2, textAlign: 'center', padding: 12 }]}
-              numberOfLines={1}
-            >
-              {menu?.title}
+            <Text style={[type.footnote, { color: p.text2, textAlign: 'center', padding: 12 }]}>
+              {t('mobile.importHint')}
             </Text>
-            <Pressable
-              testID="book-menu-remove"
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.sheetRow,
-                { borderTopColor: p.line },
-                pressed && { backgroundColor: p.fill },
-              ]}
-              onPress={() => menu && confirmRemove(menu)}
-            >
-              <Icon name="trash" size={20} color={p.dangerText} />
-              <Text style={[type.body, { color: p.dangerText }]}>{t('shelf.remove')}</Text>
-            </Pressable>
+            <ChooserRow
+              testID="import-files"
+              icon="import"
+              label={t('mobile.importFiles')}
+              onPress={() => void choose('files')}
+            />
+            <ChooserRow
+              testID="import-folder"
+              icon="folder"
+              label={t('mobile.importFolder')}
+              onPress={() => void choose('folder')}
+            />
           </Glass>
         </Pressable>
       </Modal>
@@ -243,27 +252,53 @@ export default function ShelfScreen() {
   )
 }
 
-function BookStatus({ book }: { book: Book }) {
+function ChooserRow({
+  icon,
+  label,
+  onPress,
+  testID,
+}: {
+  icon: string
+  label: string
+  onPress(): void
+  testID: string
+}) {
+  const p = usePalette()
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.sheetRow,
+        { borderTopColor: p.line },
+        pressed && { backgroundColor: p.fill },
+      ]}
+      onPress={onPress}
+    >
+      <Icon name={icon} size={20} color={p.text1} />
+      <Text style={[type.body, { color: p.text1 }]}>{label}</Text>
+    </Pressable>
+  )
+}
+
+function BookStatus({ book }: { book: LocalBook }) {
   const { t } = useTranslation()
   const p = usePalette()
-  const text = book.error
-    ? t('shelf.broken')
-    : book.progress?.finished
-      ? t('shelf.finished')
-      : book.progress && book.progress.percent > 0
-        ? t('shelf.read', { percent: shownPercent(book.progress.percent, true) })
-        : t('shelf.notStarted')
+  const text = book.progress?.finished
+    ? t('shelf.finished')
+    : book.progress && book.progress.percent > 0
+      ? t('shelf.read', { percent: shownPercent(book.progress.percent, true) })
+      : t('shelf.notStarted')
   return (
-    <Text
-      style={[type.caption, { color: book.error ? p.dangerText : p.text2, marginTop: 2 }]}
-      numberOfLines={1}
-    >
+    <Text style={[type.caption, { color: p.text2, marginTop: 2 }]} numberOfLines={1}>
       {text}
     </Text>
   )
 }
 
 const styles = StyleSheet.create({
+  titleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+  addBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -273,9 +308,9 @@ const styles = StyleSheet.create({
   },
   hero: { flexDirection: 'row', gap: 14, padding: 14, alignItems: 'center' },
   bar: { height: 4, borderRadius: 2, overflow: 'hidden', marginTop: 4 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP, paddingHorizontal: GAP / 2 },
   book: { paddingHorizontal: GAP / 2, paddingBottom: 20 },
-  empty: { alignItems: 'center', gap: 12, paddingVertical: 48, paddingHorizontal: 24 },
+  empty: { alignItems: 'center', gap: 14, paddingVertical: 56, paddingHorizontal: 24 },
+  emptyIcon: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center' },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,.35)', justifyContent: 'flex-end', paddingHorizontal: 12 },
   sheet: { overflow: 'hidden', borderRadius: radius.xl },
   sheetRow: {

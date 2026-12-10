@@ -1,54 +1,31 @@
-import { useQuery } from '@tanstack/react-query'
+import { formatBytes } from '@qingjian/core'
 import * as Application from 'expo-application'
+import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
 import { Glass, Row, Segmented } from '../../components/ui'
-import { apiFor, unwrap, useApi } from '../../lib/api'
+import { useBooks, useReadingStats } from '../../lib/queries'
 import { useSession } from '../../lib/session'
 import { useSettings, type Appearance, type LanguagePref } from '../../lib/settings'
 import { type, usePalette } from '../../theme'
 
-/** 设置 (PRD §4.7, App MVP): server, account, display, language, about. */
+const minutes = (s: number) => Math.round(s / 60)
+
+/** 设置 (PRD §4.7): the library on this phone, reading stats, optional sync, display, about. */
 export default function SettingsScreen() {
   const { t } = useTranslation()
   const p = usePalette()
   const insets = useSafeAreaInsets()
-  const api = useApi()
-  const server = useSession((s) => s.server) ?? ''
-  const user = useSession((s) => s.user)
   const { appearance, setAppearance, language, setLanguage } = useSettings()
-  const health = useQuery({
-    queryKey: ['health', server],
-    queryFn: () => unwrap(apiFor(server).GET('/api/health')),
-    staleTime: 60_000,
-  })
-
-  const logout = () =>
-    Alert.alert(t('auth.logout'), t('mobile.logoutConfirm'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('auth.logout'),
-        style: 'destructive',
-        onPress: async () => {
-          await api.POST('/api/auth/logout').catch(() => undefined)
-          await useSession.getState().signOut()
-        },
-      },
-    ])
-  const changeServer = () =>
-    Alert.alert(t('mobile.changeServer'), t('mobile.logoutConfirm'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('mobile.changeServer'),
-        onPress: async () => {
-          await api.POST('/api/auth/logout').catch(() => undefined)
-          await useSession.getState().forgetServer()
-        },
-      },
-    ])
+  const server = useSession((s) => s.server)
+  const token = useSession((s) => s.token)
+  const { data } = useBooks()
+  const { data: stats } = useReadingStats()
+  const books = data?.books ?? []
+  const size = books.reduce((n, b) => n + b.size, 0)
 
   const appVersion = `${Application.nativeApplicationVersion ?? '—'} (${Application.nativeBuildVersion ?? '—'})`
 
@@ -66,23 +43,37 @@ export default function SettingsScreen() {
       >
         <Text style={[type.largeTitle, { color: p.text1, marginBottom: 8 }]}>{t('settings.title')}</Text>
 
-        <Group title={t('mobile.server')}>
+        <Group title={t('mobile.library')}>
           <Row
-            title={t('mobile.serverLabel')}
-            value={server.replace(/^https?:\/\//, '')}
-            testID="settings-server"
+            title={t('mobile.libraryCount', { count: books.length })}
+            value={formatBytes(size)}
+            testID="settings-library"
           />
-          <Row title={t('mobile.serverVersionLabel')} value={health.data?.version ?? '—'} />
-          <Row title={t('mobile.changeServer')} onPress={changeServer} testID="settings-change-server" last />
+          <Row
+            title={t('mobile.statsToday')}
+            value={t('mobile.minutes', { count: minutes(stats?.todaySeconds ?? 0) })}
+            testID="settings-stats-today"
+          />
+          <Row
+            title={t('mobile.statsWeek')}
+            value={t('mobile.minutes', { count: minutes(stats?.weekSeconds ?? 0) })}
+          />
+          <Row
+            title={t('mobile.statsStreak')}
+            value={t('mobile.days', { count: stats?.streakDays ?? 0 })}
+            last
+          />
         </Group>
+        <Text style={[type.caption, { color: p.text3, marginHorizontal: 16 }]}>{t('mobile.localDesc')}</Text>
 
-        <Group title={t('mobile.account')}>
+        <Group title={t('mobile.sync')}>
           <Row
-            title={user?.name ?? '—'}
-            value={user ? t(`mobile.role.${user.role}`) : undefined}
-            testID="settings-user"
+            title={t('mobile.sync')}
+            value={server && token ? server.replace(/^https?:\/\//, '') : t('mobile.syncOff')}
+            onPress={() => router.push('/sync')}
+            testID="settings-sync"
+            last
           />
-          <Row title={t('auth.logout')} onPress={logout} danger testID="settings-logout" last />
         </Group>
 
         <Group title={t('mobile.display')}>

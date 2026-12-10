@@ -1,0 +1,253 @@
+/**
+ * Importing books on the phone: files picked with the system picker, a
+ * folder, "open with" from another app, a download from the sync server or
+ * the inbox directory. Each file is staged, hashed (SHA-256, as the server
+ * does) to skip duplicates, parsed on the device (@qingjian/core/formats),
+ * copied into the library and recorded in SQLite. Comic pages are extracted
+ * to image files so the comic reader shows them natively.
+ */
+import { isWebtoon } from '@qingjian/comic'
+import { newId } from '@qingjian/core'
+import {
+  BookImportError,
+  imageExtension,
+  imageSize,
+  parseBook,
+  readZipEntry,
+  sniffImage,
+  type ImportErrorCode,
+} from '@qingjian/core/formats'
+import { Directory, File, Paths } from 'expo-file-system'
+import { copyAsync } from 'expo-file-system/legacy'
+import { create } from 'zustand'
+import { lib } from '../db/expo'
+import type { ComicPage } from '../db/repo'
+import { BOOKS_DIR, COVERS_DIR, INBOX_DIR, docDir, docFile, ensureDir, fileReader, removePath } from './files'
+
+export interface ImportSource {
+  uri: string
+  /** Display name with extension (decides the format with the first bytes). */
+  name: string
+  /** The source is our own copy (picker cache, inbox, download) and is moved, not copied. */
+  owned?: boolean
+  /** The book's id on the sync server it came from. */
+  server?: { url: string; id: string }
+}
+
+export type ImportStatus = 'queued' | 'working' | 'done' | 'duplicate' | 'failed'
+export type ImportStage = 'copy' | 'hash' | 'parse' | 'pages' | 'save'
+
+export interface ImportJob {
+  id: string
+  name: string
+  status: ImportStatus
+  stage?: ImportStage
+  /** 0..1 within the stage, when it can be measured (comic pages). */
+  progress?: number
+  error?: { code: ImportErrorCode | 'failed'; detail: string }
+  bookId?: string
+}
+
+interface ImportState {
+  jobs: ImportJob[]
+  /** Bumped whenever books were added (the shelf refreshes). */
+  version: number
+  add(sources: ImportSource[]): void
+  dismiss(): void
+}
+
+const sources = new Map<string, ImportSource>()
+let running = false
+
+export const useImports = create<ImportState>()((set, get) => ({
+  jobs: [],
+  version: 0,
+  add(list) {
+    const jobs = list.map((s) => {
+      const id = newId()
+      sources.set(id, s)
+      return { id, name: s.name, status: 'queued' as const }
+    })
+    if (!jobs.length) return
+    set({ jobs: [...get().jobs.filter((j) => j.status === 'queued' || j.status === 'working'), ...jobs] })
+    void run()
+  },
+  dismiss() {
+    set({ jobs: get().jobs.filter((j) => j.status === 'queued' || j.status === 'working') })
+  },
+}))
+
+const update = (id: string, patch: Partial<ImportJob>) =>
+  useImports.setState((s) => ({ jobs: s.jobs.map((j) => (j.id === id ? { ...j, ...patch } : j)) }))
+
+async function run(): Promise<void> {
+  if (running) return
+  running = true
+  try {
+    for (;;) {
+      const job = useImports.getState().jobs.find((j) => j.status === 'queued')
+      if (!job) break
+      const src = sources.get(job.id)!
+      update(job.id, { status: 'working', stage: 'copy' })
+      try {
+        const res = await importOne(src, (stage, progress) => update(job.id, { stage, progress }))
+        update(job.id, { status: res.duplicate ? 'duplicate' : 'done', bookId: res.bookId, stage: undefined })
+        // A duplicate can still have changed something (a link to the sync server).
+        useImports.setState((s) => ({ version: s.version + 1 }))
+      } catch (e) {
+        const code = e instanceof BookImportError ? e.code : 'failed'
+        const detail = e instanceof Error ? e.message : String(e)
+        console.warn(`[import] ${src.name}: ${detail}`)
+        update(job.id, { status: 'failed', error: { code, detail }, stage: undefined })
+      } finally {
+        sources.delete(job.id)
+      }
+    }
+  } finally {
+    running = false
+  }
+}
+
+async function writeBytes(rel: string, bytes: Uint8Array): Promise<void> {
+  const f = docFile(rel)
+  f.create({ intermediates: true, overwrite: true })
+  await f.write(bytes)
+}
+
+const extOf = (name: string) => /\.([a-z0-9]{1,5})$/i.exec(name)?.[1]?.toLowerCase() ?? 'bin'
+
+/** A file:// copy we may read and move (content:// URIs from other apps are copied first). */
+async function stage(src: ImportSource): Promise<{ file: File; temp: boolean }> {
+  if (src.uri.startsWith('file://')) return { file: new File(src.uri), temp: !!src.owned }
+  const dir = new Directory(Paths.cache, 'import')
+  if (!dir.exists) dir.create({ intermediates: true, idempotent: true })
+  const file = new File(dir, `${newId()}.${extOf(src.name)}`)
+  await copyAsync({ from: src.uri, to: file.uri })
+  return { file, temp: true }
+}
+
+export async function importOne(
+  src: ImportSource,
+  onStage: (stage: ImportStage, progress?: number) => void,
+): Promise<{ bookId: string; duplicate: boolean }> {
+  const { file, temp } = await stage(src)
+  const created: string[] = []
+  try {
+    onStage('hash')
+    const hash = (await file.digest('SHA-256')).toLowerCase()
+    const existing = lib().bookByHash(hash)
+    if (existing) {
+      if (src.server && !existing.serverId)
+        lib().updateBook(existing.id, { serverId: src.server.id, serverUrl: src.server.url })
+      if (temp) file.delete()
+      return { bookId: existing.id, duplicate: true }
+    }
+
+    onStage('parse')
+    const r = fileReader(file)
+    let parsed
+    try {
+      parsed = await parseBook(r.read, r.size, src.name)
+    } catch (e) {
+      r.close()
+      throw e
+    }
+    const { meta, comic } = parsed
+    const id = newId()
+    ensureDir(BOOKS_DIR)
+    let rel = `${BOOKS_DIR}/${id}.${meta.format === 'cbz' ? 'cbz' : extOf(src.name) === 'bin' ? meta.format : extOf(src.name)}`
+    let cover = ''
+    let pages: ComicPage[] | undefined
+
+    if (comic) {
+      // Pages to image files, one entry at a time.
+      const dirRel = `${BOOKS_DIR}/${id}`
+      ensureDir(dirRel)
+      created.push(dirRel)
+      pages = []
+      const sizes: { width: number; height: number }[] = []
+      try {
+        for (let i = 0; i < comic.entries.length; i++) {
+          onStage('pages', i / comic.entries.length)
+          const bytes = await readZipEntry(r.read, comic.entries[i]!, 64 << 20)
+          const type = sniffImage(bytes)
+          const name = `${String(i).padStart(4, '0')}.${imageExtension(type)}`
+          await writeBytes(`${dirRel}/${name}`, bytes)
+          const dim = imageSize(bytes) ?? { width: 0, height: 0 }
+          sizes.push(dim)
+          pages.push({ index: i, file: `${dirRel}/${name}`, ...dim, chapter: comic.layout.pages[i]!.chapter })
+        }
+      } finally {
+        r.close()
+      }
+      if (meta.direction !== 'rtl' && isWebtoon(sizes, 5)) meta.direction = 'ttb'
+      cover = pages[comic.coverPage]?.file ?? pages[0]?.file ?? ''
+      rel = dirRel
+      if (temp) file.delete()
+    } else {
+      r.close()
+      if (meta.cover) {
+        ensureDir(COVERS_DIR)
+        cover = `${COVERS_DIR}/${id}.${imageExtension(meta.cover.type)}`
+        await writeBytes(cover, meta.cover.bytes)
+        created.push(cover)
+      }
+      onStage('copy')
+      const dest = docFile(rel)
+      if (temp) await file.move(dest)
+      else await file.copy(dest)
+      created.push(rel)
+    }
+
+    onStage('save')
+    const book = lib().addBook(
+      {
+        id,
+        hash,
+        format: meta.format,
+        type: meta.type,
+        title: meta.title,
+        authors: meta.authors,
+        lang: meta.lang,
+        series: meta.series,
+        seriesIndex: meta.seriesIndex,
+        description: meta.description,
+        publisher: meta.publisher,
+        subjects: meta.subjects,
+        direction: meta.direction,
+        pageCount: meta.pageCount,
+        size: r.size,
+        fileName: src.name,
+        file: rel,
+        cover,
+        serverId: src.server?.id ?? null,
+        serverUrl: src.server?.url ?? null,
+      },
+      comic && pages ? { pages, chapters: comic.layout.chapters } : undefined,
+    )
+    return { bookId: book.id, duplicate: false }
+  } catch (e) {
+    for (const p of created) removePath(p)
+    if (temp && file.exists) file.delete()
+    throw e
+  }
+}
+
+/** Removes a book and its files. */
+export function deleteBookFiles(book: { file: string; cover: string }): void {
+  removePath(book.file)
+  if (book.cover && !book.cover.startsWith(`${book.file}/`)) removePath(book.cover)
+}
+
+/**
+ * Imports whatever was placed in the inbox directory (adb pushes test books
+ * there; nothing else can write into the App's private storage). Files are
+ * moved into the library, so the inbox empties itself.
+ */
+export function importInbox(): number {
+  const dir = docDir(INBOX_DIR)
+  if (!dir.exists) return 0
+  const files = dir.list().filter((f): f is File => f instanceof File)
+  useImports.getState().add(files.map((f) => ({ uri: f.uri, name: f.name, owned: true })))
+  return files.length
+}

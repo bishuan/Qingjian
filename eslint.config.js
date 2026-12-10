@@ -17,6 +17,7 @@ export default tseslint.config(
       'apps/mobile/src/generated/**',
       'apps/mobile/android/**',
       'apps/mobile/.expo/**',
+      'apps/mobile/build/**',
     ],
   },
   js.configs.recommended,

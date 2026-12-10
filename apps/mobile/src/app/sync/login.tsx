@@ -4,16 +4,16 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Text } from 'react-native'
-import { AuthScreen } from '../components/AuthScreen'
-import { Button, Field } from '../components/ui'
-import { apiFor, errorMessage, unwrap } from '../lib/api'
-import { useSession } from '../lib/session'
-import { type, usePalette } from '../theme'
+import { AuthScreen } from '../../components/AuthScreen'
+import { Button, Field } from '../../components/ui'
+import { apiFor, errorMessage, unwrap } from '../../lib/api'
+import { useSession } from '../../lib/session'
+import { type, usePalette } from '../../theme'
 
-/** Sign in, or create the first administrator on a fresh server (mirrors web Auth.tsx). */
+/** Optional sync: sign in, or create the first administrator on a fresh server (mirrors web Auth.tsx). */
 export default function LoginScreen() {
   const server = useSession((s) => s.server)
-  if (!server) return <Redirect href="/server" />
+  if (!server) return <Redirect href="/sync/server" />
   return <AuthForm server={server} />
 }
 
@@ -47,8 +47,9 @@ function AuthForm({ server }: { server: string }) {
       const res = setup
         ? await unwrap(api.POST('/api/setup', { body }))
         : await unwrap(api.POST('/api/auth/login', { body }))
-      // Signing in flips the navigation guard: the shelf replaces this screen.
       await useSession.getState().signIn(res.token, res.user as User)
+      // Back to the sync page, which now shows the server library and 立即同步.
+      router.dismissTo('/sync')
     } catch (e) {
       setError(errorMessage(e, t('errors.unknown')))
       void status.refetch()
@@ -117,7 +118,7 @@ function AuthForm({ server }: { server: string }) {
         testID="login-change-server"
         kind="text"
         label={`${t('mobile.changeServer')} · ${server.replace(/^https?:\/\//, '')}`}
-        onPress={() => router.replace('/server')}
+        onPress={() => router.replace('/sync/server')}
       />
     </AuthScreen>
   )

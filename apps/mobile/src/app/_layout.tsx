@@ -4,28 +4,35 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import type { i18n } from 'i18next'
 import { useEffect, useMemo, useState } from 'react'
-import { I18nextProvider } from 'react-i18next'
+import { I18nextProvider, useTranslation } from 'react-i18next'
 import { AppState, useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { initI18n, resolveLanguage } from '../lib/i18n'
+import { importInbox, useImports } from '../lib/library/importer'
+import { refreshLibrary } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { useSettings } from '../lib/settings'
-import { PaletteContext, palette } from '../theme'
+import { PaletteContext, palette, type Palette } from '../theme'
 
 void SplashScreen.preventAutoHideAsync()
 
-// Refetch stale queries when the app comes back to the foreground.
+// Re-read the library when the app comes back to the foreground.
 AppState.addEventListener('change', (s) => focusManager.setFocused(s === 'active'))
 
+// The library is on the phone: queries and mutations never wait for a network.
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: (n, e) => n < 2 && (e as { status?: number }).status !== 401, staleTime: 30_000 },
+    queries: { networkMode: 'always', retry: false, staleTime: 0 },
+    mutations: { networkMode: 'always' },
   },
 })
 
+// Imports (picker, folder, "open with", downloads) refresh the shelf when they land.
+useImports.subscribe((s, prev) => {
+  if (s.version !== prev.version) refreshLibrary(queryClient)
+})
+
 export default function RootLayout() {
-  const loaded = useSession((s) => s.loaded)
-  const signedIn = useSession((s) => !!s.server && !!s.token)
   const appearance = useSettings((s) => s.appearance)
   const language = useSettings((s) => s.language)
   const system = useColorScheme()
@@ -35,6 +42,7 @@ export default function RootLayout() {
   const [hydrated, setHydrated] = useState(useSettings.persist.hasHydrated())
 
   useEffect(() => {
+    // The optional sync server's address and token (nothing waits for them).
     void useSession.getState().load()
     return useSettings.persist.onFinishHydration(() => setHydrated(true))
   }, [])
@@ -43,14 +51,16 @@ export default function RootLayout() {
     if (i18n) void i18n.changeLanguage(resolveLanguage(language))
     else void initI18n(language).then(setI18n)
   }, [hydrated, language, i18n])
-  // Signing out (or a 401) drops everything cached for the old session.
-  useEffect(() => {
-    if (!signedIn) queryClient.clear()
-  }, [signedIn])
 
-  const ready = loaded && hydrated && !!i18n
+  const ready = hydrated && !!i18n
   useEffect(() => {
-    if (ready) void SplashScreen.hideAsync()
+    if (!ready) return
+    void SplashScreen.hideAsync()
+    try {
+      importInbox()
+    } catch (e) {
+      console.warn(`[import] inbox: ${e instanceof Error ? e.message : String(e)}`)
+    }
   }, [ready])
   if (!ready) return null
 
@@ -60,20 +70,34 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <PaletteContext.Provider value={p}>
             <StatusBar style={dark ? 'light' : 'dark'} />
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg } }}>
-              <Stack.Protected guard={signedIn}>
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="read/[id]" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="comic/[id]" options={{ animation: 'slide_from_right' }} />
-              </Stack.Protected>
-              <Stack.Protected guard={!signedIn}>
-                <Stack.Screen name="login" />
-                <Stack.Screen name="server" />
-              </Stack.Protected>
-            </Stack>
+            <Screens p={p} />
           </PaletteContext.Provider>
         </QueryClientProvider>
       </I18nextProvider>
     </SafeAreaProvider>
+  )
+}
+
+/** The shelf opens first; sync screens are optional and reached from Settings. */
+function Screens({ p }: { p: Palette }) {
+  const { t } = useTranslation()
+  const header = {
+    headerShown: true,
+    headerStyle: { backgroundColor: p.bg },
+    headerTintColor: p.text1,
+    headerShadowVisible: false,
+    headerTitleStyle: { fontSize: 17, fontWeight: '600' as const },
+    animation: 'slide_from_right' as const,
+  }
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg } }}>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="read/[id]" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="comic/[id]" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="sync/index" options={{ ...header, title: t('mobile.sync') }} />
+      <Stack.Screen name="sync/server" options={{ ...header, title: t('mobile.serverTitle') }} />
+      <Stack.Screen name="sync/login" options={{ ...header, title: t('auth.login') }} />
+      <Stack.Screen name="sync/library" options={{ ...header, title: t('mobile.serverLibrary') }} />
+    </Stack>
   )
 }

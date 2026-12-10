@@ -2,13 +2,13 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Text } from 'react-native'
-import { AuthScreen } from '../components/AuthScreen'
-import { Button, Field } from '../components/ui'
-import { normalizeServerUrl, probeServer } from '../lib/server'
-import { useSession } from '../lib/session'
-import { type, usePalette } from '../theme'
+import { AuthScreen } from '../../components/AuthScreen'
+import { Button, Field } from '../../components/ui'
+import { normalizeServerUrl, probeServer } from '../../lib/sync/server'
+import { useSession } from '../../lib/session'
+import { type, usePalette } from '../../theme'
 
-/** First run: where is the user's Qingjian server? */
+/** Optional sync: where is the user's self-hosted Qingjian server? */
 export default function ServerScreen() {
   const { t } = useTranslation()
   const p = usePalette()
@@ -30,7 +30,7 @@ export default function ServerScreen() {
       )
     setValue(url)
     await useSession.getState().setServer(url, res.info.version)
-    router.replace({ pathname: '/login', params: { setup: res.info.needsSetup ? '1' : '0' } })
+    router.replace({ pathname: '/sync/login', params: { setup: res.info.needsSetup ? '1' : '0' } })
   }
 
   return (

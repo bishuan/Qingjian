@@ -7,7 +7,7 @@ import { type, usePalette } from '../theme'
 import { Ambient } from './Ambient'
 import { Glass } from './ui'
 
-/** Shared frame of the server, setup and login screens: ambient light + one glass card. */
+/** Shared frame of the (optional) sync server and login screens: ambient light + one glass card, under a native header. */
 export function AuthScreen({
   title,
   subtitle,
@@ -24,10 +24,7 @@ export function AuthScreen({
       <Ambient />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="height">
         <ScrollView
-          contentContainerStyle={[
-            styles.scroll,
-            { paddingTop: insets.top + 48, paddingBottom: insets.bottom + 24 },
-          ]}
+          contentContainerStyle={[styles.scroll, { paddingTop: 24, paddingBottom: insets.bottom + 24 }]}
           keyboardShouldPersistTaps="handled"
         >
           <Glass style={styles.card}>

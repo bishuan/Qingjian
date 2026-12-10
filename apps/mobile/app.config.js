@@ -2,6 +2,7 @@
 // generates android/ from this (the directory is not committed).
 const { withAppBuildGradle } = require('expo/config-plugins')
 const pkg = require('./package.json')
+const withAndroidAssets = require('./plugins/with-android-assets')
 
 const BRAND = '../../assets/brand'
 
@@ -60,10 +61,33 @@ const config = {
     },
     predictiveBackGestureEnabled: false,
     softwareKeyboardLayoutMode: 'resize',
+    // "Open with 青简" from file managers and other apps: the file is imported
+    // into the local library (src/app/+native-intent.tsx).
+    intentFilters: [
+      {
+        action: 'VIEW',
+        category: ['DEFAULT'],
+        data: [
+          'application/epub+zip',
+          'application/pdf',
+          'text/plain',
+          'application/x-mobipocket-ebook',
+          'application/vnd.amazon.ebook',
+          'application/x-fictionbook+xml',
+          'application/x-fictionbook',
+          'application/vnd.comicbook+zip',
+          'application/x-cbz',
+        ].flatMap((mimeType) => [
+          { scheme: 'content', mimeType },
+          { scheme: 'file', mimeType },
+        ]),
+      },
+    ],
   },
   plugins: [
     'expo-router',
     'expo-secure-store',
+    'expo-sqlite',
     'expo-localization',
     [
       'expo-splash-screen',
@@ -78,13 +102,15 @@ const config = {
       'expo-build-properties',
       {
         android: {
-          // Self-hosted servers usually live on plain HTTP in the LAN.
+          // The optional sync server usually lives on plain HTTP in the LAN.
           usesCleartextTraffic: true,
           buildArchs: ['armeabi-v7a', 'arm64-v8a', 'x86_64'],
         },
       },
     ],
     withReleaseSigning,
+    // The offline reading page and pdf.js data (scripts/generate.mjs).
+    withAndroidAssets,
   ],
   experiments: { typedRoutes: false },
 }

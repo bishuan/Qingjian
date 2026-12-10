@@ -1,4 +1,4 @@
-import { urls, type Annotation, type HighlightColor } from '@qingjian/api'
+import type { Annotation, HighlightColor } from '@qingjian/api'
 import type { Location, ThemeName, TOCItem } from '@qingjian/reader'
 import { groupByChapter, marksOf, readerTitle } from '@qingjian/core'
 import * as Clipboard from 'expo-clipboard'
@@ -24,7 +24,6 @@ import { Icon } from '../../components/Icon'
 import { IdeaSheet, NoteCard, NoteSheet, SelectionToolbar } from '../../components/notes'
 import { Sheet } from '../../components/Sheet'
 import { Button, Segmented } from '../../components/ui'
-import { READER_HTML } from '../../generated/reader-html'
 import {
   HIGHLIGHT_HEX,
   annotationInput,
@@ -35,15 +34,19 @@ import {
   useUpdateAnnotation,
 } from '../../lib/notes'
 import { passageParam, toolbarPosition } from '../../lib/passages'
+import { docFile, docUri, ensureDir, fileReader, COVERS_DIR } from '../../lib/library/files'
 import { bookProgress, readSeconds, shownPercent } from '../../lib/progress'
-import { useBook, useSaveProgress } from '../../lib/queries'
+import { markOpened, useBook, useSaveProgress, useUpdateBook } from '../../lib/queries'
 import { READING_THEMES, readingColours, stepFontSize } from '../../lib/reading'
-import { useSession } from '../../lib/session'
 import { useSettings } from '../../lib/settings'
 import {
+  CHUNK_BYTES,
+  READER_URL,
   commandScript,
+  fromBase64,
   parseMessage,
-  readerDocument,
+  toBase64,
+  type ReaderConfig,
   type Rect,
   type TextSelection,
   type ToReader,
@@ -66,8 +69,10 @@ const ReaderWebView = WebView<object>
 
 /**
  * Novel / book reader (PRD §4.3). The page itself is the shared reading
- * engine in a WebView (see reader-web/); this screen is the frame around it:
- * immersive header and footer, the menu, contents, appearance and progress.
+ * engine in a WebView (see reader-web/), loaded from the APK and reading the
+ * book from the phone's storage, so it works offline; this screen is the
+ * frame around it: immersive header and footer, the menu, contents,
+ * appearance, highlights and progress.
  */
 export default function ReaderScreen() {
   const { id, at } = useLocalSearchParams<{ id: string; at?: string }>()
@@ -75,13 +80,13 @@ export default function ReaderScreen() {
   const jump = useRef(passageParam(at)).current
   const { t } = useTranslation()
   const insets = useSafeAreaInsets()
-  const server = useSession((s) => s.server) ?? ''
-  const token = useSession((s) => s.token) ?? ''
   const { reader: theme, setReader, deviceId } = useSettings()
   // Wait for a fresh copy: the resume position must not come from a stale cache.
   const { data: book, error: bookError, isFetchedAfterMount } = useBook(id)
   const save = useSaveProgress(id)
+  const updateBook = useUpdateBook(id)
   const web = useRef<WebView<object>>(null)
+  useEffect(() => markOpened(id), [id])
 
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const stateRef = useRef(state)
@@ -98,7 +103,7 @@ export default function ReaderScreen() {
   const notes = useMemo(() => notesData?.annotations ?? [], [notesData])
   const notesRef = useRef(notes)
   notesRef.current = notes
-  const saveNote = useSaveAnnotation(id, book?.title)
+  const saveNote = useSaveAnnotation(id)
   const updateNote = useUpdateAnnotation()
   const deleteNote = useDeleteAnnotation()
   const saveIdea = useSaveIdea()
@@ -115,25 +120,73 @@ export default function ReaderScreen() {
     ? { bg: 'rgba(22,24,27,.94)', text: '#ECEBE8', sub: '#A9ACB3', line: 'rgba(255,255,255,.10)' }
     : { bg: 'rgba(255,255,255,.94)', text: '#1C1D1F', sub: '#5F646C', line: 'rgba(0,0,0,.08)' }
 
-  // The page is built once per book: later theme changes are sent as commands.
+  // The book is opened once: later theme changes are sent as commands.
   const initialTheme = useRef(theme)
-  const source = useMemo(() => {
+  const config = useMemo((): ReaderConfig | null => {
     if (!book || !isFetchedAfterMount) return null
     return {
-      html: readerDocument(READER_HTML, {
-        fileUrl: urls.file(book.id),
-        token,
-        format: book.format,
-        lastLocation: jump ?? (book.progress?.locator || null),
-        theme: initialTheme.current,
-        flash: jump,
-      }),
-      baseUrl: `${server}/`,
+      file: docUri(book.file),
+      format: book.format,
+      name: book.fileName,
+      lastLocation: jump ?? (book.progress?.locator || null),
+      theme: initialTheme.current,
+      flash: jump,
+      wantCover: book.format === 'pdf' && !book.cover,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book?.id, isFetchedAfterMount, server, token])
+  }, [book?.id, isFetchedAfterMount])
+  const opened = useRef(false)
+  /**
+   * Safe mode: when the first open fails, the page is loaded again and the
+   * book streamed in over the bridge into srcdoc frames (ReaderConfig.safe):
+   * a WebView whose file access does not work still opens the book.
+   */
+  const [safe, setSafe] = useState(false)
+  const safeRef = useRef(safe)
+  safeRef.current = safe
 
   const send = useCallback((cmd: ToReader) => web.current?.injectJavaScript(commandScript(cmd)), [])
+  const open = () => {
+    if (!config || opened.current) return
+    opened.current = true
+    send({ type: 'open', config: { ...config, safe: safeRef.current } })
+  }
+  /** An open failed before the book showed: retry once in safe mode, then give up. */
+  const openFailed = (message: string) => {
+    if (!safeRef.current) {
+      console.warn(`[reader] open failed (${message}); retrying in safe mode`)
+      opened.current = false
+      safeRef.current = true
+      setSafe(true)
+      return
+    }
+    console.error(`[reader] ${message}`)
+    setErrorText(message)
+    setState('error')
+  }
+  /** The page could not read the file itself: stream it in base64 chunks. */
+  const streamFile = async () => {
+    if (!book) return
+    const r = fileReader(docFile(book.file))
+    try {
+      for (let at = 0; at < r.size; at += CHUNK_BYTES) {
+        const bytes = await r.read(at, CHUNK_BYTES)
+        send({ type: 'chunk', data: toBase64(bytes), last: at + CHUNK_BYTES >= r.size })
+      }
+    } finally {
+      r.close()
+    }
+  }
+  /** A PDF's first page, rendered by the page, becomes its shelf cover. */
+  const saveCover = async (data: string) => {
+    if (!book) return
+    ensureDir(COVERS_DIR)
+    const rel = `${COVERS_DIR}/${book.id}.jpg`
+    const f = docFile(rel)
+    f.create({ intermediates: true, overwrite: true })
+    await f.write(fromBase64(data))
+    updateBook.mutate({ cover: rel })
+  }
   useEffect(() => {
     if (state === 'ready') send({ type: 'theme', theme })
   }, [theme, state, send])
@@ -192,11 +245,32 @@ export default function ReaderScreen() {
     const m = parseMessage(e.nativeEvent.data)
     if (!m) return
     switch (m.type) {
+      case 'boot':
+        open()
+        break
+      case 'needFile':
+        void streamFile().catch((e: unknown) => {
+          console.error(`[reader] stream: ${e instanceof Error ? e.message : String(e)}`)
+          setErrorText(String(e))
+          setState('error')
+        })
+        break
+      case 'loaded':
+        console.log(
+          `[reader] ${book?.format} ${(m.bytes / 1048576).toFixed(1)} MB loaded via ${m.via} ` +
+            `into ${m.frames} frames in ${m.ms} ms${safeRef.current ? ' (safe mode)' : ''}`,
+        )
+        break
+      case 'cover':
+        void saveCover(m.data).catch((e: unknown) => console.warn(`[reader] cover: ${String(e)}`))
+        break
       case 'ready':
         setToc(m.toc)
         setState('ready')
         break
       case 'relocate':
+        if (book?.format === 'pdf' && m.loc.totalPages && m.loc.totalPages !== book.pageCount)
+          updateBook.mutate({ pageCount: m.loc.totalPages })
         setLoc(m.loc)
         pending.current.loc = m.loc
         clearTimeout(pending.current.timer)
@@ -221,12 +295,10 @@ export default function ReaderScreen() {
         break
       }
       case 'error':
-        // Surfaced in the log (CI fails on any) and on screen; never swallowed.
-        console.error(`[reader] ${m.message}`)
-        if (stateRef.current !== 'ready') {
-          setErrorText(m.message)
-          setState('error')
-        }
+        // Before the book shows: retry in safe mode, then surface it. After:
+        // in the log (CI fails on any console.error), never swallowed.
+        if (stateRef.current !== 'ready') openFailed(m.message)
+        else console.error(`[reader] ${m.message}`)
         break
     }
   }
@@ -348,16 +420,24 @@ export default function ReaderScreen() {
         </Text>
       </View>
       <View style={{ flex: 1 }} onLayout={(e) => setWebTop(e.nativeEvent.layout.y)}>
-        {source ? (
+        {config ? (
           <ReaderWebView
+            // Safe mode starts over on a fresh page.
+            key={safe ? 'safe' : 'direct'}
             ref={web}
             testID="reader-webview"
-            source={source}
+            source={{ uri: READER_URL }}
             originWhitelist={['*']}
             onMessage={onMessage}
+            // The page boots and asks for the book; opening on load end too covers a lost message.
+            onLoadEnd={open}
             javaScriptEnabled
             domStorageEnabled
-            mixedContentMode="always"
+            // The page (file:///android_asset) reads the book from the App's own files.
+            allowFileAccess
+            allowFileAccessFromFileURLs
+            allowUniversalAccessFromFileURLs
+            cacheEnabled={false}
             textZoom={100}
             // Our own toolbar handles selections: no system text-selection menu.
             menuItems={[]}
@@ -367,11 +447,9 @@ export default function ReaderScreen() {
             showsHorizontalScrollIndicator={false}
             style={{ backgroundColor: colours.bg }}
             containerStyle={{ backgroundColor: colours.bg }}
-            onError={(e: { nativeEvent: { description: string } }) => {
-              console.error(`[reader] webview: ${e.nativeEvent.description}`)
-              setErrorText(e.nativeEvent.description)
-              setState('error')
-            }}
+            onError={(e: { nativeEvent: { description: string } }) =>
+              openFailed(`webview: ${e.nativeEvent.description}`)
+            }
           />
         ) : null}
         {state === 'loading' ? (

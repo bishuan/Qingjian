@@ -1,26 +1,37 @@
 import type { Book } from '@qingjian/api'
-import { urls } from '@qingjian/api'
 import { badgeOf, coverColors } from '@qingjian/core'
 import { Image } from 'expo-image'
 import { StyleSheet, Text, View } from 'react-native'
-import { authHeaders, useSession } from '../lib/session'
+import { docUri } from '../lib/library/files'
 import { radius, type } from '../theme'
 
-/** A 2:3 book cover: the server thumbnail, or a generated one (F-SH-06). */
-export function Cover({ book, width }: { book: Book; width: number }) {
-  const server = useSession((s) => s.server)
-  const token = useSession((s) => s.token)
+/**
+ * A 2:3 book cover: the image stored with the book on the phone (or given
+ * as `uri`), or a generated one (F-SH-06).
+ */
+export function Cover({
+  book,
+  width,
+  uri,
+  headers,
+}: {
+  book: Book & { cover?: string }
+  width: number
+  uri?: string
+  headers?: Record<string, string>
+}) {
   const height = Math.round(width * 1.5)
+  const src = uri ?? (book.cover ? docUri(book.cover) : null)
   const [bg, fg] = coverColors(book.title)
   const badge = badgeOf(book)
   return (
     <View style={[styles.cover, { width, height, backgroundColor: bg }]}>
-      {book.hasCover && server ? (
+      {src ? (
         <Image
-          source={{ uri: urls.cover(book.id, server), headers: authHeaders(token) }}
+          source={{ uri: src, headers }}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
-          cachePolicy="disk"
+          cachePolicy={uri ? 'disk' : 'memory'}
           recyclingKey={book.id}
           transition={150}
           accessibilityIgnoresInvertColors

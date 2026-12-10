@@ -4,6 +4,7 @@ node_modules/
 
 # build output
 dist/
+apps/mobile/build/
 !server/internal/webui/dist/
 server/internal/webui/dist/*
 !server/internal/webui/dist/.gitkeep

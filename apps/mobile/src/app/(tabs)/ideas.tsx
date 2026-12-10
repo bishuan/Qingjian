@@ -3,13 +3,12 @@ import { cardHeight, masonry } from '@qingjian/core'
 import { router } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
 import { Icon } from '../../components/Icon'
 import { EmptyNotes, IdeaCard, IdeaSheet } from '../../components/notes'
-import { errorMessage } from '../../lib/api'
-import { fetchMarkdown, useDeleteIdea, useIdeas, useSaveIdea, useUpdateIdea } from '../../lib/notes'
+import { exportMarkdown, useDeleteIdea, useIdeas, useSaveIdea, useUpdateIdea } from '../../lib/notes'
 import { passageHref } from '../../lib/passages'
 import { type, usePalette } from '../../theme'
 
@@ -18,7 +17,7 @@ export default function IdeasScreen() {
   const { t, i18n } = useTranslation()
   const p = usePalette()
   const insets = useSafeAreaInsets()
-  const { data, isRefetching, refetch } = useIdeas()
+  const { data } = useIdeas()
   const save = useSaveIdea()
   const update = useUpdateIdea()
   const del = useDeleteIdea()
@@ -31,10 +30,10 @@ export default function IdeasScreen() {
 
   const share = async () => {
     try {
-      const md = await fetchMarkdown('ideas', { lang: i18n.language === 'en' ? 'en' : 'zh-CN' })
+      const md = exportMarkdown('ideas', { lang: i18n.language === 'en' ? 'en' : 'zh-CN' })
       await Share.share({ title: t('ideas.title'), message: md })
     } catch (e) {
-      Alert.alert(t('mobile.exportMarkdown'), errorMessage(e, t('errors.network')))
+      Alert.alert(t('mobile.exportMarkdown'), e instanceof Error ? e.message : t('errors.unknown'))
     }
   }
   const actions = (i: Idea) =>
@@ -58,14 +57,6 @@ export default function IdeasScreen() {
           paddingBottom: 96,
           gap: 16,
         }}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={() => void refetch()}
-            colors={[p.primary]}
-            progressViewOffset={insets.top}
-          />
-        }
       >
         <View style={styles.head}>
           <Text style={[type.largeTitle, { color: p.text1, flex: 1 }]}>{t('ideas.title')}</Text>

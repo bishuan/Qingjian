@@ -3,24 +3,13 @@ import { NOTE_FILTERS, matchNote, noteCounts, type NoteFilter } from '@qingjian/
 import { router } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
+import { Alert, FlatList, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
 import { Icon } from '../../components/Icon'
 import { EmptyNotes, NoteCard, NoteSheet } from '../../components/notes'
 import { Chip } from '../../components/ui'
-import { errorMessage } from '../../lib/api'
-import { fetchMarkdown, useAnnotations, useDeleteAnnotation, useUpdateAnnotation } from '../../lib/notes'
+import { exportMarkdown, useAnnotations, useDeleteAnnotation, useUpdateAnnotation } from '../../lib/notes'
 import { passageHref } from '../../lib/passages'
 import { type, usePalette } from '../../theme'
 
@@ -29,7 +18,7 @@ export default function NotesScreen() {
   const { t, i18n } = useTranslation()
   const p = usePalette()
   const insets = useSafeAreaInsets()
-  const { data, isRefetching, refetch } = useAnnotations()
+  const { data } = useAnnotations()
   const update = useUpdateAnnotation()
   const del = useDeleteAnnotation()
   const [filter, setFilter] = useState<NoteFilter>('all')
@@ -40,10 +29,10 @@ export default function NotesScreen() {
 
   const share = async () => {
     try {
-      const md = await fetchMarkdown('annotations', { lang: i18n.language === 'en' ? 'en' : 'zh-CN' })
+      const md = exportMarkdown('annotations', { lang: i18n.language === 'en' ? 'en' : 'zh-CN' })
       await Share.share({ title: t('notes.title'), message: md })
     } catch (e) {
-      Alert.alert(t('mobile.exportMarkdown'), errorMessage(e, t('errors.network')))
+      Alert.alert(t('mobile.exportMarkdown'), e instanceof Error ? e.message : t('errors.unknown'))
     }
   }
   const actions = (a: Annotation) =>
@@ -66,14 +55,6 @@ export default function NotesScreen() {
           paddingBottom: 24,
           gap: 12,
         }}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={() => void refetch()}
-            colors={[p.primary]}
-            progressViewOffset={insets.top}
-          />
-        }
         ListHeaderComponent={
           <View style={{ gap: 12, marginBottom: 4 }}>
             <View style={styles.head}>

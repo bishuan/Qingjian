@@ -1,31 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { commandScript, parseMessage, readerDocument, type ReaderConfig } from './protocol'
+import { CHUNK_BYTES, commandScript, fromBase64, parseMessage, toBase64, type ReaderConfig } from './protocol'
 
 const cfg: ReaderConfig = {
-  fileUrl: '/api/books/b1/file',
-  token: 'tok',
+  file: 'file:///data/user/0/io.github.bishuan.qingjian/files/books/b1.epub',
   format: 'epub',
+  name: '呐喊.epub',
   lastLocation: 'epubcfi(/6/2!/4/1:0)',
   theme: { name: 'sepia', fontSize: 19, font: 'serif', spacing: 'standard' },
 }
 
 describe('reader protocol', () => {
-  it('fills the configuration into the page', () => {
-    const html = readerDocument('<script>/*__QJ_CONFIG__*/</script>', cfg)
-    const json = /window\.__QJ__ = (.*);<\/script>/.exec(html)?.[1]
-    expect(JSON.parse(json!)).toEqual(cfg)
-  })
-  it('cannot be broken out of the inline script', () => {
-    const html = readerDocument('<script>/*__QJ_CONFIG__*/</script>', {
-      ...cfg,
-      lastLocation: '</script><script>alert(1)</script><!--',
-    })
-    expect(html.match(/<\/script>/g)).toHaveLength(1)
-    expect(html).not.toContain('<!--')
-  })
-  it('keeps $ patterns in values literal', () => {
-    const html = readerDocument('/*__QJ_CONFIG__*/', { ...cfg, token: "$&$'$`" })
-    expect(html).toContain("$&$'$`")
+  it('opens a local book with a command once the page has booted', () => {
+    expect(parseMessage('{"type":"boot"}')).toEqual({ type: 'boot' })
+    const script = commandScript({ type: 'open', config: { ...cfg, lastLocation: '</script>"\'' } })
+    const arg = /__qjCommand\((.*)\); true;$/.exec(script)?.[1]
+    expect(JSON.parse(arg!)).toEqual({ type: 'open', config: { ...cfg, lastLocation: '</script>"\'' } })
   })
   it('parses only well-formed messages', () => {
     expect(parseMessage('{"type":"menu"}')).toEqual({ type: 'menu' })
@@ -55,13 +44,16 @@ describe('reader protocol', () => {
     expect(script).toContain('"note":true')
     expect(commandScript({ type: 'clearSelection' })).toContain('{"type":"clearSelection"}')
   })
-  it('passes a passage to flash in the configuration', () => {
-    const html = readerDocument('<script>/*__QJ_CONFIG__*/</script>', { ...cfg, flash: 'epubcfi(/6/4!/4/2)' })
-    expect(html).toContain('"flash":"epubcfi(/6/4!/4/2)"')
-  })
   it('builds command scripts', () => {
     expect(commandScript({ type: 'goTo', target: 'ch1.xhtml#a' })).toBe(
       'window.__qjCommand && window.__qjCommand({"type":"goTo","target":"ch1.xhtml#a"}); true;',
     )
+  })
+  it('streams files in whole base64 chunks when the page cannot read them', () => {
+    expect(CHUNK_BYTES % 3).toBe(0)
+    const bytes = new Uint8Array(100_000).map((_, i) => (i * 7) % 256)
+    const parts = [bytes.subarray(0, 30_000), bytes.subarray(30_000)].map((b) => toBase64(b))
+    const back = parts.map((p) => fromBase64(p))
+    expect(Buffer.concat(back)).toEqual(Buffer.from(bytes))
   })
 })

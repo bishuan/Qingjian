@@ -1,61 +1,93 @@
-import type { Book, BookDetail } from '@qingjian/api'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { unwrap, useApi } from './api'
+/**
+ * React Query hooks over the local library (SQLite on the phone). Queries
+ * never touch the network: the App works the same in airplane mode.
+ */
+import type { Book } from '@qingjian/api'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { lib } from './db/expo'
+import type { LocalBook } from './db/repo'
+import { docUri } from './library/files'
+import { deleteBookFiles, useImports } from './library/importer'
 import type { ProgressBody } from './progress'
-import { useSession } from './session'
 
 export const keys = {
   books: ['books'] as const,
   book: (id: string) => ['book', id] as const,
   pages: (id: string) => ['pages', id] as const,
-  me: ['me'] as const,
+  stats: ['stats'] as const,
+}
+
+/** Shelf, book and stats queries see library changes made outside React Query (imports, sync). */
+export function refreshLibrary(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: keys.books })
+  void qc.invalidateQueries({ queryKey: ['book'] })
+  void qc.invalidateQueries({ queryKey: keys.stats })
+  void qc.invalidateQueries({ queryKey: ['annotations'] })
+  void qc.invalidateQueries({ queryKey: ['ideas'] })
 }
 
 export function useBooks() {
-  const api = useApi()
-  const server = useSession((s) => s.server)
-  return useQuery({ queryKey: [...keys.books, server], queryFn: () => unwrap(api.GET('/api/books')) })
-}
-
-export function useBook(id: string) {
-  const api = useApi()
+  const version = useImports((s) => s.version)
   return useQuery({
-    queryKey: keys.book(id),
-    queryFn: () => unwrap(api.GET('/api/books/{id}', { params: { path: { id } } })),
+    queryKey: [...keys.books, version],
+    queryFn: async (): Promise<{ books: LocalBook[] }> => ({ books: lib().books() }),
     staleTime: 0,
   })
 }
 
-export function usePages(id: string, enabled = true) {
-  const api = useApi()
+export class MissingBookError extends Error {
+  constructor(id: string) {
+    super(`book ${id} is not in the library`)
+    this.name = 'MissingBookError'
+  }
+}
+
+export function useBook(id: string) {
+  return useQuery({
+    queryKey: keys.book(id),
+    queryFn: async (): Promise<LocalBook> => {
+      const b = lib().book(id)
+      if (!b) throw new MissingBookError(id)
+      return b
+    },
+    staleTime: 0,
+    retry: false,
+  })
+}
+
+export interface LocalPage {
+  index: number
+  width: number
+  height: number
+  chapter: number
+  uri: string
+}
+
+/** A comic's pages (file:// URIs) and episodes. */
+export function usePages(id: string) {
   return useQuery({
     queryKey: keys.pages(id),
-    queryFn: () => unwrap(api.GET('/api/books/{id}/pages', { params: { path: { id } } })),
+    queryFn: async () => {
+      const { pages, chapters } = lib().comicLayout(id)
+      if (!pages.length) throw new MissingBookError(id)
+      return {
+        pages: pages.map((p): LocalPage => ({ ...p, uri: docUri(p.file) })),
+        chapters,
+      }
+    },
     staleTime: Infinity,
-    enabled,
+    retry: false,
   })
 }
 
-export function useMe() {
-  const api = useApi()
-  return useQuery({
-    queryKey: keys.me,
-    queryFn: () => unwrap(api.GET('/api/auth/me')),
-    staleTime: 5 * 60_000,
-  })
-}
-
-/** PUT /api/books/{id}/progress; the shelf refreshes afterwards. */
+/** Saves the reading position locally; the shelf refreshes afterwards. */
 export function useSaveProgress(id: string) {
-  const api = useApi()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: ProgressBody) =>
-      unwrap(api.PUT('/api/books/{id}/progress', { params: { path: { id } }, body })),
-    // Reopening the book must start where it was left, even before the save
-    // round-trips (as on the Web).
+    mutationFn: async (body: ProgressBody) => lib().saveProgress(id, body),
+    // Reopening the book must start where it was left.
     onMutate: (body) => {
-      qc.setQueryData(keys.book(id), (old: BookDetail | undefined) =>
+      qc.setQueryData(keys.book(id), (old: LocalBook | undefined) =>
         old
           ? {
               ...old,
@@ -63,7 +95,7 @@ export function useSaveProgress(id: string) {
                 locator: body.locator,
                 percent: body.percent,
                 chapter: body.chapter,
-                finished: old.progress?.finished ?? false,
+                finished: body.percent >= 0.999,
                 updatedAt: body.updatedAt,
               },
             }
@@ -72,23 +104,47 @@ export function useSaveProgress(id: string) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.books })
+      void qc.invalidateQueries({ queryKey: keys.stats })
+    },
+  })
+}
+
+/** Records that a book was opened (the shelf lists recent books first). */
+export const markOpened = (id: string): void => lib().markOpened(id)
+
+/** What the reader learned about a book after import (a PDF's cover, its page count). */
+export function useUpdateBook(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (patch: Parameters<ReturnType<typeof lib>['updateBook']>[1]) =>
+      lib().updateBook(id, patch),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.books })
       void qc.invalidateQueries({ queryKey: keys.book(id) })
     },
   })
 }
 
-/** Admin: take a book off the shelf (F-SH-09). */
+/** Takes a book off the shelf and deletes its files (F-SH-09). */
 export function useDeleteBook() {
-  const api = useApi()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => unwrap(api.DELETE('/api/books/{id}', { params: { path: { id } } })),
+    mutationFn: async (id: string) => {
+      const b = lib().deleteBook(id)
+      if (b) deleteBookFiles(b)
+      return b
+    },
     onSuccess: (_, id) => {
       qc.removeQueries({ queryKey: keys.book(id) })
+      qc.removeQueries({ queryKey: keys.pages(id) })
       qc.setQueriesData<{ books: Book[] }>({ queryKey: keys.books }, (old) =>
         old ? { ...old, books: old.books.filter((b) => b.id !== id) } : old,
       )
-      void qc.invalidateQueries({ queryKey: keys.books })
+      refreshLibrary(qc)
     },
   })
+}
+
+export function useReadingStats() {
+  return useQuery({ queryKey: keys.stats, queryFn: async () => lib().readingStats(), staleTime: 0 })
 }

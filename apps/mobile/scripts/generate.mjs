@@ -1,15 +1,22 @@
 #!/usr/bin/env node
-// Generates the App's build-time sources into src/generated/ (git-ignored):
+// Generates the App's build-time files:
 //
-//   reader-html.ts  the standalone reading page: reader-web/main.ts with
-//                   @qingjian/reader and the pinned foliate-js bundled into a
-//                   single HTML file. foliate-js gets the same FOLIATE_PATCHES
-//                   as the Web build (the foliate() Vite plugin's transform).
-//   icons.ts        the design-system line icons (apps/web/src/assets/icons).
+//   build/android-assets/qingjian/   copied into the APK's assets by the
+//                                    with-android-assets config plugin:
+//     reader.html                    the offline reading page: reader-web/main.ts
+//                                    with @qingjian/reader, the pinned foliate-js
+//                                    (with the Web build's FOLIATE_PATCHES) and
+//                                    pdf.js bundled into one HTML file
+//     foliate/vendor/pdfjs/          pdf.js data: CMaps and standard fonts (from
+//                                    foliate-js), wasm decoders and ICC profiles
+//                                    (from the matching pdfjs-dist)
+//   src/generated/icons.ts           the design-system line icons (apps/web/src/assets/icons)
+//   src/generated/reader-page.ts     the reading page's hash (asset cache key and log line)
 //
 //   node scripts/generate.mjs [--if-missing]
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
@@ -17,21 +24,26 @@ import { FOLIATE_DIR, foliate } from '@qingjian/reader/vite'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = join(ROOT, 'src/generated')
+const ASSETS = join(ROOT, 'build/android-assets/qingjian')
 const ICONS = join(ROOT, '../web/src/assets/icons')
+const PDFJS_DIST = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
 
 if (
   process.argv.includes('--if-missing') &&
-  existsSync(join(OUT, 'reader-html.ts')) &&
-  existsSync(join(OUT, 'icons.ts'))
+  existsSync(join(ASSETS, 'reader.html')) &&
+  existsSync(join(OUT, 'icons.ts')) &&
+  existsSync(join(OUT, 'reader-page.ts'))
 ) {
   process.exit(0)
 }
 mkdirSync(OUT, { recursive: true })
+rmSync(ASSETS, { recursive: true, force: true })
+mkdirSync(ASSETS, { recursive: true })
 
 /**
- * The reader opens PDFs through its own pdf.js adapter (src/pdf.ts loads
- * pdf.js from the server's /foliate/ copy), so foliate-js' pdf.js, which
- * imports the 800 kB pdf.js build with a top-level await, is never used.
+ * PDFs open through @qingjian/reader's own pdf.js adapter (src/pdf.ts, with
+ * the pdf.js bundled here), so foliate-js' pdf.js, which imports its vendored
+ * pdf.js build with a top-level await, is never used.
  */
 const noFoliatePDF = {
   name: 'qingjian-no-foliate-pdf',
@@ -53,15 +65,17 @@ const result = await build({
   logLevel: 'warn',
   plugins: [noFoliatePDF, foliate({ copy: false })],
   resolve: { alias: { 'foliate-js': FOLIATE_DIR } },
-  // zip.js sets its (unused: web workers are off in foliate-js) base URI from
-  // import.meta.url, which an inline classic script does not have.
+  // zip.js and pdf.js read import.meta.url (for workers this page never
+  // starts); an inline classic script does not have it.
   define: { 'import.meta.url': 'document.baseURI' },
   build: {
     write: false,
     emptyOutDir: false,
-    target: 'es2022',
+    // Old Android WebViews (Chrome 113): no newer syntax in the page.
+    target: 'chrome113',
     minify: process.env.QJ_READER_MINIFY !== '0',
     sourcemap: false,
+    chunkSizeWarningLimit: 8192,
     lib: { entry: join(ROOT, 'reader-web/main.ts'), formats: ['iife'], name: 'QingjianReader' },
   },
 })
@@ -71,14 +85,26 @@ if (chunks.length !== 1)
   throw new Error(`expected one bundle, got ${chunks.map((c) => c.fileName).join(', ')}`)
 const js = chunks[0].code.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--')
 const template = readFileSync(join(ROOT, 'reader-web/template.html'), 'utf8')
-if (!template.includes('/*__QJ_CONFIG__*/') || !template.includes('/*__QJ_READER__*/'))
-  throw new Error('reader-web/template.html lost its placeholders')
+if (!template.includes('/*__QJ_READER__*/')) throw new Error('reader-web/template.html lost its placeholder')
 const html = template.replace('/*__QJ_READER__*/', () => js)
 const hash = createHash('sha256').update(html).digest('hex').slice(0, 12)
+writeFileSync(join(ASSETS, 'reader.html'), html)
+
+// pdf.js data, where @qingjian/reader looks for it (<foliate base>vendor/pdfjs/).
+const PDF_DATA = join(ASSETS, 'foliate/vendor/pdfjs')
+const copy = (from, to) =>
+  cpSync(from, to, { recursive: true, filter: (p) => !p.endsWith('.map') && !p.endsWith('.d.mts') })
+copy(join(FOLIATE_DIR, 'vendor/pdfjs/cmaps'), join(PDF_DATA, 'cmaps'))
+copy(join(FOLIATE_DIR, 'vendor/pdfjs/standard_fonts'), join(PDF_DATA, 'standard_fonts'))
+copy(join(PDFJS_DIST, 'wasm'), join(PDF_DATA, 'wasm'))
+copy(join(PDFJS_DIST, 'iccs'), join(PDF_DATA, 'iccs'))
+
 writeFileSync(
-  join(OUT, 'reader-html.ts'),
-  `// Generated by scripts/generate.mjs — do not edit.\nexport const READER_HASH = '${hash}'\nexport const READER_HTML = ${JSON.stringify(html)}\n`,
+  join(OUT, 'reader-page.ts'),
+  `// Generated by scripts/generate.mjs — do not edit.\nexport const READER_HASH = '${hash}'\n`,
 )
+// The page used to be embedded in the JS bundle; drop a stale copy.
+rmSync(join(OUT, 'reader-html.ts'), { force: true })
 
 const icons = {}
 for (const f of readdirSync(ICONS).sort()) {
@@ -92,4 +118,6 @@ writeFileSync(
   join(OUT, 'icons.ts'),
   `// Generated by scripts/generate.mjs — do not edit.\nexport const ICONS: Record<string, string> = ${JSON.stringify(icons, null, 2)}\n`,
 )
-console.log(`reader page ${(html.length / 1024).toFixed(0)} kB (${hash}), ${Object.keys(icons).length} icons`)
+console.log(
+  `reader page ${(html.length / 1024).toFixed(0)} kB (${hash}) + pdf.js data, ${Object.keys(icons).length} icons`,
+)

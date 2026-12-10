@@ -79,6 +79,19 @@ export const FOLIATE_PATCHES = {
       '        requestAnimationFrame(() =>\n            this.#background.style.background = getBackground(this.#view.document))',
       '        requestAnimationFrame(() => {\n            if (this.#view?.loaded) this.#background.style.background = getBackground(this.#view.document)\n        })',
     ],
+    // An embedder can take over loading a section into its iframe: the
+    // Android App's reading page does when the blob: frames of its file://
+    // page turn out cross-origin (apps/mobile/reader-web/frames.ts).
+    [
+      '            }, { once: true })\n            this.#iframe.src = src\n',
+      '            }, { once: true })\n            if (globalThis.__foliateLoadFrame) globalThis.__foliateLoadFrame(this.#iframe, src)\n            else this.#iframe.src = src\n',
+    ],
+  ],
+  'fixed-layout.js': [
+    [
+      '            }, { once: true })\n            iframe.src = src\n',
+      '            }, { once: true })\n            if (globalThis.__foliateLoadFrame) globalThis.__foliateLoadFrame(iframe, src)\n            else iframe.src = src\n',
+    ],
   ],
 }
 

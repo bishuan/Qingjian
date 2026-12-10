@@ -1,9 +1,7 @@
-import { urls } from '@qingjian/api'
 import {
   defaultMode,
   episodeOf,
   pageLabel,
-  pageWidthFor,
   preloadPages,
   tapAction,
   type Episode,
@@ -19,7 +17,6 @@ import {
   ActivityIndicator,
   AppState,
   BackHandler,
-  PixelRatio,
   Pressable,
   StyleSheet,
   Text,
@@ -32,8 +29,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon } from '../../components/Icon'
 import { Button } from '../../components/ui'
 import { comicProgress, comicResumePage, readSeconds, shownPercent } from '../../lib/progress'
-import { useBook, usePages, useSaveProgress } from '../../lib/queries'
-import { authHeaders, useSession } from '../../lib/session'
+import { markOpened, useBook, usePages, useSaveProgress } from '../../lib/queries'
 import { useSettings } from '../../lib/settings'
 import { comicBackground, radius, type } from '../../theme'
 
@@ -41,38 +37,33 @@ const MODES: ReadMode[] = ['scroll', 'ltr', 'rtl']
 /** Pages kept rendered on each side of the current one in paged mode. */
 const WINDOW = 3
 
-/** Comic reader (PRD §4.8, DRD §7.7): native paging (翻页 / 日漫) and a vertical strip (条漫). */
+/**
+ * Comic reader (PRD §4.8, DRD §7.7): native paging (翻页 / 日漫) and a
+ * vertical strip (条漫) over the page images extracted on import.
+ */
 export default function ComicScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { t } = useTranslation()
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
-  const server = useSession((s) => s.server) ?? ''
-  const token = useSession((s) => s.token)
   const { comicModes, setComicMode, deviceId } = useSettings()
   const { data: book, error: bookError, isFetchedAfterMount } = useBook(id)
   const { data: layout, error: pagesError } = usePages(id)
   const save = useSaveProgress(id)
+  useEffect(() => markOpened(id), [id])
 
   const pages = useMemo(() => layout?.pages ?? [], [layout])
   const count = pages.length
   const episodes: Episode[] = useMemo(
-    () =>
-      (layout?.chapters ?? []).map((c) => ({
-        title: c.title,
-        start: Number(c.href) || 0,
-        pageCount: c.pageCount,
-      })),
+    () => (layout?.chapters ?? []).map((c) => ({ title: c.title, start: c.start, pageCount: c.pageCount })),
     [layout],
   )
   const auto = useMemo(
-    () => defaultMode({ direction: layout?.direction, lang: book?.lang, pages }),
-    [layout, book?.lang, pages],
+    () => defaultMode({ direction: book?.direction, lang: book?.lang, pages }),
+    [book?.direction, book?.lang, pages],
   )
   const mode: ReadMode = comicModes[id] ?? auto
-  const headers = useMemo(() => authHeaders(token), [token])
-  const imageWidth = pageWidthFor(width, PixelRatio.get())
-  const pageUrl = useCallback((n: number) => urls.page(id, n, imageWidth, server), [id, imageWidth, server])
+  const pageUrl = useCallback((n: number) => pages[n]?.uri ?? '', [pages])
 
   const [page, setPage] = useState<number | null>(null)
   const [menu, setMenu] = useState(false)
@@ -82,12 +73,12 @@ export default function ComicScreen() {
   }, [book, isFetchedAfterMount, layout, page])
   const cur = page ?? 0
 
-  // Preload the next pages (技术方案 §6.2: 5 ahead) into the disk cache.
+  // Decode the next pages ahead (技术方案 §6.2: 5 ahead) so turning is instant.
   useEffect(() => {
     if (page === null || !count) return
     const next = preloadPages(page, count).map(pageUrl)
-    if (next.length) void Image.prefetch(next, { cachePolicy: 'disk', headers })
-  }, [page, count, pageUrl, headers])
+    if (next.length) void Image.prefetch(next, { cachePolicy: 'memory' })
+  }, [page, count, pageUrl])
 
   // Progress: save a moment after the page settles; flush on leave / background.
   const since = useRef(Date.now())
@@ -170,10 +161,10 @@ export default function ComicScreen() {
 
   const image = (n: number, style: object) => (
     <Image
-      source={{ uri: pageUrl(n), headers }}
+      source={{ uri: pageUrl(n) }}
       style={style}
       contentFit="contain"
-      cachePolicy="disk"
+      cachePolicy="memory"
       recyclingKey={`${id}-${n}`}
       accessibilityLabel={t('comic.pages', { pages: n + 1, total: count })}
     />
