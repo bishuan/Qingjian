@@ -38,18 +38,35 @@ export function readerTitle(title: string | undefined, chapter: string | undefin
   return c && c !== t ? [t, c].filter(Boolean).join(' · ') : t
 }
 
+/** DRD §11 time format as an i18n key (`time.<key>`) and its values. */
+export function relativeTimeParts(
+  ms: number,
+  now = Date.now(),
+): { key: 'justNow' | 'today' | 'yesterday' | 'date'; time: string; month: number; day: number } {
+  const d = new Date(ms)
+  const n = new Date(now)
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const parts = { time, month: d.getMonth() + 1, day: d.getDate() }
+  if (now - ms < 60_000) return { key: 'justNow', ...parts }
+  if (d.toDateString() === n.toDateString()) return { key: 'today', ...parts }
+  if (d.toDateString() === new Date(now - 86_400_000).toDateString()) return { key: 'yesterday', ...parts }
+  return { key: 'date', ...parts }
+}
+
 /** DRD §11 time format: 刚刚 / 今天 14:32 / 昨天 / 12月8日. */
 export function relativeTime(ms: number, now = Date.now()): string {
   if (!ms) return ''
-  const d = new Date(ms)
-  const n = new Date(now)
-  if (now - ms < 60_000) return '刚刚'
-  const sameDay = d.toDateString() === n.toDateString()
-  if (sameDay)
-    return `今天 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  const y = new Date(now - 86_400_000)
-  if (d.toDateString() === y.toDateString()) return '昨天'
-  return `${d.getMonth() + 1}月${d.getDate()}日`
+  const p = relativeTimeParts(ms, now)
+  switch (p.key) {
+    case 'justNow':
+      return '刚刚'
+    case 'today':
+      return `今天 ${p.time}`
+    case 'yesterday':
+      return '昨天'
+    default:
+      return `${p.month}月${p.day}日`
+  }
 }
 
 /** Local calendar date YYYY-MM-DD (reading stats are per local day). */

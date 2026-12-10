@@ -1,6 +1,17 @@
 import './polyfills'
-export { Reader, pageFraction, startFraction } from './reader'
-export type { Location, OpenOptions, ReaderEvents, ReaderOptions, Spread, TOCItem, Zoom } from './reader'
+export { Reader, drawMarker, markerRects, normalizeQuote, pageFraction, startFraction } from './reader'
+export type {
+  HighlightMark,
+  Location,
+  OpenOptions,
+  ReaderEvents,
+  ReaderOptions,
+  Rect,
+  Spread,
+  TextSelection,
+  TOCItem,
+  Zoom,
+} from './reader'
 export { coverFromPDFFile, loadPDFJS, openPDF, renderPDFCover, type PDFDocument } from './pdf'
 export {
   DEFAULT_THEME,

@@ -5,6 +5,8 @@ import {
   clampFontSize,
   injectCSP,
   isHTMLType,
+  markerRects,
+  normalizeQuote,
   pageFraction,
   startFraction,
   themeCSS,
@@ -82,5 +84,20 @@ describe('startFraction (reflowable)', () => {
     expect(startFraction([0, 1000, 1000], 2, 0)).toBe(0.5)
     expect(startFraction([], 0, 0)).toBe(0)
     expect(startFraction(sizes, 9, 0)).toBe(0)
+  })
+})
+
+describe('highlights', () => {
+  it('fills the lower 45% of each line box (marker)', () => {
+    const rects = [
+      { left: 10, top: 100, width: 200, height: 20 },
+      { left: 10, top: 130, width: 0, height: 20 },
+    ] as DOMRectReadOnly[]
+    expect(markerRects(rects)).toEqual([{ left: 10, top: 111, width: 200, height: 9 }])
+  })
+  it('normalizes selected text into a quote', () => {
+    expect(normalizeQuote('  其实地上\n  本没有路，\n\n\n走的人多了  ')).toBe('其实地上 本没有路，\n走的人多了')
+    expect(normalizeQuote('x'.repeat(9000))).toHaveLength(8000)
+    expect(normalizeQuote(' \n ')).toBe('')
   })
 })

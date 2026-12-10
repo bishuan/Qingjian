@@ -36,6 +36,8 @@ export interface Tokens {
   light: ThemeColours
   dark: Record<string, string> & { primary: string; 'on-primary': string; 'ai-line': string }
   brand: Record<'50' | '100' | '500' | '600' | '700', string>
+  /** 划线 colours (marker highlights in the book, swatches in the UI). */
+  highlightColors: Record<'teal' | 'amber' | 'blue' | 'rose', string>
   aiGradient: [string, string]
   iconGradient: [string, string, string]
   glass: Record<'light' | 'dark', GlassRecipe>

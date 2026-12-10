@@ -13,6 +13,9 @@ describe('tokens → CSS', () => {
   it('emits the celadon brand scale, AI gradient and glass recipe', () => {
     expect(css).toContain('--brand-500: #5A9E96;')
     expect(css).toContain('--brand-600: #3A7D77;')
+    expect(css).toContain('--hl-teal: #5A9E96;')
+    expect(css).toContain('--sticky: #FFF6D6;')
+    expect(css).toMatch(/\.dark \{[^}]*--sticky: #3A3424;/)
     expect(css).toContain('--ai-1: #6FB3A8;')
     expect(css).toContain('--ai-2: #8FA3D6;')
     expect(css).toContain('--glass-bg: rgba(255,255,255,.40);')

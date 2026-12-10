@@ -48,6 +48,10 @@ export interface FoliateView extends HTMLElement {
   goLeft(): Promise<void>
   goRight(): Promise<void>
   close(): void
+  getCFI?(index: number, range: Range): string
+  resolveCFI?(cfi: string): { index: number; anchor?: unknown }
+  addAnnotation?(annotation: { value: string }, remove?: boolean): Promise<unknown>
+  deleteAnnotation?(annotation: { value: string }): Promise<unknown>
 }
 
 /** Loads foliate-js from `base` (served by the `foliate()` Vite plugin). */

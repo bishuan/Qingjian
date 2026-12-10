@@ -1,6 +1,15 @@
 import type { Book } from '@qingjian/api'
 import { describe, expect, it } from 'vitest'
-import { badgeOf, coverColors, greetingKey, localDay, matchFilter, readerTitle, relativeTime } from './format'
+import {
+  badgeOf,
+  coverColors,
+  greetingKey,
+  localDay,
+  matchFilter,
+  readerTitle,
+  relativeTime,
+  relativeTimeParts,
+} from './format'
 
 const book = (p: Partial<Book>): Book =>
   ({
@@ -42,6 +51,12 @@ describe('format helpers', () => {
     expect(relativeTime(new Date(2026, 11, 9, 9, 5).getTime(), now)).toBe('今天 09:05')
     expect(relativeTime(new Date(2026, 11, 8, 9, 5).getTime(), now)).toBe('昨天')
     expect(relativeTime(new Date(2026, 10, 3).getTime(), now)).toBe('11月3日')
+    expect(relativeTimeParts(new Date(2026, 11, 9, 9, 5).getTime(), now)).toEqual({
+      key: 'today',
+      time: '09:05',
+      month: 12,
+      day: 9,
+    })
     expect(localDay(new Date(2026, 0, 2))).toBe('2026-01-02')
   })
   it('derives badges and stable cover colours', () => {

@@ -28,6 +28,36 @@ export interface Location {
   minutesLeftInSection: number
 }
 
+/** A box in the reader container's coordinates (CSS px). */
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Text the reader selected in the book. */
+export interface TextSelection {
+  text: string
+  /** EPUB CFI range of the selection. */
+  cfi: string
+  /** TOC label where the selection is. */
+  chapter: string
+  /** 0..1 through the book (orders notes). */
+  fraction: number
+  /** Where the selection is, for placing a toolbar. */
+  rect: Rect
+}
+
+/** A highlight drawn in the book (marker style, DRD §7.3.3). */
+export interface HighlightMark {
+  cfi: string
+  /** CSS colour of the marker. */
+  color: string
+  /** Has a note: also drawn with a dashed reference line. */
+  note?: boolean
+}
+
 export interface ReaderEvents {
   relocate: Location
   load: { index: number }
@@ -35,7 +65,10 @@ export interface ReaderEvents {
   tap: { x: number; y: number }
   /** A key pressed while focus is inside the book iframe. */
   key: { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }
-  select: { text: string; cfi: string | null }
+  /** The selection settled (null: it was cleared). */
+  select: TextSelection | null
+  /** A drawn highlight was clicked or tapped. */
+  mark: { cfi: string; rect: Rect }
 }
 
 export interface OpenOptions {
@@ -86,6 +119,14 @@ export class Reader {
   #raw: { index: number; fraction?: number; size?: number } | null = null
   #zoom: Zoom = 'fit-page'
   #spread: Spread = 'auto'
+  /** Highlights to draw, by CFI. */
+  #marks = new Map<string, HighlightMark>()
+  /** CFI being flashed after a jump (F-NT-04). */
+  #flash: string | null = null
+  #flashTimer: ReturnType<typeof setTimeout> | undefined
+  /** Set when a click hit a highlight, so it is not also a tap. */
+  #markHit = false
+  #selectTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(container: HTMLElement, opts: ReaderOptions = {}) {
     this.element = container
@@ -154,6 +195,21 @@ export class Reader {
     view.addEventListener('load', (e: Event) =>
       this.#onLoad((e as CustomEvent<{ doc: Document; index: number }>).detail),
     )
+    // Highlights: foliate asks for each section's annotations when it renders
+    // the section, and asks us how to draw each one.
+    view.addEventListener('create-overlay', (e: Event) =>
+      this.#onOverlay((e as CustomEvent<{ index: number }>).detail.index),
+    )
+    view.addEventListener('draw-annotation', (e: Event) =>
+      this.#onDraw((e as CustomEvent<DrawDetail>).detail),
+    )
+    view.addEventListener('show-annotation', (e: Event) => {
+      const { value, range } = (e as CustomEvent<{ value: string; range: Range }>).detail
+      if (!this.#marks.has(value)) return
+      this.#markHit = true
+      const rect = this.#rectOf(range)
+      if (rect) this.#emit('mark', { cfi: value, rect })
+    })
     this.#applyLayout()
     this.#applyTheme()
     this.#applyZoom()
@@ -271,7 +327,54 @@ export class Reader {
     this.#applyLayout()
   }
 
+  /**
+   * Replaces the highlights drawn in the book. Sections that are not rendered
+   * get theirs when they are (foliate's create-overlay).
+   */
+  setHighlights(marks: HighlightMark[]): void {
+    const next = new Map(marks.map((m) => [m.cfi, m]))
+    const view = this.#view
+    for (const [cfi, old] of this.#marks) {
+      const m = next.get(cfi)
+      if (!m) void view?.deleteAnnotation?.({ value: cfi })?.catch(noop)
+      else if (m.color === old.color && !!m.note === !!old.note) next.delete(cfi)
+    }
+    const changed = [...next.values()]
+    this.#marks = new Map(marks.map((m) => [m.cfi, m]))
+    for (const m of changed) void view?.addAnnotation?.({ value: m.cfi })?.catch(noop)
+  }
+
+  get highlights(): HighlightMark[] {
+    return [...this.#marks.values()]
+  }
+
+  /** Goes to a passage and makes it blink for 1.4 s (F-NT-04). */
+  async flash(cfi: string): Promise<void> {
+    const view = this.#view
+    if (!view) return
+    await view.goTo(cfi)
+    clearTimeout(this.#flashTimer)
+    this.#flash = cfi
+    await view.addAnnotation?.({ value: cfi })?.catch(noop)
+    this.#flashTimer = setTimeout(() => {
+      if (this.#flash !== cfi) return
+      this.#flash = null
+      const p = this.#marks.has(cfi)
+        ? view.addAnnotation?.({ value: cfi })
+        : view.deleteAnnotation?.({ value: cfi })
+      void p?.catch(noop)
+    }, FLASH_MS)
+  }
+
+  /** Clears the selection in every rendered section. */
+  clearSelection(): void {
+    clearTimeout(this.#selectTimer)
+    for (const { doc } of this.#view?.renderer?.getContents?.() ?? []) doc.getSelection()?.removeAllRanges()
+  }
+
   close(): void {
+    clearTimeout(this.#flashTimer)
+    clearTimeout(this.#selectTimer)
     this.#view?.close()
     this.#view?.remove()
     this.#view = null
@@ -350,18 +453,214 @@ export class Reader {
       const fr = frame?.getBoundingClientRect()
       const x = (fr ? fr.left : box.left) + e.clientX - box.left
       const y = (fr ? fr.top : box.top) + e.clientY - box.top
-      this.#emit('tap', { x: box.width ? x / box.width : 0.5, y: box.height ? y / box.height : 0.5 })
+      // foliate hit-tests highlights in a click listener added after this one;
+      // a click on a highlight opens it instead of turning the page.
+      this.#markHit = false
+      setTimeout(() => {
+        if (this.#markHit) return
+        this.#emit('tap', { x: box.width ? x / box.width : 0.5, y: box.height ? y / box.height : 0.5 })
+      }, 0)
     })
     doc.addEventListener('keydown', (e: KeyboardEvent) =>
       this.#emit('key', { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey }),
     )
-    doc.addEventListener('selectionchange', () => {
-      const sel = doc.getSelection()
-      const text = sel?.toString().trim() ?? ''
-      if (text) this.#emit('select', { text, cfi: null })
+    // The selection is reported once it settles: after the mouse / finger is
+    // lifted, or a moment after the last change (Android selection handles).
+    let down = false
+    const settle = (delay: number) => {
+      clearTimeout(this.#selectTimer)
+      this.#selectTimer = setTimeout(() => {
+        if (!down) this.#emitSelection(doc, index)
+      }, delay)
+    }
+    doc.addEventListener('pointerdown', () => {
+      down = true
     })
+    doc.addEventListener('pointerup', () => {
+      down = false
+      settle(10)
+    })
+    doc.addEventListener('pointercancel', () => {
+      down = false
+      settle(SELECT_SETTLE_MS)
+    })
+    doc.addEventListener('selectionchange', () => settle(SELECT_SETTLE_MS))
     this.#emit('load', { index })
   }
+
+  #emitSelection(doc: Document, index: number): void {
+    const sel = doc.getSelection()
+    const range = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null
+    const text = range ? normalizeQuote(sel!.toString()) : ''
+    if (!range || !text) {
+      this.#emit('select', null)
+      return
+    }
+    let cfi = ''
+    try {
+      cfi = this.#view?.getCFI?.(index, range) ?? ''
+    } catch (e) {
+      console.warn('selection cfi', e)
+    }
+    const rect = this.#rectOf(range)
+    if (!cfi || !rect) return
+    this.#emit('select', {
+      text,
+      cfi,
+      chapter: this.#location?.chapter ?? '',
+      fraction: this.#location?.fraction ?? 0,
+      rect,
+    })
+  }
+
+  /** A range's bounding box in the container's coordinates. */
+  #rectOf(range: Range): Rect | null {
+    const doc = range.startContainer.ownerDocument
+    const frame = doc?.defaultView?.frameElement as HTMLElement | null | undefined
+    const r = range.getBoundingClientRect()
+    if (!frame || (!r.width && !r.height)) return null
+    const box = this.element.getBoundingClientRect()
+    const fr = frame.getBoundingClientRect()
+    // Pages inside a scaled frame (zoomed PDF) report unscaled boxes.
+    const scale = frame.offsetWidth ? fr.width / frame.offsetWidth : 1
+    return {
+      x: fr.left - box.left + r.left * scale,
+      y: fr.top - box.top + r.top * scale,
+      width: r.width * scale,
+      height: r.height * scale,
+    }
+  }
+
+  #onOverlay(index: number): void {
+    const view = this.#view
+    if (!view) return
+    for (const cfi of this.#marks.keys()) {
+      if (sectionOf(view, cfi) === index) void view.addAnnotation?.({ value: cfi })?.catch(noop)
+    }
+    if (this.#flash && sectionOf(view, this.#flash) === index)
+      void view.addAnnotation?.({ value: this.#flash })?.catch(noop)
+  }
+
+  #onDraw({ draw, annotation }: DrawDetail): void {
+    const cfi = annotation.value
+    if (this.#flash === cfi) {
+      draw(drawFlash, { color: this.#marks.get(cfi)?.color ?? FLASH_COLOR })
+      return
+    }
+    const m = this.#marks.get(cfi)
+    if (m) draw(drawMarker, { color: m.color, note: !!m.note })
+  }
+}
+
+interface DrawDetail {
+  draw(
+    fn: (rects: DOMRectList, opts: Record<string, unknown>) => SVGElement,
+    opts: Record<string, unknown>,
+  ): void
+  annotation: { value: string }
+}
+
+const noop = () => {}
+const FLASH_MS = 1400
+const FLASH_COLOR = '#5A9E96'
+const SELECT_SETTLE_MS = 350
+const SVG = 'http://www.w3.org/2000/svg'
+
+/** The section index a CFI points into, or -1. */
+function sectionOf(view: FoliateView, cfi: string): number {
+  try {
+    return view.resolveCFI?.(cfi)?.index ?? -1
+  } catch {
+    return -1
+  }
+}
+
+/**
+ * Collapses runs of whitespace in selected text (line breaks inside a
+ * paragraph come from the markup) but keeps paragraph breaks.
+ */
+export function normalizeQuote(text: string): string {
+  return text
+    .split(/\n\s*\n+/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 8000)
+}
+
+/**
+ * Marker highlight: the lower 45% of each line box is filled (DRD §7.3.3),
+ * plus a dashed reference line under passages that carry a note.
+ */
+export function drawMarker(
+  rects: ArrayLike<DOMRectReadOnly>,
+  opts: Record<string, unknown> = {},
+): SVGElement {
+  const color = String(opts.color ?? FLASH_COLOR)
+  const g = document.createElementNS(SVG, 'g')
+  g.setAttribute('fill', color)
+  for (const { left, top, width, height } of markerRects(rects)) {
+    const el = document.createElementNS(SVG, 'rect')
+    el.setAttribute('x', String(left))
+    el.setAttribute('y', String(top))
+    el.setAttribute('width', String(width))
+    el.setAttribute('height', String(height))
+    el.setAttribute('fill-opacity', '0.38')
+    g.append(el)
+  }
+  if (opts.note) {
+    for (const { left, top, width, height } of Array.from(rects)) {
+      if (!width || !height) continue
+      const line = document.createElementNS(SVG, 'line')
+      const y = String(top + height - 0.75)
+      line.setAttribute('x1', String(left))
+      line.setAttribute('x2', String(left + width))
+      line.setAttribute('y1', y)
+      line.setAttribute('y2', y)
+      line.setAttribute('stroke', color)
+      line.setAttribute('stroke-width', '1.5')
+      line.setAttribute('stroke-dasharray', '3 3')
+      g.append(line)
+    }
+  }
+  return g
+}
+
+/** The lower 45% of every non-empty line box. */
+export function markerRects(
+  rects: ArrayLike<DOMRectReadOnly>,
+): { left: number; top: number; width: number; height: number }[] {
+  return Array.from(rects)
+    .filter((r) => r.width > 0 && r.height > 0)
+    .map(({ left, top, width, height }) => ({
+      left,
+      top: top + height * 0.55,
+      width,
+      height: height * 0.45,
+    }))
+}
+
+/** A full-height block that blinks for FLASH_MS, then fades out. */
+function drawFlash(rects: ArrayLike<DOMRectReadOnly>, opts: Record<string, unknown> = {}): SVGElement {
+  const g = document.createElementNS(SVG, 'g')
+  g.setAttribute('fill', String(opts.color ?? FLASH_COLOR))
+  for (const { left, top, width, height } of Array.from(rects)) {
+    if (!width || !height) continue
+    const el = document.createElementNS(SVG, 'rect')
+    el.setAttribute('x', String(left))
+    el.setAttribute('y', String(top))
+    el.setAttribute('width', String(width))
+    el.setAttribute('height', String(height))
+    el.setAttribute('rx', '2')
+    g.append(el)
+  }
+  const anim = document.createElementNS(SVG, 'animate')
+  anim.setAttribute('attributeName', 'opacity')
+  anim.setAttribute('values', '0.5;0.12;0.5;0.12;0.45')
+  anim.setAttribute('dur', `${FLASH_MS}ms`)
+  anim.setAttribute('fill', 'freeze')
+  g.append(anim)
+  return g
 }
 
 /**
