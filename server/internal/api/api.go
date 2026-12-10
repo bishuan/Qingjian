@@ -87,6 +87,7 @@ func Register(r chi.Router, d *Deps) huma.API {
 	h.registerBooks(a)
 	h.registerUploads(a)
 	h.registerReading(a)
+	h.registerNotes(a)
 	return a
 }
 

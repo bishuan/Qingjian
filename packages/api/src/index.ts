@@ -17,6 +17,29 @@ export type UploadSettings = Schemas['UploadSettingsOutputBody']
 export type UploadTarget = Schemas['UploadTarget']
 export type DirListing = Schemas['DirListingOutputBody']
 export type DirEntry = Schemas['DirEntry']
+export type Annotation = Schemas['Annotation']
+export type AnnotationKind = Annotation['kind']
+export type HighlightColor = Annotation['color']
+export type AnnotationInput = Schemas['AnnotationInput']
+export type Idea = Schemas['Idea']
+export type IdeaInput = Schemas['IdeaInput']
+
+/** Options of the Markdown exports (F-NT-05). */
+export interface ExportOptions {
+  /** One book; omit for all books. */
+  bookId?: string
+  lang?: 'zh-CN' | 'en'
+  /** Minutes east of UTC for the dates; defaults to this device's zone. */
+  tzOffset?: number
+}
+
+const exportQuery = (o: ExportOptions = {}): string => {
+  const q = new URLSearchParams()
+  if (o.bookId) q.set('bookId', o.bookId)
+  if (o.lang) q.set('lang', o.lang)
+  q.set('tzOffset', String(o.tzOffset ?? -new Date().getTimezoneOffset()))
+  return q.toString()
+}
 
 /** Error thrown for non-2xx responses, carrying huma's problem detail. */
 export class ApiError extends Error {
@@ -82,6 +105,10 @@ export const urls = {
   page: (id: string, n: number, width?: number, base = '') =>
     `${base}/api/books/${encodeURIComponent(id)}/pages/${n}${width ? `?w=${width}` : ''}`,
   upload: (base = '') => `${base}/api/books/upload`,
+  /** Highlights and notes as Markdown (one book or all). */
+  exportAnnotations: (o: ExportOptions = {}, base = '') => `${base}/api/annotations/export?${exportQuery(o)}`,
+  /** Ideas as Markdown. */
+  exportIdeas: (o: ExportOptions = {}, base = '') => `${base}/api/ideas/export?${exportQuery(o)}`,
 }
 
 export interface UploadOptions {

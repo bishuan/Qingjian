@@ -8,6 +8,23 @@ import (
 	"database/sql"
 )
 
+type Annotation struct {
+	ID        string
+	UserID    string
+	BookID    string
+	Kind      string
+	Locator   string
+	Chapter   string
+	Quote     string
+	Body      string
+	Color     string
+	Tags      string
+	Position  float64
+	CreatedAt int64
+	UpdatedAt int64
+	DeletedAt sql.NullInt64
+}
+
 type Book struct {
 	ID        string
 	LibraryID string
@@ -46,6 +63,20 @@ type Chapter struct {
 	Title     string
 	Href      string
 	PageCount int64
+}
+
+type Idea struct {
+	ID        string
+	UserID    string
+	BookID    sql.NullString
+	Kind      string
+	Body      string
+	Locator   string
+	Chapter   string
+	Quote     string
+	CreatedAt int64
+	UpdatedAt int64
+	DeletedAt sql.NullInt64
 }
 
 type Job struct {

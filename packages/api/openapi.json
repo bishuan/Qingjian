@@ -1,6 +1,252 @@
 {
   "components": {
     "schemas": {
+      "Annotation": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/Annotation.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "bookId": {
+            "type": "string"
+          },
+          "bookTitle": {
+            "type": "string"
+          },
+          "chapter": {
+            "type": "string"
+          },
+          "color": {
+            "enum": [
+              "teal",
+              "amber",
+              "blue",
+              "rose"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "Unix ms",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "highlight: a marked passage; note: with the reader's thought in body; ai: an AI explanation in body",
+            "enum": [
+              "highlight",
+              "note",
+              "ai"
+            ],
+            "type": "string"
+          },
+          "locator": {
+            "description": "EPUB CFI range of the passage",
+            "type": "string"
+          },
+          "position": {
+            "description": "0..1 through the book; orders a book's notes",
+            "format": "double",
+            "type": "number"
+          },
+          "quote": {
+            "description": "The passage text",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "description": "Unix ms; last writer wins",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "bookId",
+          "bookTitle",
+          "kind",
+          "locator",
+          "chapter",
+          "quote",
+          "body",
+          "color",
+          "tags",
+          "position",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AnnotationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/AnnotationInput.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 20000,
+            "type": "string"
+          },
+          "chapter": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "color": {
+            "default": "teal",
+            "enum": [
+              "teal",
+              "amber",
+              "blue",
+              "rose"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "Client time, unix ms; defaults to updatedAt",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Client-generated id (UUIDv7) for offline creation",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "kind": {
+            "default": "highlight",
+            "enum": [
+              "highlight",
+              "note",
+              "ai"
+            ],
+            "type": "string"
+          },
+          "locator": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "position": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "quote": {
+            "maxLength": 8000,
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "updatedAt": {
+            "description": "Client time of the change, unix ms; defaults to now",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "locator"
+        ],
+        "type": "object"
+      },
+      "AnnotationPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/AnnotationPatch.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 20000,
+            "type": "string"
+          },
+          "color": {
+            "enum": [
+              "teal",
+              "amber",
+              "blue",
+              "rose"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "highlight",
+              "note",
+              "ai"
+            ],
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "updatedAt": {
+            "description": "Client time of the change, unix ms; defaults to now",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "AnnotationsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/AnnotationsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "annotations": {
+            "items": {
+              "$ref": "#/components/schemas/Annotation"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "annotations"
+        ],
+        "type": "object"
+      },
       "Book": {
         "additionalProperties": false,
         "properties": {
@@ -544,6 +790,182 @@
         "required": [
           "status",
           "version"
+        ],
+        "type": "object"
+      },
+      "Idea": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/Idea.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "bookId": {
+            "description": "Source book, when taken while reading",
+            "type": "string"
+          },
+          "bookTitle": {
+            "type": "string"
+          },
+          "chapter": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "sticky: the yellow note card; voice is reserved",
+            "enum": [
+              "text",
+              "sticky",
+              "voice"
+            ],
+            "type": "string"
+          },
+          "locator": {
+            "description": "EPUB CFI of the source passage",
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "body",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "IdeaInput": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/IdeaInput.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "bookId": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "chapter": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "kind": {
+            "default": "text",
+            "enum": [
+              "text",
+              "sticky"
+            ],
+            "type": "string"
+          },
+          "locator": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "quote": {
+            "maxLength": 8000,
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "type": "object"
+      },
+      "IdeaPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/IdeaPatch.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "sticky"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "IdeasOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/IdeasOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "ideas": {
+            "items": {
+              "$ref": "#/components/schemas/Idea"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ideas"
         ],
         "type": "object"
       },
@@ -1281,6 +1703,260 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/annotations": {
+      "get": {
+        "description": "Newest first. Empty filters are ignored; `q` matches the passage, the note, the chapter, tags and the book title.",
+        "operationId": "listAnnotations",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "bookId",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "enum": [
+                "highlight",
+                "note",
+                "ai"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Highlights and notes of every book",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/api/annotations/export": {
+      "get": {
+        "description": "One book (`bookId`) or all books, grouped by book and chapter in reading order (F-NT-05).",
+        "operationId": "exportAnnotations",
+        "parameters": [
+          {
+            "description": "Export one book; empty for all books",
+            "explode": false,
+            "in": "query",
+            "name": "bookId",
+            "schema": {
+              "description": "Export one book; empty for all books",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the headings",
+            "explode": false,
+            "in": "query",
+            "name": "lang",
+            "schema": {
+              "default": "zh-CN",
+              "description": "Language of the headings",
+              "enum": [
+                "zh-CN",
+                "en"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Minutes east of UTC for the dates (JS: -getTimezoneOffset())",
+            "explode": false,
+            "in": "query",
+            "name": "tzOffset",
+            "schema": {
+              "description": "Minutes east of UTC for the dates (JS: -getTimezoneOffset())",
+              "format": "int64",
+              "maximum": 840,
+              "minimum": -840,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Markdown document"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Export highlights and notes as Markdown",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/api/annotations/{id}": {
+      "delete": {
+        "operationId": "deleteAnnotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a highlight or note",
+        "tags": [
+          "notes"
+        ]
+      },
+      "patch": {
+        "description": "Only the given fields change; the same last-writer-wins rule as saveAnnotation.",
+        "operationId": "updateAnnotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Annotation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change a highlight or note",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
     "/api/auth/login": {
       "post": {
         "operationId": "login",
@@ -1753,6 +2429,114 @@
         "summary": "Change the book type (e.g. mark as 专业书)",
         "tags": [
           "books"
+        ]
+      }
+    },
+    "/api/books/{id}/annotations": {
+      "get": {
+        "description": "In reading order (position, then creation).",
+        "operationId": "listBookAnnotations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Highlights and notes of a book",
+        "tags": [
+          "notes"
+        ]
+      },
+      "post": {
+        "description": "`id` may be client-generated (offline creation). Last writer wins on `updatedAt`: a stale write leaves the stored annotation alone and returns it. `kind` follows `body`: a highlight with a thought is a note, a note without one a highlight (AI notes stay `ai`).",
+        "operationId": "saveAnnotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Annotation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add or replace a highlight or note",
+        "tags": [
+          "notes"
         ]
       }
     },
@@ -2352,6 +3136,294 @@
         "summary": "Liveness probe",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/ideas": {
+      "get": {
+        "description": "`q` matches the idea, its source passage and the source book title.",
+        "operationId": "listIdeas",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "bookId",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeasOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ideas, newest first",
+        "tags": [
+          "notes"
+        ]
+      },
+      "post": {
+        "description": "With `bookId` (and `locator` / `chapter` / `quote`) the idea links back to the passage it was taken from (F-ID-03). `id` may be client-generated; last writer wins on `updatedAt`.",
+        "operationId": "saveIdea",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdeaInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Idea"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add or replace an idea",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/api/ideas/export": {
+      "get": {
+        "description": "`bookId` limits the export to ideas taken from one book.",
+        "operationId": "exportIdeas",
+        "parameters": [
+          {
+            "description": "Export one book; empty for all books",
+            "explode": false,
+            "in": "query",
+            "name": "bookId",
+            "schema": {
+              "description": "Export one book; empty for all books",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the headings",
+            "explode": false,
+            "in": "query",
+            "name": "lang",
+            "schema": {
+              "default": "zh-CN",
+              "description": "Language of the headings",
+              "enum": [
+                "zh-CN",
+                "en"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Minutes east of UTC for the dates (JS: -getTimezoneOffset())",
+            "explode": false,
+            "in": "query",
+            "name": "tzOffset",
+            "schema": {
+              "description": "Minutes east of UTC for the dates (JS: -getTimezoneOffset())",
+              "format": "int64",
+              "maximum": 840,
+              "minimum": -840,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Markdown document"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Export ideas as Markdown",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/api/ideas/{id}": {
+      "delete": {
+        "operationId": "deleteIdea",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an idea",
+        "tags": [
+          "notes"
+        ]
+      },
+      "patch": {
+        "operationId": "updateIdea",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdeaPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Idea"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change an idea",
+        "tags": [
+          "notes"
         ]
       }
     },

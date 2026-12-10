@@ -16,6 +16,13 @@ describe('generated API', () => {
       '/api/books/upload',
       '/api/uploads/settings',
       '/api/fs/dirs',
+      '/api/annotations',
+      '/api/annotations/{id}',
+      '/api/annotations/export',
+      '/api/books/{id}/annotations',
+      '/api/ideas',
+      '/api/ideas/{id}',
+      '/api/ideas/export',
     ]) {
       expect(paths).toContain(p)
     }
@@ -24,6 +31,10 @@ describe('generated API', () => {
   it('builds binary URLs', () => {
     expect(urls.page('a b', 3, 1080)).toBe('/api/books/a%20b/pages/3?w=1080')
     expect(urls.cover('x')).toBe('/api/books/x/cover')
+    expect(urls.exportAnnotations({ bookId: 'b 1', lang: 'en', tzOffset: 480 })).toBe(
+      '/api/annotations/export?bookId=b+1&lang=en&tzOffset=480',
+    )
+    expect(urls.exportIdeas({ tzOffset: -300 }, 'http://h')).toBe('http://h/api/ideas/export?tzOffset=-300')
   })
 
   it('sends the bearer token and reports 401', async () => {

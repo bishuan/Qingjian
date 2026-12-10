@@ -1,0 +1,227 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"strings"
+
+	"github.com/bishuan/Qingjian/server/internal/store/sqlcdb"
+)
+
+// Annotation kinds: a plain highlight (划线), a highlight with the reader's
+// own thought (笔记 / 想法), and an AI explanation saved as a note.
+const (
+	KindHighlight = "highlight"
+	KindNote      = "note"
+	KindAI        = "ai"
+)
+
+// Annotation is a marked passage of a book.
+type Annotation struct {
+	ID        string
+	BookID    string
+	BookTitle string // joined
+	Kind      string
+	Locator   string // EPUB CFI range
+	Chapter   string
+	Quote     string
+	Body      string
+	Color     string
+	Tags      []string
+	Position  float64 // 0..1 through the book
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+// Idea is a 灵感: a short thought, optionally with the passage it came from.
+type Idea struct {
+	ID        string
+	BookID    string // empty when the idea has no source (or the book was removed)
+	BookTitle string // joined
+	Kind      string // text / sticky / voice
+	Body      string
+	Locator   string
+	Chapter   string
+	Quote     string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+// NoteFilter narrows a list; empty fields are ignored.
+type NoteFilter struct {
+	BookID string
+	Kind   string // annotations only
+	Query  string
+}
+
+func tagsJSON(tags []string) string {
+	if tags == nil {
+		tags = []string{}
+	}
+	j, _ := json.Marshal(tags)
+	return string(j)
+}
+
+func parseTags(s string) []string {
+	out := []string{}
+	_ = json.Unmarshal([]byte(s), &out)
+	return out
+}
+
+// SaveAnnotation inserts or updates an annotation; the id may come from the
+// client (offline creation). Last writer wins on UpdatedAt (0 means now): an
+// older update leaves the stored row alone and a is overwritten with it, so
+// the caller returns what is stored. An id owned by another user, or by
+// another book, is ErrNotFound.
+func (s *Store) SaveAnnotation(ctx context.Context, userID string, a *Annotation) error {
+	if a.ID == "" {
+		a.ID = NewID()
+	}
+	if a.UpdatedAt == 0 {
+		a.UpdatedAt = Now()
+	}
+	if a.CreatedAt == 0 || a.CreatedAt > a.UpdatedAt {
+		a.CreatedAt = a.UpdatedAt
+	}
+	n, err := s.wq.SaveAnnotation(ctx, sqlcdb.SaveAnnotationParams{ID: a.ID, UserID: userID, BookID: a.BookID,
+		Kind: a.Kind, Locator: a.Locator, Chapter: a.Chapter, Quote: a.Quote, Body: a.Body, Color: a.Color,
+		Tags: tagsJSON(a.Tags), Position: a.Position, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt})
+	if err != nil {
+		if isForeignKey(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	stored, err := s.annotation(ctx, userID, a.ID, true)
+	if n == 0 && (err != nil || stored.BookID != a.BookID) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	*a = *stored
+	return nil
+}
+
+// Annotation returns one live annotation of the user.
+func (s *Store) Annotation(ctx context.Context, userID, id string) (*Annotation, error) {
+	return s.annotation(ctx, userID, id, false)
+}
+
+func (s *Store) annotation(ctx context.Context, userID, id string, write bool) (*Annotation, error) {
+	q := s.rq
+	if write { // read our own write on the writer connection
+		q = s.wq
+	}
+	r, err := q.AnnotationByID(ctx, sqlcdb.AnnotationByIDParams{ID: id, UserID: userID})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	if r.DeletedAt.Valid && !write {
+		return nil, ErrNotFound
+	}
+	return &Annotation{ID: r.ID, BookID: r.BookID, BookTitle: r.BookTitle, Kind: r.Kind, Locator: r.Locator,
+		Chapter: r.Chapter, Quote: r.Quote, Body: r.Body, Color: r.Color, Tags: parseTags(r.Tags),
+		Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, nil
+}
+
+// Annotations lists the user's live annotations, newest first.
+func (s *Store) Annotations(ctx context.Context, userID string, f NoteFilter) ([]Annotation, error) {
+	rows, err := s.rq.ListAnnotations(ctx, sqlcdb.ListAnnotationsParams{UserID: userID, BookID: f.BookID,
+		Kind: f.Kind, Query: f.Query})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Annotation, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Annotation{ID: r.ID, BookID: r.BookID, BookTitle: r.BookTitle, Kind: r.Kind,
+			Locator: r.Locator, Chapter: r.Chapter, Quote: r.Quote, Body: r.Body, Color: r.Color,
+			Tags: parseTags(r.Tags), Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
+	}
+	return out, nil
+}
+
+// DeleteAnnotation tombstones an annotation.
+func (s *Store) DeleteAnnotation(ctx context.Context, userID, id string) error {
+	return affected(s.wq.DeleteAnnotation(ctx, sqlcdb.DeleteAnnotationParams{
+		Now: sql.NullInt64{Int64: Now(), Valid: true}, ID: id, UserID: userID}))
+}
+
+// SaveIdea inserts or updates an idea with the same rules as SaveAnnotation.
+func (s *Store) SaveIdea(ctx context.Context, userID string, i *Idea) error {
+	if i.ID == "" {
+		i.ID = NewID()
+	}
+	if i.Kind == "" {
+		i.Kind = "text"
+	}
+	if i.UpdatedAt == 0 {
+		i.UpdatedAt = Now()
+	}
+	if i.CreatedAt == 0 || i.CreatedAt > i.UpdatedAt {
+		i.CreatedAt = i.UpdatedAt
+	}
+	n, err := s.wq.SaveIdea(ctx, sqlcdb.SaveIdeaParams{ID: i.ID, UserID: userID,
+		BookID: sql.NullString{String: i.BookID, Valid: i.BookID != ""}, Kind: i.Kind, Body: i.Body,
+		Locator: i.Locator, Chapter: i.Chapter, Quote: i.Quote, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt})
+	if err != nil {
+		if isForeignKey(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	stored, err := s.idea(ctx, userID, i.ID, true)
+	if n == 0 && err != nil {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	*i = *stored
+	return nil
+}
+
+// Idea returns one live idea of the user.
+func (s *Store) Idea(ctx context.Context, userID, id string) (*Idea, error) {
+	return s.idea(ctx, userID, id, false)
+}
+
+func (s *Store) idea(ctx context.Context, userID, id string, write bool) (*Idea, error) {
+	q := s.rq
+	if write {
+		q = s.wq
+	}
+	r, err := q.IdeaByID(ctx, sqlcdb.IdeaByIDParams{ID: id, UserID: userID})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	if r.DeletedAt.Valid && !write {
+		return nil, ErrNotFound
+	}
+	return &Idea{ID: r.ID, BookID: r.BookID.String, BookTitle: r.BookTitle, Kind: r.Kind, Body: r.Body,
+		Locator: r.Locator, Chapter: r.Chapter, Quote: r.Quote, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, nil
+}
+
+// Ideas lists the user's live ideas, newest first.
+func (s *Store) Ideas(ctx context.Context, userID string, f NoteFilter) ([]Idea, error) {
+	rows, err := s.rq.ListIdeas(ctx, sqlcdb.ListIdeasParams{UserID: userID, BookID: f.BookID, Query: f.Query})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Idea, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Idea{ID: r.ID, BookID: r.BookID.String, BookTitle: r.BookTitle, Kind: r.Kind,
+			Body: r.Body, Locator: r.Locator, Chapter: r.Chapter, Quote: r.Quote, CreatedAt: r.CreatedAt,
+			UpdatedAt: r.UpdatedAt})
+	}
+	return out, nil
+}
+
+// DeleteIdea tombstones an idea.
+func (s *Store) DeleteIdea(ctx context.Context, userID, id string) error {
+	return affected(s.wq.DeleteIdea(ctx, sqlcdb.DeleteIdeaParams{
+		Now: sql.NullInt64{Int64: Now(), Valid: true}, ID: id, UserID: userID}))
+}
+
+func isForeignKey(err error) bool { return strings.Contains(err.Error(), "FOREIGN KEY") }

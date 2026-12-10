@@ -1,5 +1,66 @@
 // Generated from openapi.json by scripts/generate.mjs — do not edit.
 export interface paths {
+    "/api/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Highlights and notes of every book
+         * @description Newest first. Empty filters are ignored; `q` matches the passage, the note, the chapter, tags and the book title.
+         */
+        get: operations["listAnnotations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/annotations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a highlight or note */
+        delete: operations["deleteAnnotation"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a highlight or note
+         * @description Only the given fields change; the same last-writer-wins rule as saveAnnotation.
+         */
+        patch: operations["updateAnnotation"];
+        trace?: never;
+    };
+    "/api/annotations/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export highlights and notes as Markdown
+         * @description One book (`bookId`) or all books, grouped by book and chapter in reading order (F-NT-05).
+         */
+        get: operations["exportAnnotations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -108,6 +169,30 @@ export interface paths {
         head?: never;
         /** Change the book type (e.g. mark as 专业书) */
         patch: operations["updateBook"];
+        trace?: never;
+    };
+    "/api/books/{id}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Highlights and notes of a book
+         * @description In reading order (position, then creation).
+         */
+        get: operations["listBookAnnotations"];
+        put?: never;
+        /**
+         * Add or replace a highlight or note
+         * @description `id` may be client-generated (offline creation). Last writer wins on `updatedAt`: a stale write leaves the stored annotation alone and returns it. `kind` follows `body`: a highlight with a thought is a note, a note without one a highlight (AI notes stay `ai`).
+         */
+        post: operations["saveAnnotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/books/{id}/bookmarks": {
@@ -289,6 +374,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ideas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ideas, newest first
+         * @description `q` matches the idea, its source passage and the source book title.
+         */
+        get: operations["listIdeas"];
+        put?: never;
+        /**
+         * Add or replace an idea
+         * @description With `bookId` (and `locator` / `chapter` / `quote`) the idea links back to the passage it was taken from (F-ID-03). `id` may be client-generated; last writer wins on `updatedAt`.
+         */
+        post: operations["saveIdea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ideas/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an idea */
+        delete: operations["deleteIdea"];
+        options?: never;
+        head?: never;
+        /** Change an idea */
+        patch: operations["updateIdea"];
+        trace?: never;
+    };
+    "/api/ideas/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export ideas as Markdown
+         * @description `bookId` limits the export to ideas taken from one book.
+         */
+        get: operations["exportIdeas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/libraries": {
         parameters: {
             query?: never;
@@ -410,6 +557,111 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Annotation: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Annotation.json
+             */
+            readonly $schema?: string;
+            body: string;
+            bookId: string;
+            bookTitle: string;
+            chapter: string;
+            /** @enum {string} */
+            color: "teal" | "amber" | "blue" | "rose";
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            createdAt: number;
+            id: string;
+            /**
+             * @description highlight: a marked passage; note: with the reader's thought in body; ai: an AI explanation in body
+             * @enum {string}
+             */
+            kind: "highlight" | "note" | "ai";
+            /** @description EPUB CFI range of the passage */
+            locator: string;
+            /**
+             * Format: double
+             * @description 0..1 through the book; orders a book's notes
+             */
+            position: number;
+            /** @description The passage text */
+            quote: string;
+            tags: string[];
+            /**
+             * Format: int64
+             * @description Unix ms; last writer wins
+             */
+            updatedAt: number;
+        };
+        AnnotationInput: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/AnnotationInput.json
+             */
+            readonly $schema?: string;
+            body?: string;
+            chapter?: string;
+            /**
+             * @default teal
+             * @enum {string}
+             */
+            color: "teal" | "amber" | "blue" | "rose";
+            /**
+             * Format: int64
+             * @description Client time, unix ms; defaults to updatedAt
+             */
+            createdAt?: number;
+            /** @description Client-generated id (UUIDv7) for offline creation */
+            id?: string;
+            /**
+             * @default highlight
+             * @enum {string}
+             */
+            kind: "highlight" | "note" | "ai";
+            locator: string;
+            /** Format: double */
+            position?: number;
+            quote?: string;
+            tags?: string[];
+            /**
+             * Format: int64
+             * @description Client time of the change, unix ms; defaults to now
+             */
+            updatedAt?: number;
+        };
+        AnnotationPatch: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/AnnotationPatch.json
+             */
+            readonly $schema?: string;
+            body?: string;
+            /** @enum {string} */
+            color?: "teal" | "amber" | "blue" | "rose";
+            /** @enum {string} */
+            kind?: "highlight" | "note" | "ai";
+            tags?: string[];
+            /**
+             * Format: int64
+             * @description Client time of the change, unix ms; defaults to now
+             */
+            updatedAt?: number;
+        };
+        AnnotationsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/AnnotationsOutputBody.json
+             */
+            readonly $schema?: string;
+            annotations: components["schemas"]["Annotation"][];
+        };
         Book: {
             /** Format: int64 */
             addedAt: number;
@@ -614,6 +866,77 @@ export interface components {
             /** @example ok */
             status: string;
             version: string;
+        };
+        Idea: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/Idea.json
+             */
+            readonly $schema?: string;
+            body: string;
+            /** @description Source book, when taken while reading */
+            bookId?: string;
+            bookTitle?: string;
+            chapter?: string;
+            /** Format: int64 */
+            createdAt: number;
+            id: string;
+            /**
+             * @description sticky: the yellow note card; voice is reserved
+             * @enum {string}
+             */
+            kind: "text" | "sticky" | "voice";
+            /** @description EPUB CFI of the source passage */
+            locator?: string;
+            quote?: string;
+            /** Format: int64 */
+            updatedAt: number;
+        };
+        IdeaInput: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/IdeaInput.json
+             */
+            readonly $schema?: string;
+            body: string;
+            bookId?: string;
+            chapter?: string;
+            /** Format: int64 */
+            createdAt?: number;
+            id?: string;
+            /**
+             * @default text
+             * @enum {string}
+             */
+            kind: "text" | "sticky";
+            locator?: string;
+            quote?: string;
+            /** Format: int64 */
+            updatedAt?: number;
+        };
+        IdeaPatch: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/IdeaPatch.json
+             */
+            readonly $schema?: string;
+            body?: string;
+            /** @enum {string} */
+            kind?: "text" | "sticky";
+            /** Format: int64 */
+            updatedAt?: number;
+        };
+        IdeasOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/IdeasOutputBody.json
+             */
+            readonly $schema?: string;
+            ideas: components["schemas"]["Idea"][];
         };
         LibrariesOutputBody: {
             /**
@@ -900,6 +1223,139 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listAnnotations: {
+        parameters: {
+            query?: {
+                bookId?: string;
+                kind?: "highlight" | "note" | "ai";
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Annotation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    exportAnnotations: {
+        parameters: {
+            query?: {
+                /** @description Export one book; empty for all books */
+                bookId?: string;
+                /** @description Language of the headings */
+                lang?: "zh-CN" | "en";
+                /** @description Minutes east of UTC for the dates (JS: -getTimezoneOffset()) */
+                tzOffset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Markdown document */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -1141,6 +1597,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BookDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listBookAnnotations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    saveAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Annotation"];
                 };
             };
             /** @description Error */
@@ -1575,6 +2097,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listIdeas: {
+        parameters: {
+            query?: {
+                bookId?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdeasOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    saveIdea: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdeaInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Idea"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteIdea: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateIdea: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdeaPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Idea"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    exportIdeas: {
+        parameters: {
+            query?: {
+                /** @description Export one book; empty for all books */
+                bookId?: string;
+                /** @description Language of the headings */
+                lang?: "zh-CN" | "en";
+                /** @description Minutes east of UTC for the dates (JS: -getTimezoneOffset()) */
+                tzOffset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Markdown document */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
                 };
             };
             /** @description Error */
