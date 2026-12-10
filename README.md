@@ -18,7 +18,7 @@
 
 青简把本地书库里的**小说、专业书和漫画**放进同一个书架：一条 `docker run` 跑在你的 NAS / VPS / 本机上，书籍和阅读记录只存在你自己的服务器里，默认不发出任何遥测。
 
-> 当前版本：**v0.1（M1 · 能读）**，另有提前于 M4 推出的 **Android App 预览版**（见 [Android App](#android-app预览)）。AI 助读、划线笔记、听书、iOS 与桌面端在后续里程碑推出，见 [路线图](#路线图)。
+> 当前版本：**v0.1.0（M1 · 能读，2026-12-10 发布）**；`main` 上另有提前于 M4 推出的 **Android App 预览版**（见 [Android App](#android-app预览)）。**M2 · 读懂**（划线、笔记、灵感、导出、AI 助读）正在开发，Web 与 Android 同步推出。听书、iOS 与桌面端见 [路线图](#路线图)。
 
 ## 截图
 
@@ -32,10 +32,11 @@
 
 ## 功能（M1）
 
-- **书架**：继续阅读卡片、今日阅读环形进度、全部 / 在读 / 漫画 / 小说 / 专业 / 已读完筛选、⌘K 搜索、无封面时自动生成纯色字体封面、专业书与日漫 / 彩漫 / 条漫角标。
+- **界面**：青瓷配色 + 毛玻璃（只用在侧栏、工具栏等框架元素，正文和漫画画面保持实底；系统开启「减少透明度」时自动退回实底），浅色 / 深色，简体中文 / English。窗口变窄时侧栏收成图标栏。
+- **书架**：首次启动建好管理员后直接进入书架；继续阅读卡片、今日阅读环形进度、全部 / 在读 / 漫画 / 小说 / 专业 / 已读完筛选、⌘K 搜索、无封面时自动生成纯色字体封面、专业书与日漫 / 彩漫 / 条漫角标；管理员可从书架移除书籍（文件仍在书库里时不会被重新扫描进来，可在设置里恢复）。
 - **导入**：书架右上角「导入书籍」或直接把文件拖到书架上，支持多选；逐个显示上传进度，可单独取消；按扩展名 + 文件头校验类型，内容相同的书不会重复入库。导入的书默认存到数据目录下的 `uploads` 书库，可在设置里改为任意可写书库。
 - **书库**：在设置里添加服务器上的书籍目录（可用目录浏览器选择，也可手填）；fsnotify 实时监听 + 定时全量校验（适配 NAS 网络盘）；按内容哈希去重，文件改名 / 移动后阅读进度不丢。
-- **格式**：EPUB（OPF 元数据、目录、封面）、TXT（自动识别 UTF-8 / GBK / Big5 与章节，服务端转为 EPUB）、CBZ / ZIP / CBR（RAR 1.5–5）/ CB7（7z）漫画（ComicInfo.xml、自然排序、按子文件夹或「第 N 话 / Ch.N」分话，纯 Go 解压）、PDF（基本信息与目录，客户端用 pdf.js 按需分段加载渲染，支持扫描版）、MOBI / AZW3 / FB2（标题、作者、封面）。
+- **格式**：EPUB（OPF 元数据、目录、封面）、TXT（自动识别 UTF-8 / GBK / Big5 与章节，服务端转为 EPUB）、CBZ / ZIP / CBR（RAR 1.5–5）/ CB7（7z）漫画（ComicInfo.xml、自然排序、按子文件夹或「第 N 话 / Ch.N」分话，纯 Go 解压）、PDF（基本信息与目录，客户端用 pdf.js 按需分段加载渲染，支持扫描版；旧版浏览器 / 未更新的 Android WebView 自动改用 pdf.js 兼容构建）、MOBI / AZW3 / FB2（标题、作者、封面）。
 - **小说阅读**：基于 [foliate-js](https://github.com/johnfactotum/foliate-js)；纸白 / 护眼 / 羊皮 / 夜间四种主题，字号 14–26、宋体 / 楷体 / 黑体、三档行距、翻页或滚动；目录与书签；进度以 EPUB CFI 记录并同步到服务端。
 - **漫画阅读**：条漫 / 翻页 / 日漫三种模式（每部作品单独记住，高宽比 ≥ 2.5 自动判为条漫、日文元数据自动判为日漫），单页 / 双页（日漫右页在前），30 / 40 / 30 点击区与 1.8 秒引导、反向页码滑杆、缩略图条、选话、预加载后 5 页；服务端按宽度缩放并缓存页面。
 - **安全**：首次启动引导创建管理员；argon2id 密码；会话令牌只存哈希；登录限流；书籍内容在 iframe 中渲染，CSP 禁止书内脚本；书库路径防穿越。
@@ -79,12 +80,12 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 App 是原生 Android 应用（不是网页套壳），连接你自己的青简服务端：书架、小说阅读（与 Web 同一个阅读引擎）、漫画（原生翻页 / 日漫 / 条漫）、设置，进度与 Web 互通。iOS 版本以后再做。
 
-1. **下载 APK**：每次推送到 `main` 的 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 都会构建 APK——打开最新一次成功的运行，在页面底部 Artifacts 里下载 `qingjian-android-apk`（zip 内是 `.apk`；需要登录 GitHub）。正式版本发布后，APK 会附在 [Releases](https://github.com/bishuan/Qingjian/releases) 里。
+1. **下载 APK**：每次推送到 `main` 的 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 都会构建 APK，并在 Android 模拟器上用 Maestro 走查——打开最新一次全绿的运行，在页面底部 Artifacts 里下载 `qingjian-android-apk`（zip 内是 `.apk`；需要登录 GitHub）。v0.1.0 发布时 App 还没有合入，所以它的 Release 里没有 APK；下一个版本起 APK 会附在 [Releases](https://github.com/bishuan/Qingjian/releases) 里。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
 2. **安装**：在手机上打开 APK，按提示允许「安装未知应用」。需要 Android 7.0 及以上（arm64 / armv7 / x86_64）。
 3. **连接服务器**：首次打开输入服务端地址，例如 `http://192.168.1.10:8080`（局域网里的 NAS 可以直接用 HTTP；公网建议放在 HTTPS 反向代理后面）。App 会先检查这是不是青简服务端，然后登录；全新的服务端会引导创建管理员。
 4. 令牌保存在系统密钥库里；在「设置」里可以切换服务器、退出登录、切换深浅色和语言。管理员在书架上长按封面可以删除书籍。
 
-> 服务端需要包含本次更新（`ghcr.io/bishuan/qingjian:edge` 或自行从 `main` 构建）：App 打开 PDF 时会从服务端加载 pdf.js。
+> 服务端需要比 v0.1.0 新（`ghcr.io/bishuan/qingjian:edge` 或自行从 `main` 构建）：App 用令牌访问 API，打开书籍和 PDF 时也会从服务端加载阅读引擎与 pdf.js。
 
 ### 配置
 
@@ -110,7 +111,7 @@ HTTPS 建议交给反向代理，见 [`deploy/Caddyfile.example`](deploy/Caddyfi
 
 ## 开发
 
-需要 Go ≥ 1.26、Node 22、pnpm。
+需要 Go ≥ 1.27、Node 22、pnpm。
 
 ```bash
 git clone --recurse-submodules https://github.com/bishuan/Qingjian.git
@@ -119,7 +120,10 @@ make deps      # 拉取 foliate-js 子模块并安装依赖
 make dev       # Go 服务端 :8080 + Vite :5173（自动挂载 examples/library）
 make test      # go test + vitest
 make build     # 构建 Web 并嵌入，产出 bin/qingjian
+make e2e       # Playwright 走查（导入、M1 全流程、各格式），截图在 screenshots/e2e
 ```
+
+`E2E_OLD_ENGINE=1 scripts/e2e.sh formats` 会去掉新版浏览器才有的内置 API，模拟未更新的 Android WebView，检查兼容路径（CI 每次都跑）。
 
 Android App 在 `apps/mobile`（Expo SDK 58 + Expo Router）。本地开发需要 Android SDK 与 JDK 17：`pnpm --filter @qingjian/mobile generate` 生成阅读页与图标，然后在 `apps/mobile` 下 `npx expo run:android`。CI 用 `expo prebuild` + Gradle 构建 APK，并在模拟器上用 Maestro 走查（`apps/mobile/maestro/`）。
 
@@ -147,8 +151,8 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 
 | 里程碑 | 内容 |
 |---|---|
-| **M1 · 能读**（当前） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
-| M2 · 读懂 | AI 助读（OpenAI 兼容接口）、划线、笔记、灵感、导出 Markdown |
+| **M1 · 能读**（v0.1.0 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
+| **M2 · 读懂**（开发中） | AI 助读（OpenAI 兼容接口）、划线、笔记、灵感、导出 Markdown；Web 与 Android App 同步提供 |
 | M3 · 能听 | 系统语音与云端音色、句子高亮 |
 | M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App MVP 已提前推出：书架、阅读、漫画、设置；iOS 待定） |
 | M5 · 进阶 | 漫画 AI 翻译、框选问 AI、术语标注 |

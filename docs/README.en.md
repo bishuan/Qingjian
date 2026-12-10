@@ -18,7 +18,7 @@
 
 Qingjian puts the **novels, technical books and comics** in your own folders on one shelf. One `docker run` on your NAS, VPS or laptop; books and reading data stay on your server, and nothing is sent anywhere by default.
 
-> Current release: **v0.1 (M1 — "Read")**, plus an **Android app preview** shipped ahead of M4 (see [Android app](#android-app-preview)). AI-assisted reading, highlights and notes, text-to-speech, iOS and desktop apps come in later milestones — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
+> Current release: **v0.1.0 (M1 — "Read", released 2026-12-10)**; `main` also carries an **Android app preview** shipped ahead of M4 (see [Android app](#android-app-preview)). **M2 — "Understand"** (highlights, notes, ideas, export, AI-assisted reading) is in progress and ships on the Web and Android together. Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
 
 ## Screenshots
 
@@ -32,10 +32,11 @@ Qingjian puts the **novels, technical books and comics** in your own folders on 
 
 ## Features (M1)
 
-- **Library shelf** — continue-reading card, today's reading ring, filters (all / reading / comics / fiction / pro / finished), ⌘K search, generated covers for books without one, badges for pro books and manga / colour / webtoon comics.
+- **Interface** — celadon palette with frosted glass on the chrome only (sidebar, toolbars; book text and comic pages stay solid, and "reduce transparency" falls back to solid), light / dark, Chinese / English. The sidebar collapses to an icon rail in narrow windows.
+- **Library shelf** — setup lands straight on the shelf; continue-reading card, today's reading ring, filters (all / reading / comics / fiction / pro / finished), ⌘K search, generated covers for books without one, badges for pro books and manga / colour / webtoon comics; admins can remove books from the shelf (a removed file is not re-added by the next scan and can be restored in Settings).
 - **Import** — "Import books" on the shelf, or drop files anywhere on it (several at once); per-file progress with cancel; type checked by extension plus magic bytes; identical content is never stored twice. Imports go to the `uploads` library in the data folder by default; any writable library can be chosen in Settings.
 - **Libraries** — add folders on the server (pick them with the directory browser or type the path); fsnotify watching plus a periodic full scan (network drives on NAS often miss inotify); de-duplication by content hash, so renaming or moving a file keeps your progress.
-- **Formats** — EPUB (OPF metadata, TOC, cover), TXT (UTF-8 / GBK / Big5 and chapter detection; converted to EPUB on the server), CBZ / ZIP / CBR (RAR 1.5–5) / CB7 (7z) comics (ComicInfo.xml, natural sort, episodes from sub-folders or "第N话 / Ch.N" names; pure-Go extraction), PDF (metadata and outline; rendered client-side by pdf.js with range requests, scans included), MOBI / AZW3 / FB2 (title, author, cover).
+- **Formats** — EPUB (OPF metadata, TOC, cover), TXT (UTF-8 / GBK / Big5 and chapter detection; converted to EPUB on the server), CBZ / ZIP / CBR (RAR 1.5–5) / CB7 (7z) comics (ComicInfo.xml, natural sort, episodes from sub-folders or "第N话 / Ch.N" names; pure-Go extraction), PDF (metadata and outline; rendered client-side by pdf.js with range requests, scans included; old browsers and Android WebViews that were never updated get pdf.js's legacy build automatically), MOBI / AZW3 / FB2 (title, author, cover).
 - **Novel reader** — built on [foliate-js](https://github.com/johnfactotum/foliate-js); paper / green / sepia / night themes, font size 14–26, serif / kai / sans fonts, three line spacings, paged or scrolled; contents and bookmarks; positions stored as EPUB CFIs and synced to the server.
 - **Comic reader** — webtoon / paged / manga modes (remembered per work; aspect ratio ≥ 2.5 selects webtoon, Japanese metadata selects manga), single or double page (manga shows the right page first), 30 / 40 / 30 tap zones with a 1.8 s guide, reversed slider in manga mode, thumbnails, episode list, preloading of the next 5 pages; pages are scaled and cached by width on the server.
 - **Security** — first-run admin setup; argon2id passwords; only hashes of session tokens are stored; login rate limiting; book content renders in iframes under a CSP that blocks book scripts; library paths are confined against traversal.
@@ -79,12 +80,12 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 A native Android app (not a web wrapper) that connects to your own Qingjian server: shelf, book reader (the same reading engine as the Web), comics (native paging / manga / webtoon) and settings, with progress shared with the Web. iOS comes later.
 
-1. **Download the APK**: every push to `main` builds one in [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) — open the latest successful run and download `qingjian-android-apk` under Artifacts (a zip with the `.apk`; requires a GitHub login). Tagged releases attach the APK to [Releases](https://github.com/bishuan/Qingjian/releases).
+1. **Download the APK**: every push to `main` builds one in [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) and walks it on an Android emulator with Maestro — open the latest green run and download `qingjian-android-apk` under Artifacts (a zip with the `.apk`; requires a GitHub login). The app landed after v0.1.0, so that release has no APK; from the next release on, the APK is attached to [Releases](https://github.com/bishuan/Qingjian/releases). The APK is currently signed with a debug key; when it switches to a release key you'll need to uninstall before installing.
 2. **Install**: open the APK on the phone and allow installing unknown apps. Android 7.0+ (arm64 / armv7 / x86_64).
 3. **Connect**: enter the server address, e.g. `http://192.168.1.10:8080` (plain HTTP is fine in a LAN; put public servers behind an HTTPS reverse proxy). The app checks that it is a Qingjian server, then signs in — or walks you through creating the admin on a fresh server.
 4. The token is kept in the Android keystore; Settings switches servers, signs out, and changes theme and language. Admins long-press a cover to remove a book.
 
-> The server must include this update (`ghcr.io/bishuan/qingjian:edge` or a build from `main`): the app loads pdf.js from the server to open PDFs.
+> The server must be newer than v0.1.0 (`ghcr.io/bishuan/qingjian:edge` or a build from `main`): the app talks to the API with a token and loads the reading engine and pdf.js from the server.
 
 ### Configuration
 
@@ -110,7 +111,7 @@ Put HTTPS in a reverse proxy: [`deploy/Caddyfile.example`](../deploy/Caddyfile.e
 
 ## Development
 
-Requires Go ≥ 1.26, Node 22 and pnpm.
+Requires Go ≥ 1.27, Node 22 and pnpm.
 
 ```bash
 git clone --recurse-submodules https://github.com/bishuan/Qingjian.git
@@ -119,7 +120,10 @@ make deps      # foliate-js submodule + JS dependencies
 make dev       # Go server on :8080 + Vite on :5173 (serves examples/library)
 make test      # go test + vitest
 make build     # build the Web UI, embed it, produce bin/qingjian
+make e2e       # Playwright walkthroughs (import, M1 flow, formats); screenshots in screenshots/e2e
 ```
+
+`E2E_OLD_ENGINE=1 scripts/e2e.sh formats` hides built-ins that only new browsers have, like an Android WebView that was never updated, and checks the fallback path (CI runs it on every push).
 
 The Android app lives in `apps/mobile` (Expo SDK 58 + Expo Router). Local development needs the Android SDK and JDK 17: `pnpm --filter @qingjian/mobile generate` builds the reading page and icons, then `npx expo run:android` in `apps/mobile`. CI builds the APK with `expo prebuild` + Gradle and walks it on an emulator with Maestro (`apps/mobile/maestro/`).
 
@@ -147,8 +151,8 @@ See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) to contribute.
 
 | Milestone | Scope |
 |---|---|
-| **M1 · Read** (current) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
-| M2 · Understand | AI-assisted reading (OpenAI-compatible), highlights, notes, ideas, Markdown export |
+| **M1 · Read** (v0.1.0, released) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
+| **M2 · Understand** (in progress) | AI-assisted reading (OpenAI-compatible), highlights, notes, ideas, Markdown export — on the Web and the Android app |
 | M3 · Listen | System and cloud voices, sentence highlighting |
 | M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (an Android app MVP shipped early: shelf, reader, comics, settings; iOS undecided) |
 | M5 · Beyond | AI comic translation, ask-AI on a panel, term annotations |

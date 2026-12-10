@@ -4,7 +4,7 @@
 
 ## 开发环境
 
-- Go ≥ 1.26、Node 22、pnpm（版本见根目录 `package.json` 的 `packageManager`）
+- Go ≥ 1.27、Node 22、pnpm（版本见根目录 `package.json` 的 `packageManager`）
 - 首次：`make deps`（拉取 `packages/reader/vendor/foliate-js` 子模块并安装依赖）
 - 日常：`make dev` 同时启动 Go 服务端（:8080，自动挂载 `examples/library`）和 Vite（:5173）
 
