@@ -200,6 +200,9 @@ export default function ShelfScreen() {
       <FlashList
         testID="shelf-list"
         data={shown}
+        // Import progress grows the header while books are added; keeping the
+        // visible position would scroll the shelf away from the import panel.
+        maintainVisibleContentPosition={{ disabled: true }}
         numColumns={COLUMNS}
         keyExtractor={(b) => b.id}
         ListHeaderComponent={header}
