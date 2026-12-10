@@ -133,13 +133,17 @@ push_inbox() {
   adb shell ls -lZ "$data/files/inbox"
 }
 
-# Maestro 2 writes takeScreenshot files next to the flow, not in the working
-# directory; collect them so they reach the artifact (and the android-shots branch).
+# Where Maestro writes takeScreenshot files depends on its version (next to
+# the flow, the working directory, the debug output, ~/.maestro/tests): gather
+# them from all of these into $OUT itself, so they reach the artifact (and the
+# android-shots branch).
 collect_shots() {
   local dir
-  for dir in "$FLOWS" "$PWD" "$HOME/.maestro/tests"; do
-    find "$dir" -maxdepth 3 -name '[0-9][0-9]-*.png' -not -path "$OUT/*" -exec mv -f {} "$OUT/" \; 2>/dev/null || true
+  for dir in "$OUT" "$FLOWS" "$PWD" "$HOME/.maestro"; do
+    find "$dir" -mindepth 1 -maxdepth 6 -name '[0-9][0-9]-*.png' -not -path "$OUT/[0-9][0-9]-*.png" \
+      -exec mv -f {} "$OUT/" \; 2>/dev/null || true
   done
+  log "screenshots so far: $(find "$OUT" -maxdepth 1 -name '[0-9][0-9]-*.png' | wc -l)"
 }
 
 status=0
@@ -205,6 +209,9 @@ else
 fi
 
 ls "$OUT"
+echo "::group::every PNG Maestro left behind"
+find "$OUT" "$FLOWS" "$PWD" "$HOME/.maestro" -name '*.png' 2>/dev/null | sort -u | head -100 || true
+echo "::endgroup::"
 adb logcat -d -v threadtime >"$OUT/logcat.txt" || true
 adb exec-out screencap -p >"$OUT/zz-last-screen.png" || true
 
