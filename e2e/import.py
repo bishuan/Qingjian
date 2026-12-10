@@ -207,9 +207,11 @@ with run(a) as r:
     expect(picker).to_be_visible()
     expect(picker.get_by_test_id('dir-entry').first).to_be_visible()
     shot(page, '08-dir-picker-root')
+    cur = ''
     for seg in [s for s in LIB.split('/') if s]:
-        picker.get_by_test_id('dir-entry').filter(has_text=seg).first.click()
-        expect(picker.locator('footer code')).to_have_text(LIB[:LIB.index(seg) + len(seg)])
+        cur += '/' + seg  # a name can repeat along the path (CI: .../Qingjian/Qingjian)
+        picker.get_by_test_id('dir-entry').filter(has_text=re.compile(rf'^\s*{re.escape(seg)}\s*$')).first.click()
+        expect(picker.locator('footer code')).to_have_text(cur)
     expect(picker.get_by_test_id('dir-entry')).to_have_count(2)  # 小说 / 漫画
     shot(page, '09-dir-picker-library')
     picker.get_by_test_id('dir-pick').click()
