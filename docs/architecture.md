@@ -1,7 +1,7 @@
 ---
 title: 青简 · 阅读器
 subtitle: 技术方案
-version: v1.2
+version: v1.3
 date: 2026-12-10
 ---
 
@@ -10,7 +10,7 @@ date: 2026-12-10
 | 项目 | 内容 |
 |---|---|
 | 文档类型 | 技术方案（架构与选型） |
-| 版本 / 日期 | v1.2 · 2026-12-10 |
+| 版本 / 日期 | v1.3 · 2026-12-10 |
 | 对应文档 | 青简-PRD v1.3、青简-DRD v1.2、UI 设计规范 v1.0 |
 | 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
 | 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
@@ -20,6 +20,7 @@ date: 2026-12-10
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.3 | 2026-12-10 | M2 划线 / 笔记 / 灵感（不含 AI 助读）在 Web 与 Android 交付：annotations / ideas 表与接口、Markdown 导出、阅读引擎的选区 / 高亮 / 闪烁接口、App 阅读页协议扩展（7.4） |
 | v1.2 | 2026-12-10 | Android App MVP 提前于 M4 交付（6.4）：小说阅读区改为 WebView 加载随 App 打包的单文件阅读页（同一阅读引擎与 foliate-js 补丁），不用 Expo DOM 组件；不用 EAS，APK 由 GitHub Actions 构建、Maestro 在模拟器上走查；新增 packages/core；iOS 仍按 M4 计划，T-02 未定 |
 | v1.1 | 2026-12-10 | 镜像名更正为 `ghcr.io/bishuan/qingjian`；补充 foliate-js 本地补丁机制（6.1、16）；CI 增加 docker compose 冒烟测试；新增 Release 工作流：打 `v*` tag 发布镜像（版本号 + `latest`）与六平台单文件二进制（11） |
 
@@ -125,7 +126,7 @@ qingjian/
 
 ## 6.4 App（Expo）
 
-- 书架、笔记、灵感、设置、漫画、播放器为原生页面；小说阅读区承载共享阅读引擎，与原生层只交换翻页命令和异步的进度 / 目录 / 菜单事件（选中文字、划线随 M2 加入）。
+- 书架、笔记、灵感、设置、漫画、播放器为原生页面；小说阅读区承载共享阅读引擎，与原生层只交换翻页命令和异步的进度 / 目录 / 菜单事件，以及选中文字、点按划线事件和划线 / 闪烁命令（M2）。
 - 书籍文件下载到 App 沙盒，可离线阅读；本地库为 expo-sqlite，表结构与服务端同步模型一致。
 - TTS：系统语音用 expo-speech；云端音色由服务端合成音频，交给 track-player 播放（支持后台和锁屏）。
 - 分发：GitHub Releases 提供 Android APK；iOS 先走 TestFlight，是否上架另行决定（T-02）。
@@ -143,7 +144,7 @@ qingjian/
 | 构建与分发 | 不用 EAS：CI 中 `expo prebuild` + Gradle `assembleRelease`，每次推送 main 上传 APK 工件，`v*` tag 附到 Release；有发布密钥 Secrets 时用发布签名，否则用 debug 签名 |
 | 测试 | Vitest（地址规范化、探测、进度映射、阅读页桥接、打包补丁）；CI 在 API 34 模拟器上用 Maestro 走查并截图，logcat 中出现任何 JS 错误或崩溃即失败 |
 
-为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。暂不包含：离线下载、本地库与同步（随 M4 同步接口）、划线笔记（M2）、听书（M3）、iOS。
+为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。M2 的划线、笔记、灵感已加入（见 7.4）。暂不包含：离线下载、本地库与同步（随 M4 同步接口）、AI 助读（M2 后续）、听书（M3）、iOS。
 
 ## 6.5 桌面端（Wails v3）
 
@@ -186,8 +187,8 @@ qingjian/
 | chapters | id, book_id, idx, title, href（漫画为话，含页数） |
 | progress | user_id, book_id, locator（CFI 或页码）, percent, device_id, updated_at |
 | bookmarks | id, user_id, book_id, locator, label, updated_at, deleted_at |
-| annotations | id, user_id, book_id, kind（highlight / note / ai）, locator, quote, body, color, tags, image_id（漫画分格截图）, updated_at, deleted_at |
-| ideas | id, user_id, book_id?, locator?, kind（text / voice / sticky）, body, audio_id, updated_at, deleted_at |
+| annotations | id, user_id, book_id, kind（highlight / note / ai）, locator（CFI 区间）, chapter, quote, body, color（teal / amber / blue / rose）, tags（JSON）, position（0–1，书内排序）, created_at, updated_at, deleted_at；image_id（漫画分格截图）随 M5 加入 |
+| ideas | id, user_id, book_id?（删书后置空）, kind（text / sticky / voice）, body, locator, chapter, quote, created_at, updated_at, deleted_at；audio_id 随语音灵感加入 |
 | reading_sessions | user_id, book_id, started_at, seconds |
 | ai_providers | id, user_id, base_url, model, api_key_enc, vision_model |
 | ai_cache | key（内容哈希 + 指令 + 模型）, result, created_at |
@@ -197,7 +198,20 @@ qingjian/
 
 所有用户数据的主键都是客户端生成的 UUIDv7，离线新建的记录同步时不会冲突。
 
-**查询层**：SQL 只写在 `server/internal/store/queries/*.sql`，由 sqlc（v1.31.1，配置 `server/sqlc.yaml`）对照 goose 迁移生成 `server/internal/store/sqlcdb/`（已提交，不要手改）；`internal/store` 只做行到领域模型的转换。改完 SQL 或迁移后运行 `make sqlc`，CI 会重新生成并在生成代码与提交不一致时失败。书库搜索用 `instr(lower(列), lower(词)) > 0` 匹配书名 / 作者 / 系列：大小写不敏感仅限 ASCII（SQLite 的 `lower()` 不处理其他字母，中文不受影响），且 `%`、`_` 按字面匹配，不再是 LIKE 通配符。
+**查询层**：SQL 只写在 `server/internal/store/queries/*.sql`，由 sqlc（v1.31.1，配置 `server/sqlc.yaml`）对照 goose 迁移生成 `server/internal/store/sqlcdb/`（已提交，不要手改）；`internal/store` 只做行到领域模型的转换。改完 SQL 或迁移后运行 `make sqlc`，CI 会重新生成并在生成代码与提交不一致时失败。书库搜索用 `instr(lower(列), lower(词)) > 0` 匹配书名 / 作者 / 系列：大小写不敏感仅限 ASCII（SQLite 的 `lower()` 不处理其他字母，中文不受影响），且 `%`、`_` 按字面匹配，不再是 LIKE 通配符。`queries/*.sql` 里（包括注释）只写 ASCII：sqlc 1.31.1 改写 `sqlc.arg()` 时按字节偏移计算，前面出现多字节字符会让改写后的 SQL 错位而无法解析。
+
+## 7.4 笔记与灵感（M2）
+
+| 项目 | 实现 |
+|---|---|
+| 表 | 迁移 `00003_notes.sql`：annotations、ideas（字段见 7.3）。时间为 unix 毫秒；删除只写 `deleted_at` 墓碑并更新 `updated_at`，供第 8 章的同步拉取 |
+| 写入规则 | id 可由客户端生成（UUIDv7，`@qingjian/core` 的 `newId()`）；按 `updated_at` 后写者胜，客户端时间最多领先服务端 5 分钟；过期写入不生效并返回库中记录；他人的 id 一律 404。`kind` 跟随 `body`：有想法即 note，清空想法即 highlight，ai 不变 |
+| 接口 | `GET /api/annotations`（bookId / kind / q 筛选）、`GET|POST /api/books/{id}/annotations`、`PATCH|DELETE /api/annotations/{id}`、`GET /api/annotations/export`（bookId 可选，lang、tzOffset）；`GET|POST /api/ideas`、`PATCH|DELETE /api/ideas/{id}`、`GET /api/ideas/export`。导出为 `text/markdown` 附件 |
+| 阅读引擎 | `select`（选区稳定后：文字、CFI 区间、章节、位置、相对容器的矩形；鼠标松开即报，触摸在最后一次变化后 350 ms 报）、`mark`（点到已画的划线，不再算作翻页点击）、`setHighlights()`（经 foliate overlayer 画马克笔：每行下 45%，有想法的加虚线引用线）、`flash()`（跳转并闪烁 1.4 s）、`rectsOf()`（Web 边注对齐） |
+| Web | 选中工具条、笔记 / 灵感弹层、右侧面板、边注（正文右侧需 200 + 间距的空间，否则只在面板里）、目录「笔记」页签、`/notes`、`/ideas`、`/read/{id}?at=<CFI>` 跳回 |
+| Android | 阅读页把 `select` / `mark` 发给原生，原生画工具条与底部弹层，经命令下发 `highlights` / `flash` / `clearSelection`；WebView 的系统选字菜单以 `menuItems=[]` 关闭；笔记、灵感两个 Tab；复制用 expo-clipboard，导出走系统分享 |
+| AI 预留 | 选中工具条的「问 AI」只在传入处理函数时出现；`kind = ai` 的笔记带 AI 徽标，AI 讲解可直接以 `POST /api/books/{id}/annotations`（kind: ai）存为笔记 |
+| 限制 | PDF（固定版式）可选字、保存、跳回，但 foliate 的固定版式渲染器没有 overlayer，划线不画在页面上，面板里有说明；漫画不提供划线（F-CM-12） |
 
 # 8. 同步方案
 

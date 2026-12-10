@@ -18,7 +18,7 @@
 
 Qingjian puts the **novels, technical books and comics** in your own folders on one shelf. One `docker run` on your NAS, VPS or laptop; books and reading data stay on your server, and nothing is sent anywhere by default.
 
-> Current release: **v0.1.1 (M1 — "Read", released 2026-12-10)**, including an **Android app preview** shipped ahead of M4 (see [Android app](#android-app-preview)). **M2 — "Understand"** (highlights, notes, ideas, export, AI-assisted reading) is in progress and ships on the Web and Android together. Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
+> Current release: **v0.1.1 (M1 — "Read", released 2026-12-10)**, including an **Android app preview** shipped ahead of M4 (see [Android app](#android-app-preview)). **M2 — "Understand"** is in progress: highlights, notes, ideas and Markdown export are on `main` (Web and Android together), AI-assisted reading comes next. Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
 
 ## Screenshots
 
@@ -38,6 +38,7 @@ Qingjian puts the **novels, technical books and comics** in your own folders on 
 - **Libraries** — add folders on the server (pick them with the directory browser or type the path); fsnotify watching plus a periodic full scan (network drives on NAS often miss inotify); de-duplication by content hash, so renaming or moving a file keeps your progress.
 - **Formats** — EPUB (OPF metadata, TOC, cover), TXT (UTF-8 / GBK / Big5 and chapter detection; converted to EPUB on the server), CBZ / ZIP / CBR (RAR 1.5–5) / CB7 (7z) comics (ComicInfo.xml, natural sort, episodes from sub-folders or "第N话 / Ch.N" names; pure-Go extraction), PDF (metadata and outline; rendered client-side by pdf.js with range requests, scans included; old browsers and Android WebViews that were never updated get pdf.js's legacy build automatically), MOBI / AZW3 / FB2 (title, author, cover).
 - **Novel reader** — built on [foliate-js](https://github.com/johnfactotum/foliate-js); paper / green / sepia / night themes, font size 14–26, serif / kai / sans fonts, three line spacings, paged or scrolled; contents and bookmarks; positions stored as EPUB CFIs and synced to the server.
+- **Highlights and notes (M2)** — selecting text brings up a toolbar: highlight (celadon / amber / mist blue / begonia, marker style), note (a thought plus tags), idea, copy; tap a highlight to recolour, edit or delete it. On the Web: a collapsible "notes in this book / ideas" panel beside the text, margin notes, a Notes tab in the contents drawer; the Notes page groups by book and chapter with All / Highlights / Thoughts / AI filters and jumps back to the passage with a flash; the Ideas page is a masonry with a capture bar, ⌘⇧N from anywhere and links back to the source; Markdown export for one book or all. The Android app does the same with a native toolbar after a long press, with Notes and Ideas tabs and Markdown sharing. PDF selections can be saved and jumped back to, but highlights are not drawn on PDF pages; comics have no highlighting.
 - **Comic reader** — webtoon / paged / manga modes (remembered per work; aspect ratio ≥ 2.5 selects webtoon, Japanese metadata selects manga), single or double page (manga shows the right page first), 30 / 40 / 30 tap zones with a 1.8 s guide, reversed slider in manga mode, thumbnails, episode list, preloading of the next 5 pages; pages are scaled and cached by width on the server.
 - **Security** — first-run admin setup; argon2id passwords; only hashes of session tokens are stored; login rate limiting; book content renders in iframes under a CSP that blocks book scripts; library paths are confined against traversal.
 - **Deployment** — a single Go binary (Web UI embedded) serves Web and API on one port; SQLite in WAL mode (pure Go, no CGO); amd64 / arm64 images.
@@ -152,7 +153,7 @@ See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) to contribute.
 | Milestone | Scope |
 |---|---|
 | **M1 · Read** (v0.1.1, released) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
-| **M2 · Understand** (in progress) | AI-assisted reading (OpenAI-compatible), highlights, notes, ideas, Markdown export — on the Web and the Android app |
+| **M2 · Understand** (in progress) | Highlights, notes, ideas, Markdown export (on main); AI-assisted reading (OpenAI-compatible) — on the Web and the Android app |
 | M3 · Listen | System and cloud voices, sentence highlighting |
 | M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (an Android app MVP shipped early: shelf, reader, comics, settings; iOS undecided) |
 | M5 · Beyond | AI comic translation, ask-AI on a panel, term annotations |
