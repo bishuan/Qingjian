@@ -1,0 +1,39 @@
+name: Android screenshots
+
+# Copies the screenshots of a CI run's Android emulator walkthrough
+# (artifact "android-e2e") to the `android-shots` branch, so README images
+# can be picked from them without downloading the artifact by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: CI run id whose android-e2e artifact to publish
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-e2e
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: shots
+      - name: Push the PNGs to the android-shots branch
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir out && find shots -name '*.png' -exec cp {} out/ \;
+          ls -l out
+          cd out
+          git init -q -b android-shots
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -qm "Android walkthrough screenshots from run $RUN_ID"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" android-shots
