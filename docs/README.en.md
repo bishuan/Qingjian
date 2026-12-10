@@ -19,6 +19,8 @@
 Qingjian puts the **novels, technical books and comics** in your own folders on one shelf. One `docker run` on your NAS, VPS or laptop; books and reading data stay on your server, and nothing is sent anywhere by default.
 
 > Current release: **v0.1.2 (M1 — "Read", released 2026-12-11)**, including an **Android app preview** shipped ahead of M4 — standalone and offline, with a server only for optional sync (see [Android app](#android-app-preview)). **M2 — "Understand"** is in progress: highlights, notes, ideas and Markdown export are on `main` (Web and Android together), AI-assisted reading comes next. Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
+>
+> What changed in each version: [CHANGELOG](../CHANGELOG.md) (Chinese) and [Releases](https://github.com/bishuan/Qingjian/releases).
 
 ## Screenshots
 

@@ -63,6 +63,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
@@ -114,7 +115,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          flags=(--generate-notes --verify-tag --title "青简 ${TAG}")
+          # Release notes come from CHANGELOG.md; a tag without a section there fails here.
+          scripts/changelog-section.sh "$TAG" >"$RUNNER_TEMP/notes.md"
+          prev="$(git tag --list 'v*.*.*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)"
+          if [[ -n "$prev" ]]; then
+            printf '\n**完整变更**：https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$TAG" >>"$RUNNER_TEMP/notes.md"
+          fi
+          flags=(--notes-file "$RUNNER_TEMP/notes.md" --verify-tag --title "青简 ${TAG}")
           [[ "$TAG" == *-* ]] && flags+=(--prerelease)
           gh release create "$TAG" dist/* "${flags[@]}"
 

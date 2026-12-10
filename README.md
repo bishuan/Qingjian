@@ -19,6 +19,8 @@
 青简把本地书库里的**小说、专业书和漫画**放进同一个书架：一条 `docker run` 跑在你的 NAS / VPS / 本机上，书籍和阅读记录只存在你自己的服务器里，默认不发出任何遥测。
 
 > 当前版本：**v0.1.2（M1 · 能读，2026-12-11 发布）**，含提前于 M4 推出的 **Android App 预览版**——独立运行、离线可用，服务器仅用于可选同步（见 [Android App](#android-app预览)）。**M2 · 读懂**开发中：划线、笔记、灵感和 Markdown 导出已合入 `main`（Web 与 Android 同步），AI 助读紧随其后。听书、iOS 与桌面端见 [路线图](#路线图)。
+>
+> 每个版本更新了什么见 [更新日志](CHANGELOG.md) 和 [Releases](https://github.com/bishuan/Qingjian/releases)。
 
 ## 截图
 
