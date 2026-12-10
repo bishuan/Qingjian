@@ -12,3 +12,6 @@ secure_cookies: false
 log_level: info
 max_upload_size: 2GB # per imported file; also accepts 500MB, 1.5GiB or plain bytes
 browse_root: / # the admin directory browser cannot leave this directory
+# Master key for AI API keys at rest (32 bytes, base64: openssl rand -base64 32).
+# Empty: <data_dir>/secret.key is generated on first start — back it up with the data.
+# secret_key: ""

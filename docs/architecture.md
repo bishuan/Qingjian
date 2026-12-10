@@ -1,8 +1,8 @@
 ---
 title: 青简 · 阅读器
 subtitle: 技术方案
-version: v1.3
-date: 2026-12-10
+version: v1.5
+date: 2026-12-11
 ---
 
 # 1. 文档信息
@@ -10,7 +10,7 @@ date: 2026-12-10
 | 项目 | 内容 |
 |---|---|
 | 文档类型 | 技术方案（架构与选型） |
-| 版本 / 日期 | v1.3 · 2026-12-10 |
+| 版本 / 日期 | v1.5 · 2026-12-11 |
 | 对应文档 | 青简-PRD v1.3、青简-DRD v1.2、UI 设计规范 v1.0 |
 | 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
 | 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
@@ -20,6 +20,7 @@ date: 2026-12-10
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.5 | 2026-12-11 | M2 AI 助读（文本）在 Web 与 Android 交付（第 9 章）：提示词与流式解析放进 `packages/core/src/ai`，两端共用；Web 经服务端 AI 代理（Key 用 AES-256-GCM 加密、按用户限流、SSE、缓存、测试连接）；Android 独立 App 在手机上保存配置（Key 在 expo-secure-store）并直接流式请求用户的接口，不依赖服务端；ai_providers / ai_cache 表（7.3） |
 | v1.4 | 2026-12-10 | Android App 改为独立应用（6.4）：打开即书架，书在手机上导入（`@qingjian/core/formats` 在设备上解析 EPUB / TXT / PDF / MOBI / AZW3 / FB2 / CBZ），本地库 expo-sqlite，阅读页作为 Android 资源从 `file:///android_asset` 离线加载；服务端只用于「设置 → 同步（可选）」；阅读页在 file:// 受限时自动退回桥接传书与 srcdoc 框架；Maestro 在飞行模式下走查，最后单独测试同步 |
 | v1.3 | 2026-12-10 | M2 划线 / 笔记 / 灵感（不含 AI 助读）在 Web 与 Android 交付：annotations / ideas 表与接口、Markdown 导出、阅读引擎的选区 / 高亮 / 闪烁接口、App 阅读页协议扩展（7.4） |
 | v1.2 | 2026-12-10 | Android App MVP 提前于 M4 交付（6.4）：小说阅读区改为 WebView 加载随 App 打包的单文件阅读页（同一阅读引擎与 foliate-js 补丁），不用 Expo DOM 组件；不用 EAS，APK 由 GitHub Actions 构建、Maestro 在模拟器上走查；新增 packages/core；iOS 仍按 M4 计划，T-02 未定 |
@@ -149,7 +150,7 @@ qingjian/
 | 构建与分发 | 不用 EAS：CI 中 `expo prebuild` + Gradle `assembleRelease`，每次推送 main 上传 APK 工件，`v*` tag 附到 Release；有发布密钥 Secrets 时用发布签名，否则用 debug 签名 |
 | 测试 | Vitest（本地库仓储、同步计划与合并、地址规范化与探测、进度映射、阅读页桥接、打包补丁）；Playwright `app-reader`（阅读页三种取书方式）；CI 在 API 34 模拟器上用 Maestro：`first-run.yaml`、`walkthrough.yaml`（导入）、`reader.yaml`（阅读与笔记）、`formats.yaml`（TXT/PDF/漫画/删除）、`relaunch.yaml`（重启与设置）在飞行模式下跑，各自从书架开始，一处失败不挡住其余（测试书用 adb 放进 `files/inbox` 并修正属主与 SELinux 上下文，键盘固定为拉丁键盘），然后联网跑 `sync.yaml`（连接 CI 里的服务端、创建管理员、同步、下载一本书），脚本再用 curl 确认灵感已到服务端；截图进工件，logcat 中出现任何 JS 错误或崩溃即失败 |
 
-为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。暂不包含：手机上的 CBR / CB7、本地导入的书与服务端同一本书的自动关联（服务端书目还没有内容哈希）、AI 助读（M2 后续）、听书（M3）、iOS。
+为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。AI 助读见第 9 章：配置与 Key 都在手机上，请求直接发往用户的接口。暂不包含：手机上的 CBR / CB7、本地导入的书与服务端同一本书的自动关联（服务端书目还没有内容哈希）、听书（M3）、iOS。
 
 ## 6.5 桌面端（Wails v3）
 
@@ -195,8 +196,8 @@ qingjian/
 | annotations | id, user_id, book_id, kind（highlight / note / ai）, locator（CFI 区间）, chapter, quote, body, color（teal / amber / blue / rose）, tags（JSON）, position（0–1，书内排序）, created_at, updated_at, deleted_at；image_id（漫画分格截图）随 M5 加入 |
 | ideas | id, user_id, book_id?（删书后置空）, kind（text / sticky / voice）, body, locator, chapter, quote, created_at, updated_at, deleted_at；audio_id 随语音灵感加入 |
 | reading_sessions | user_id, book_id, started_at, seconds |
-| ai_providers | id, user_id, base_url, model, api_key_enc, vision_model |
-| ai_cache | key（内容哈希 + 指令 + 模型）, result, created_at |
+| ai_providers | id, user_id（唯一）, base_url, model, api_key_enc（`v1:` + AES-256-GCM，绑定 user_id）, key_last4, vision_model（M5）, updated_at |
+| ai_cache | key（sha256：用户 + 接口地址 + 模型 + 完整消息）, result, created_at（30 天后清理） |
 | comic_translations | book_id, page, lang, bubbles_json, model |
 | changes | seq, user_id, entity, entity_id, op, at |
 | jobs | id, kind, payload, status, progress, error, attempts |
@@ -215,7 +216,7 @@ qingjian/
 | 阅读引擎 | `select`（选区稳定后：文字、CFI 区间、章节、位置、相对容器的矩形；鼠标松开即报，触摸在最后一次变化后 350 ms 报）、`mark`（点到已画的划线，不再算作翻页点击）、`setHighlights()`（经 foliate overlayer 画马克笔：每行下 45%，有想法的加虚线引用线）、`flash()`（跳转并闪烁 1.4 s）、`rectsOf()`（Web 边注对齐） |
 | Web | 选中工具条、笔记 / 灵感弹层、右侧面板、边注（正文右侧需 200 + 间距的空间，否则只在面板里）、目录「笔记」页签、`/notes`、`/ideas`、`/read/{id}?at=<CFI>` 跳回 |
 | Android | 阅读页把 `select` / `mark` 发给原生，原生画工具条与底部弹层，经命令下发 `highlights` / `flash` / `clearSelection`；WebView 的系统选字菜单以 `menuItems=[]` 关闭；笔记、灵感两个 Tab；复制用 expo-clipboard，导出走系统分享 |
-| AI 预留 | 选中工具条的「问 AI」只在传入处理函数时出现；`kind = ai` 的笔记带 AI 徽标，AI 讲解可直接以 `POST /api/books/{id}/annotations`（kind: ai）存为笔记 |
+| AI 讲解 | 「存为笔记」以 `kind = ai` 保存（Web：`POST /api/books/{id}/annotations`；App：本地库），locator 为选区 CFI；没有选区时（⌘J / 阅读菜单 / 带读本章）存当前页的点 CFI，`marksOf` 不为它绘制高亮 |
 | 限制 | PDF（固定版式）可选字、保存、跳回，但 foliate 的固定版式渲染器没有 overlayer，划线不画在页面上，面板里有说明；漫画不提供划线（F-CM-12） |
 
 # 8. 同步方案
@@ -239,10 +240,21 @@ qingjian/
 # 9. AI 方案
 
 - **服务商抽象**：OpenAI 兼容协议（base_url + model + key），可以接入 OpenAI、DeepSeek、通义、本地 Ollama 等；文本模型和视觉模型分别配置。
-- **Key 安全**：Key 只存在服务端，用 AES-256-GCM 加密（主密钥来自环境变量或首次启动生成的数据目录文件）；客户端永远拿不到明文。桌面本地模式下的 Key 存系统钥匙串。
-- **调用链路**：客户端 → `POST /ai/chat`（引用原文、指令、上下文）→ 服务端组装提示词 → 流式返回（SSE）。提示词模板以版本化文件放在仓库里，社区可以参与改进。
-- **隐私**：默认只发送选中文字、书名和章节标题；「本章总结」需要整章内容，会先提示用户。
-- **缓存**：相同的内容 + 指令 + 模型命中 ai_cache，不重复计费。
+- **一处提示词，两种链路**（M2 起）：快捷指令（解释这段 / 举个例子 / 术语表 / 本章总结 / 考考我，以及书架「让 AI 带读本章」用的 guide）、讲解风格（简洁 / 详细 / 提问引导）、中英两套提示词、SSE 解析、错误归类和会话状态（`AiConversation`）都在 `packages/core/src/ai`，不依赖任何平台，Vitest 覆盖。提示词版本 `PROMPT_VERSION`。由客户端组装消息（与 v1.0 设想的「服务端组装」不同），这样 Web 与离线独立的 Android App 发出的提示词完全一致。
+
+| | Web | Android（独立 App） |
+|---|---|---|
+| 配置存放 | 服务端 ai_providers，按用户 | 手机：地址 / 模型 / 偏好在 AsyncStorage，Key 在 expo-secure-store（系统密钥库） |
+| Key 可见性 | 只返回 key_last4；明文只在服务端内存里解密使用 | 只在本机显示 ••••后四位 |
+| 请求链路 | 浏览器 → `POST /api/ai/chat` → 服务端加 Key 转发 → 流式 SSE（`delta` / `done` / `error{kind}`） | 手机 → 用户填写的 `<base>/chat/completions`，expo/fetch 读流；没有可读流时整段读取 |
+| 测试连接 | `POST /api/ai/test`（可用表单里未保存的值，`ok:false` 带原因） | 手机直接发一次 max_tokens=5 的请求 |
+| 限流 / 缓存 | 每用户令牌桶（突发 10，每分钟 20）；相同会话命中 ai_cache | 无（直连用户自己的接口） |
+
+- **Key 安全（Web）**：AES-256-GCM（`internal/secret`），主密钥取 `QJ_SECRET_KEY`（32 字节 base64），否则首次启动在数据目录生成 `secret.key`（0600，O_EXCL 防并发覆盖）；密文绑定 user_id，拷到别人的行里也解不开。主密钥丢失只影响已存 Key：用户重新填写即可。桌面本地模式下的 Key 存系统钥匙串（M6）。
+- **错误原因**（F-AI-09）：401 / 403 → Key 无效；402，或 429 / 400 且正文提到 quota / billing / 余额 → 额度；其他 429 → 限流；404 → 模型或地址不对；5xx → 服务出错；连接失败 → 网络；首字节 60 秒、两段之间 60 秒没有数据 → 超时；流中途的 error 对象也按同样规则归类。Go（`internal/ai`）与 TS（`classifyHttpError`）规则一致，各自有测试。
+- **隐私**（F-AI-07）：「仅发送选中内容」默认开启，只发选中文字（≤ 4000 字）、书名和章节标题；关闭后「本章总结」「带读本章」会附上当前渲染章节的文字（≤ 12000 字，阅读引擎 `sectionText()`；App 经阅读页协议 `sectionText` 取回）。开启时「本章总结」会在面板里提示只基于选段。
+- **入口**：选中工具条「问 AI」（Web / App，点已有划线也有），Web 阅读页顶栏按钮与 ⌘J，App 阅读菜单「AI 助读」，Web 书架继续阅读卡片「让 AI 带读本章」（`/read/$id?ai=guide`）。
+- **缓存**：相同用户 + 接口 + 模型 + 完整消息命中 ai_cache（30 天），不重复计费；失败不缓存。
 - **漫画翻译**：
   1. 默认用视觉模型：传入页面图片，要求返回 JSON（气泡框坐标、原文、译文、竖排与否），客户端按坐标叠加译文。
   2. 可选 Python Worker：先用本地模型检测文本区域并 OCR（如 comic-text-detector、manga-ocr），再交给文本模型翻译，成本更低，也可以完全离线（配合本地 LLM）。
@@ -305,10 +317,10 @@ docker run -d -p 8080:8080 \
 
 | 层 | 工具 | 重点 |
 |---|---|---|
-| 服务端单元 / 集成 | go test、testcontainers（PG） | 扫描、元数据解析、同步冲突、权限 |
-| 共享包 | Vitest | 同步引擎、漫画翻页逻辑、CFI 工具 |
-| Web E2E | Playwright | PRD 第 5 章关键流程、各阅读主题截图对比 |
-| App E2E | Maestro、Playwright | 飞行模式下：首次打开 → 导入 → 阅读 → 划线 → 笔记 → 灵感；PDF；漫画三种模式；联网后同步。离线阅读页三种取书方式（Playwright） |
+| 服务端单元 / 集成 | go test、testcontainers（PG） | 扫描、元数据解析、同步冲突、权限；AI 代理对 httptest 假 OpenAI（SSE、401 / 429 / 额度 / 中途错误 / 断流 / 连接失败）、Key 加密 |
+| 共享包 | Vitest | 同步引擎、漫画翻页逻辑、CFI 工具、AI 提示词 / SSE 解析 / 会话状态 |
+| Web E2E | Playwright | PRD 第 5 章关键流程、各阅读主题截图对比；AI 助读对 `scripts/fake-openai.mjs`（流式、存为笔记、AI 讲解筛选、错误与重试） |
+| App E2E | Maestro、Playwright | 飞行模式下：首次打开 → 导入 → 阅读 → 划线 → 笔记 → 灵感；PDF；漫画三种模式；联网后 AI 助读（App 直连宿主机上的假 OpenAI，`maestro/ai.yaml`）与同步。离线阅读页三种取书方式（Playwright） |
 | 兼容性样本 | 测试书库 | EPUB 2 / 3、竖排、固定版式、损坏文件、超大漫画 |
 
 # 15. 里程碑
@@ -316,7 +328,7 @@ docker run -d -p 8080:8080 \
 | 里程碑 | 服务端 | 客户端 |
 |---|---|---|
 | M1 · 能读 | 书库扫描、元数据、文件服务、认证 | Web 书架与阅读、漫画三种模式、本地进度 |
-| M2 · 读懂 | 笔记 / 灵感 API、AI 代理（文本） | AI 助读、划线、笔记、灵感、导出 |
+| M2 · 读懂（已交付） | 笔记 / 灵感 API、AI 代理（文本） | AI 助读、划线、笔记、灵感、导出（Web 与 Android） |
 | M3 · 能听 | TTS 代理与缓存 | 听书（Web）、句子高亮 |
 | M4 · 多端 | 同步接口、SSE、OPDS | Expo App（含后台播放）、Wails 桌面端、离线与同步 |
 | M5 · 进阶 | 漫画翻译任务、OCR Worker | 气泡翻译、框选问 AI、术语标注、语音灵感 |

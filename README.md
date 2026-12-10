@@ -18,7 +18,7 @@
 
 青简把本地书库里的**小说、专业书和漫画**放进同一个书架：一条 `docker run` 跑在你的 NAS / VPS / 本机上，书籍和阅读记录只存在你自己的服务器里，默认不发出任何遥测。
 
-> 当前版本：**v0.1.2（M1 · 能读，2026-12-11 发布）**，含提前于 M4 推出的 **Android App 预览版**——独立运行、离线可用，服务器仅用于可选同步（见 [Android App](#android-app预览)）。**M2 · 读懂**开发中：划线、笔记、灵感和 Markdown 导出已合入 `main`（Web 与 Android 同步），AI 助读紧随其后。听书、iOS 与桌面端见 [路线图](#路线图)。
+> 当前版本：**v0.1.2（M1 · 能读，2026-12-11 发布）**，含提前于 M4 推出的 **Android App 预览版**——独立运行、离线可用，服务器仅用于可选同步（见 [Android App](#android-app预览)）。**M2 · 读懂**已全部合入 `main`（Web 与 Android 同步）：划线、笔记、灵感、Markdown 导出和 **AI 助读**。听书、iOS 与桌面端见 [路线图](#路线图)。
 >
 > 每个版本更新了什么见 [更新日志](CHANGELOG.md) 和 [Releases](https://github.com/bishuan/Qingjian/releases)。
 
@@ -51,6 +51,7 @@
 - **格式**：EPUB（OPF 元数据、目录、封面）、TXT（自动识别 UTF-8 / GBK / Big5 与章节，服务端转为 EPUB）、CBZ / ZIP / CBR（RAR 1.5–5）/ CB7（7z）漫画（ComicInfo.xml、自然排序、按子文件夹或「第 N 话 / Ch.N」分话，纯 Go 解压）、PDF（基本信息与目录，客户端用 pdf.js 按需分段加载渲染，支持扫描版；旧版浏览器 / 未更新的 Android WebView 自动改用 pdf.js 兼容构建）、MOBI / AZW3 / FB2（标题、作者、封面）。
 - **小说阅读**：基于 [foliate-js](https://github.com/johnfactotum/foliate-js)；纸白 / 护眼 / 羊皮 / 夜间四种主题，字号 14–26、宋体 / 楷体 / 黑体、三档行距、翻页或滚动；目录与书签；进度以 EPUB CFI 记录并同步到服务端。
 - **划线与笔记（M2）**：选中文字出现工具条——划线（青瓷 / 琥珀 / 雾蓝 / 海棠四色，马克笔效果）、笔记（想法 + 标签）、灵感、复制；点已划线的句子可改色、编辑或删除。Web 阅读页右侧可收起的「本书笔记 / 灵感」面板、正文右侧边注、目录弹层的「笔记」页签；侧边栏「笔记」按书 / 章节归类，全部 / 划线 / 想法 / AI 讲解筛选，点卡片跳回原文并闪烁高亮；「灵感」瀑布流、回车速记、⌘⇧N 随时记、带来源跳回；单本或全部导出 Markdown。Android App 长按选字后用原生工具条完成同样操作，笔记 / 灵感各有一个 Tab，可分享 Markdown。PDF 可选字记笔记并跳回，但划线不在页面上绘制；漫画不支持划线。
+- **AI 助读（M2）**：选中文字点「问 AI」，或阅读页顶栏「AI 助读」/ ⌘J（Web）、阅读菜单「AI 助读」（Android），书架继续阅读卡片的「让 AI 带读本章」（Web）。面板引用原文，快捷指令「解释这段 / 举个例子 / 术语表 / 本章总结 / 考考我」，可自由追问（上下文为选段 + 书名 + 章节），讲解风格可选简洁 / 详细 / 提问引导；回答流式显示，失败时说明原因（Key 无效 / 额度用完 / 请求太频繁 / 网络）并可重试；每条回答可「存为笔记」（带 AI 徽标，进入笔记的「AI 讲解」分类）或「记为灵感」，都保留原文位置。在设置里填自己的 OpenAI 兼容接口（OpenAI、DeepSeek、通义、本地 Ollama 等）的地址、API Key 和模型，并可「测试连接」；「仅发送选中内容」默认开启，只发送选中文字、书名和章节标题。AI 是除同步外唯一需要联网的功能。Web 经青简服务端转发，Key 用 AES-256-GCM 加密保存在服务器上；Android App 直接从手机请求你填写的接口，Key 存在系统密钥库，**不需要青简服务端**。两端只显示 Key 的后四位。
 - **漫画阅读**：条漫 / 翻页 / 日漫三种模式（每部作品单独记住，高宽比 ≥ 2.5 自动判为条漫、日文元数据自动判为日漫），单页 / 双页（日漫右页在前），30 / 40 / 30 点击区与 1.8 秒引导、反向页码滑杆、缩略图条、选话、预加载后 5 页；服务端按宽度缩放并缓存页面。
 - **安全**：首次启动引导创建管理员；argon2id 密码；会话令牌只存哈希；登录限流；书籍内容在 iframe 中渲染，CSP 禁止书内脚本；书库路径防穿越。
 - **部署**：单个 Go 二进制（Web 界面内嵌）同一端口提供 Web 与 API；SQLite（WAL，纯 Go 无 CGO）；amd64 / arm64 镜像。
@@ -96,7 +97,8 @@ App 是**独立的原生 Android 应用**（不是网页套壳），**不需要�
 1. **下载 APK**：在 [Releases](https://github.com/bishuan/Qingjian/releases/latest) 里下载 `qingjian-v0.1.2-android.apk`（不需要登录，旁边的 `.sha256` 用来校验）。想用最新开发版，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿的运行底部 Artifacts 里下载 `qingjian-android-apk`（需要登录 GitHub）。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
 2. **安装**：在手机上打开 APK，按提示允许「安装未知应用」。需要 Android 7.0 及以上（arm64 / armv7 / x86_64）。
 3. **导入书籍**：首次打开就是空书架，点「导入书籍」选择文件或整个文件夹（系统文件选择器，不需要存储权限）；也可以在文件管理器里用「打开方式 → 青简」。导入在手机上完成：EPUB、TXT（自动识别 UTF-8 / GBK / Big5 与章节，转为 EPUB）、PDF（内置 pdf.js，首页作封面）、MOBI / AZW3 / FB2、CBZ / ZIP 漫画（解压到本地，原生翻页 / 日漫 / 条漫）。**CBR（RAR）和 CB7（7z）漫画暂不支持在手机上导入**，会给出明确提示；可以先在电脑上转成 CBZ。
-4. **阅读与笔记**：阅读页与 Web 同一个引擎，打包在 APK 里离线加载；长按选字划线、写笔记、记灵感，笔记 / 灵感各有一个 Tab，可分享 Markdown。设置里有本机书库统计、阅读时长、深浅色和语言；在书架上长按封面可以查看详情或删除。
+4. **阅读与笔记**：阅读页与 Web 同一个引擎，打包在 APK 里离线加载；长按选字划线、写笔记、记灵感，或点「问 AI」，笔记 / 灵感各有一个 Tab，可分享 Markdown。
+   **AI 助读**：在「设置 → AI 助读」里填 OpenAI 兼容接口的地址、模型和 API Key（Key 存在系统密钥库，只显示后四位），App 直接从手机请求该接口，不经过任何服务器。这是除同步外唯一会联网的功能。设置里有本机书库统计、阅读时长、深浅色和语言；在书架上长按封面可以查看详情或删除。
 5. **同步（可选）**：在「设置 → 同步（可选）」里填自建服务端地址（例如 `http://192.168.1.10:8080`，局域网可以直接用 HTTP；公网建议放在 HTTPS 反向代理后面）并登录，全新的服务端会引导创建管理员。之后可以浏览服务端书库、把书下载到手机，并「立即同步」：从服务端下载的书同步阅读进度和划线 / 笔记，灵感全部同步（以最后修改为准）。令牌保存在系统密钥库里。不连接服务器，App 的所有功能照样可用。
 
 > 同步需要服务端 v0.1.1 或更新（`ghcr.io/bishuan/qingjian:latest`）。从手机本地导入的书暂不与服务端上的同一本书自动关联，它们的划线只保存在手机上（灵感照常同步）。
@@ -120,6 +122,7 @@ App 是**独立的原生 Android 应用**（不是网页套壳），**不需要�
 | `QJ_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `QJ_MAX_UPLOAD_SIZE` | `2GB` | 单个导入文件的大小上限，如 `500MB`、`4GB` |
 | `QJ_BROWSE_ROOT` | `/` | 设置里目录浏览器可浏览的根目录（仅管理员可用） |
+| `QJ_SECRET_KEY` | 空 | 加密 AI API Key 的主密钥（32 字节的 base64，`openssl rand -base64 32`）；留空时首次启动在数据目录生成 `secret.key`（权限 0600），请随数据目录一起备份 |
 
 HTTPS 建议交给反向代理，见 [`deploy/Caddyfile.example`](deploy/Caddyfile.example) 与 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)。
 
@@ -139,7 +142,7 @@ make e2e       # Playwright 走查（导入、M1 全流程、各格式），截�
 
 `E2E_OLD_ENGINE=1 scripts/e2e.sh formats` 会去掉新版浏览器才有的内置 API，模拟未更新的 Android WebView，检查兼容路径（CI 每次都跑）。
 
-Android App 在 `apps/mobile`（Expo SDK 58 + Expo Router）。本地开发需要 Android SDK 与 JDK 17：`pnpm --filter @qingjian/mobile generate` 生成阅读页与图标，然后在 `apps/mobile` 下 `npx expo run:android`。CI 用 `expo prebuild` + Gradle 构建 APK，并在模拟器上用 Maestro 走查（`apps/mobile/maestro/`）：首次打开与完整走查在飞行模式下进行（导入、阅读、划线、笔记、灵感、PDF、漫画），最后联网连接 CI 里启动的服务端测试同步。`scripts/e2e.sh app-reader` 在 Chromium 里从 file:// 打开 App 的离线阅读页，检查 EPUB / TXT / PDF 在直接读取文件和桥接传输两种方式下都能打开。
+Android App 在 `apps/mobile`（Expo SDK 58 + Expo Router）。本地开发需要 Android SDK 与 JDK 17：`pnpm --filter @qingjian/mobile generate` 生成阅读页与图标，然后在 `apps/mobile` 下 `npx expo run:android`。CI 用 `expo prebuild` + Gradle 构建 APK，并在模拟器上用 Maestro 走查（`apps/mobile/maestro/`）：首次打开与完整走查在飞行模式下进行（导入、阅读、划线、笔记、灵感、PDF、漫画），随后联网，App 直连宿主机上的假 OpenAI 服务测试 AI 助读，最后连接 CI 里启动的服务端测试同步。`scripts/e2e.sh ai` 用 `scripts/fake-openai.mjs`（流式返回固定回答、可模拟 401 / 额度 / 限流）走查 Web 的 AI 助读。`scripts/e2e.sh app-reader` 在 Chromium 里从 file:// 打开 App 的离线阅读页，检查 EPUB / TXT / PDF 在直接读取文件和桥接传输两种方式下都能打开。
 
 ### 项目结构
 
@@ -166,7 +169,7 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 | 里程碑 | 内容 |
 |---|---|
 | **M1 · 能读**（v0.1.1 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
-| **M2 · 读懂**（开发中） | 划线、笔记、灵感、导出 Markdown（已合入 main）；AI 助读（OpenAI 兼容接口）；Web 与 Android App 同步提供 |
+| **M2 · 读懂**（已合入 main） | 划线、笔记、灵感、导出 Markdown；AI 助读（OpenAI 兼容接口）；Web 与 Android App 同步提供 |
 | M3 · 能听 | 系统语音与云端音色、句子高亮 |
 | M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App 已提前推出：独立离线的书架、阅读、漫画、笔记，服务端同步可选；手机上的 CBR / CB7、本地书与服务端书自动关联待做；iOS 待定） |
 | M5 · 进阶 | 漫画 AI 翻译、框选问 AI、术语标注 |
