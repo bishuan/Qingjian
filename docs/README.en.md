@@ -28,6 +28,16 @@ Qingjian puts the **novels, technical books and comics** in your own folders on 
 | **Manga · two-page spread, right to left** | **Webtoon · vertical scroll** |
 | ![Manga](images/comic-manga-v0.1.1.jpg) | ![Webtoon](images/comic-webtoon-v0.1.1.jpg) |
 
+### Android app (emulator, airplane mode)
+
+Taken by CI: Maestro walks the app on an Android emulator in airplane mode, with no server, on every `main` build.
+
+| First launch | Shelf on the phone | Highlights and notes | Notes tab |
+|---|---|---|---|
+| ![First launch: empty shelf, import from the phone](images/app/empty-shelf.jpg) | ![Shelf](images/app/shelf.jpg) | ![Reader with highlights and notes](images/app/reader-notes.jpg) | ![Notes tab](images/app/notes.jpg) |
+| **Comics** | **Dark mode** | **English UI** | |
+| ![Comic](images/app/comic.jpg) | ![Dark shelf](images/app/shelf-dark.jpg) | ![Settings in English](images/app/settings-en.jpg) | |
+
 <!-- Screenshot slots: regenerate with `make e2e` and replace the files in docs/images/ -->
 
 ## Features (M1)

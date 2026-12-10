@@ -28,6 +28,16 @@
 | **日漫 · 双页（从右到左）** | **条漫 · 上下滑动** |
 | ![日漫双页](docs/images/comic-manga-v0.1.1.jpg) | ![条漫](docs/images/comic-webtoon-v0.1.1.jpg) |
 
+### Android App（模拟器截图，飞行模式）
+
+以下截图来自 CI 在 Android 模拟器上用 Maestro 自动走查（全程飞行模式，没有服务器），每次 `main` 构建都会重新生成。
+
+| 首次打开 | 本机书架 | 划线与笔记 | 笔记 Tab |
+|---|---|---|---|
+| ![首次打开：空书架，从手机导入](docs/images/app/empty-shelf.jpg) | ![本机书架](docs/images/app/shelf.jpg) | ![阅读页划线与笔记](docs/images/app/reader-notes.jpg) | ![笔记 Tab](docs/images/app/notes.jpg) |
+| **漫画** | **深色模式** | **English** | |
+| ![漫画](docs/images/app/comic.jpg) | ![深色书架](docs/images/app/shelf-dark.jpg) | ![英文设置页](docs/images/app/settings-en.jpg) | |
+
 <!-- 截图位：更新界面后用 `make e2e` 重新生成，然后挑选替换 docs/images/ 下的图片 -->
 
 ## 功能（M1）
