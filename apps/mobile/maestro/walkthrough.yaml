@@ -373,12 +373,14 @@ env:
 - assertNotVisible:
     id: import-panel
 - takeScreenshot: 37-relaunch-shelf
+# 继续阅读 is the most recent book with progress: the 日漫 left on page 2 of 3
+# (the webtoon above was only scrolled within its first page, so it stays at 0%).
 - tapOn:
     id: shelf-continue
 - extendedWaitUntil:
     visible:
-      id: reader-progress
-      text: ".*[1-9][0-9]?%"
+      id: comic-page-label
+      text: ".*2 / 3"
     timeout: 45000
 - takeScreenshot: 38-relaunch-reader-resumed
 - pressKey: back
