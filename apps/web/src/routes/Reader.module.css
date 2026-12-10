@@ -2,12 +2,18 @@
   position: fixed;
   inset: 0;
   display: flex;
-  flex-direction: column;
   background: var(--rd-bg);
   color: var(--rd-text);
   transition:
     background 0.3s,
     color 0.3s;
+}
+/* The reading column: toolbar, text, footer. The notes panel sits beside it. */
+.col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 /* Floating frosted toolbar; the text surface below it stays solid. */
 .top {
@@ -160,4 +166,140 @@
   position: absolute;
   inset: 0;
   z-index: 15;
+}
+
+/* ---------- notes (PRD F-RD-04/05/07) ---------- */
+.editorPop {
+  width: 360px;
+}
+.tocNotes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 4px;
+}
+.tocNotes section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tocNotes :global(.set-label),
+.sideGroup :global(.set-label) {
+  margin: 6px 2px 0;
+}
+/* Margin notes (边注): 200 wide right of the text column, top-aligned with their passage. */
+.margin {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  box-shadow: var(--sh-card);
+  text-align: left;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-2);
+  border-left: 3px solid var(--hl-line);
+}
+.margin b {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.margin span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.margin:hover {
+  box-shadow:
+    0 0 0 1px var(--accent),
+    var(--sh-card);
+}
+/* Right panel (F-RD-07): collapsible, glass chrome; the cards in it are solid. */
+.side {
+  width: var(--layout-panel);
+  flex: none;
+  margin: 10px 14px 12px 0;
+  border-radius: var(--r-xl);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--sh-glass);
+  color: var(--text-1);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  animation: sideIn var(--motion-push);
+}
+@keyframes sideIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.sideHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 8px 16px;
+}
+.sideHead :global(.segc) {
+  flex: 1;
+}
+.count {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+  margin-left: 2px;
+}
+.sideBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sideGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hint {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+  padding: 8px 2px;
+}
+.sideIdea {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.sideIdea textarea {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-1);
+}
+.sideIdea textarea:focus {
+  border-color: var(--accent);
+}
+.sideIdea textarea::placeholder {
+  color: var(--text-3);
 }

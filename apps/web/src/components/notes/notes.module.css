@@ -1,0 +1,355 @@
+/* Notes, ideas and the selection toolbar (PRD §4.6–4.7, DRD §6 / §7.6).
+ * Cards are content (solid surface, L1); the toolbar and editors are
+ * floating chrome (glass-strong, L3). */
+
+.grow {
+  flex: 1;
+}
+
+/* ---------- note card ---------- */
+.card {
+  background: var(--surface);
+  border-radius: var(--r-m);
+  box-shadow: var(--sh-card);
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text-1);
+}
+.cardMain {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  border-radius: var(--r-s);
+  outline-offset: 4px;
+}
+.cardMain[role='button'] {
+  cursor: pointer;
+}
+.cardMain[role='button']:hover .quote {
+  color: var(--primary-text);
+}
+.src {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-3);
+  min-width: 0;
+}
+.src span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quote {
+  border-left: 3px solid var(--hl-line);
+  padding: 0 0 0 12px;
+  font: var(--t-quote) var(--f-serif);
+  color: var(--text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  transition: color 0.15s;
+}
+.body {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.body b {
+  font-weight: 600;
+  color: var(--ai-text);
+}
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.tag,
+.kindTag {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--primary-weak);
+  color: var(--primary-text);
+  font: 500 12px/22px var(--f-ui);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+.kindTag {
+  background: var(--fill);
+  color: var(--text-2);
+}
+.act {
+  width: 28px;
+  height: 28px;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.card:hover .act,
+.card:focus-within .act,
+.idea:hover .act,
+.idea:focus-within .act,
+.act:global(.on) {
+  opacity: 1;
+}
+.act:hover {
+  color: var(--text-1);
+}
+.compact {
+  padding: 12px 14px 10px;
+}
+.compact .quote {
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* ---------- idea card ---------- */
+.idea {
+  background: var(--surface);
+  border-radius: var(--r-m);
+  box-shadow: var(--sh-card);
+  padding: 14px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  break-inside: avoid;
+  color: var(--text-1);
+}
+.sticky {
+  background: var(--sticky);
+  box-shadow:
+    inset 0 0 0 1px var(--sticky-line),
+    var(--sh-card);
+}
+.ideaText {
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.from {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  align-self: flex-start;
+  text-align: left;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--primary-text);
+}
+.from:disabled {
+  opacity: 1;
+  color: var(--text-3);
+}
+.from:not(:disabled):hover span {
+  text-decoration: underline;
+}
+.ideaFoot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ---------- editors (popover content) ---------- */
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.editorHead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.editorHead h4 {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--t-title2) var(--f-ui);
+}
+.editor .quote {
+  max-height: 120px;
+  overflow: auto;
+  font-size: 14px;
+  line-height: 22px;
+}
+.area {
+  min-height: 110px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-1);
+}
+.area:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(90, 158, 150, 0.18);
+}
+.area::placeholder {
+  color: var(--text-3);
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.tags .tag {
+  cursor: pointer;
+}
+.tagInput {
+  width: 96px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--fill);
+  font-size: 12px;
+  color: var(--text-1);
+}
+.tagInput::placeholder {
+  color: var(--text-2);
+}
+.srcNote {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ---------- selection toolbar ---------- */
+.selbar {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: var(--r-l);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 12px 40px rgba(20, 40, 38, 0.16);
+  color: var(--text-1);
+  animation: selIn 0.15s ease;
+  white-space: nowrap;
+}
+@keyframes selIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+/* the pointer to the passage */
+.selbar::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--arrow) - 7px);
+  width: 14px;
+  height: 14px;
+  background: inherit;
+  border: inherit;
+  border-top: 0;
+  border-left: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.above::after {
+  bottom: -8px;
+  transform: rotate(45deg);
+}
+.below::after {
+  top: -8px;
+  transform: rotate(-135deg);
+}
+.selbar > button {
+  width: 56px;
+  height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: var(--r-s);
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--text-1);
+}
+.selbar > button:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+.selbar > button[aria-pressed='true'] {
+  color: var(--primary-text);
+}
+.selbar > button.ai {
+  color: var(--ai-text);
+}
+.selDivider {
+  width: 1px;
+  height: 28px;
+  margin: 0 6px;
+  background: var(--line);
+}
+.swatches {
+  display: flex;
+  gap: 2px;
+  padding-right: 4px;
+}
+.swatch {
+  width: 28px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-s);
+}
+.swatch::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--sw);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.swatch:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+.swatchOn::before {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--sw);
+  width: 14px;
+  height: 14px;
+}
+/* night reading: glass-dark (DRD §4.6.3) */
+.selbarDark {
+  background: var(--glass-dark-bg-strong);
+  border-color: var(--glass-dark-border);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+.selbarDark .selDivider {
+  background: rgba(255, 255, 255, 0.12);
+}
+.selbarDark .swatchOn::before {
+  box-shadow:
+    0 0 0 2px var(--glass-dark-solid),
+    0 0 0 4px var(--sw);
+}

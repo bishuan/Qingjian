@@ -1,14 +1,38 @@
-import { urls } from '@qingjian/api'
-import { Reader, type Location, type Spread, type TOCItem, type Zoom } from '@qingjian/reader'
+import { urls, type Annotation, type HighlightColor } from '@qingjian/api'
+import { groupByChapter, marksOf } from '@qingjian/core'
+import {
+  Reader,
+  type Location,
+  type Rect,
+  type Spread,
+  type TextSelection,
+  type TOCItem,
+  type Zoom,
+} from '@qingjian/reader'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppearanceControls, ThemeControls } from '../components/AppearanceControls'
 import { Icon } from '../components/Icon'
+import { IdeaCard } from '../components/notes/IdeaCard'
+import { NoteCard } from '../components/notes/NoteCard'
+import { IdeaComposer, NoteEditor } from '../components/notes/NoteEditor'
+import { SelectionBar } from '../components/notes/SelectionBar'
 import { api, putCover, unwrap } from '../lib/api'
 import { percent, readerTitle } from '../lib/format'
 import { bookQuery, keys, useBookmarks, useSaveProgress } from '../lib/queries'
+import {
+  HIGHLIGHT_HEX,
+  annotationInput,
+  copyText,
+  useBookAnnotations,
+  useDeleteAnnotation,
+  useIdeas,
+  useSaveAnnotation,
+  useSaveIdea,
+  useUpdateAnnotation,
+} from '../lib/notes'
 import { useSettings, useUI } from '../lib/store'
 import s from './Reader.module.css'
 
@@ -16,10 +40,26 @@ const routeApi = getRouteApi('/auth/read/$bookId')
 
 type Panel = null | 'toc' | 'settings'
 
+/** The popover over the text: writing a note or an idea. */
+type Editor =
+  | { mode: 'note'; quote: string; rect: Rect | null; sel?: TextSelection; note?: Annotation }
+  | { mode: 'idea'; quote: string; rect: Rect | null; source: IdeaSource }
+
+interface IdeaSource {
+  locator: string
+  chapter: string
+  quote: string
+}
+
+/** Margin notes need this much room right of the 680 text column (DRD §7.3.4: 200 wide). */
+const MARGIN = { width: 200, gap: 28, height: 92 }
+const COLUMN = 680
+
 /** Novel / professional-book reader (PRD §4.3, DRD §7.3). */
 export function ReaderPage() {
   const { t } = useTranslation()
   const { bookId } = routeApi.useParams()
+  const { at } = routeApi.useSearch()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { data: book, error: bookError } = useQuery(bookQuery(bookId))
@@ -39,6 +79,26 @@ export function ReaderPage() {
   const [tab, setTab] = useState<'toc' | 'bookmarks' | 'notes'>('toc')
   const [immersive, setImmersive] = useState(false)
   const [slider, setSlider] = useState<number | null>(null)
+
+  // Highlights, notes and ideas (PRD §4.6–4.7).
+  const { data: notesData } = useBookAnnotations(bookId)
+  const notes = useMemo(() => notesData?.annotations ?? [], [notesData])
+  const { data: ideasData } = useIdeas()
+  const bookIdeas = useMemo(
+    () => (ideasData?.ideas ?? []).filter((i) => i.bookId === bookId),
+    [ideasData, bookId],
+  )
+  const saveNote = useSaveAnnotation(bookId, book?.title)
+  const updateNote = useUpdateAnnotation()
+  const deleteNote = useDeleteAnnotation()
+  const saveIdea = useSaveIdea()
+  const [sel, setSel] = useState<TextSelection | null>(null)
+  const [picked, setPicked] = useState<{ note: Annotation; rect: Rect } | null>(null)
+  const [editor, setEditor] = useState<Editor | null>(null)
+  const [side, setSide] = useState<null | 'notes' | 'ideas'>(null)
+  const [margins, setMargins] = useState<{ note: Annotation; top: number }[]>([])
+  const notesRef = useRef(notes)
+  notesRef.current = notes
 
   // Reading time: count seconds while the page is visible, flushed with progress.
   const pending = useRef<{ loc: Location | null; since: number; timer?: ReturnType<typeof setTimeout> }>({
@@ -89,14 +149,33 @@ export function ReaderPage() {
       else if (x > 0.75) void engine.next()
       else if (y > 0.3 && y < 0.7) setImmersive((v) => !v)
     })
-    engine.on('key', ({ key }) => onKeyRef.current(key))
+    engine.on('key', ({ key, metaKey, ctrlKey, shiftKey }) =>
+      onKeyRef.current(key, metaKey || ctrlKey, shiftKey),
+    )
+    engine.on('select', (x) => {
+      setSel(x)
+      if (x) setPicked(null)
+    })
+    engine.on('mark', ({ cfi, rect }) => {
+      const note = notesRef.current.find((n) => n.locator === cfi)
+      if (note) {
+        setSel(null)
+        setPicked({ note, rect })
+      }
+    })
+    const jumpTo = at || null
     engine
-      .open(urls.file(book.id), { lastLocation: book.progress?.locator, format: book.format })
+      .open(urls.file(book.id), { lastLocation: jumpTo ?? book.progress?.locator, format: book.format })
       .then(() => {
         if (cancelled) return
         setToc(engine.toc)
         setFixed(engine.fixedLayout)
         setState('ready')
+        if (jumpTo) {
+          // F-NT-04: back at the passage, blinking; the URL forgets the jump.
+          void engine.flash(jumpTo)
+          void navigate({ to: '/read/$bookId', params: { bookId: book.id }, search: {}, replace: true })
+        }
         if (book.format === 'pdf' && !book.hasCover) void uploadCover(book.id, engine, qc)
       })
       .catch((e: unknown) => {
@@ -124,6 +203,51 @@ export function ReaderPage() {
     }
   }, [theme.name])
   useEffect(() => engineRef.current?.setLayout({ flow }), [flow])
+  // Draw the book's highlights (and redraw when they change).
+  useEffect(() => {
+    if (state === 'ready') engineRef.current?.setHighlights(marksOf(notes, HIGHLIGHT_HEX))
+  }, [notes, state])
+  // Margin notes beside the passages on screen, top-aligned, never overlapping.
+  const stageRef = useRef<HTMLDivElement>(null)
+  const layoutMargins = useCallback(() => {
+    const engine = engineRef.current
+    const stage = stageRef.current
+    const withText = notesRef.current.filter((n) => n.kind !== 'highlight' && n.body)
+    if (
+      !engine ||
+      !stage ||
+      !withText.length ||
+      stage.clientWidth < COLUMN + 2 * (MARGIN.width + MARGIN.gap)
+    ) {
+      setMargins((m) => (m.length ? [] : m))
+      return
+    }
+    const rects = engine.rectsOf(withText.map((n) => n.locator))
+    const out: { note: Annotation; top: number }[] = []
+    let next = 0
+    for (const { cfi, rect } of rects.sort((a, b) => a.rect.y - b.rect.y)) {
+      const note = withText.find((n) => n.locator === cfi)
+      if (!note) continue
+      const top = Math.max(rect.y, next)
+      if (top + MARGIN.height > stage.clientHeight) break
+      out.push({ note, top })
+      next = top + MARGIN.height + 8
+    }
+    setMargins(out)
+  }, [])
+  useEffect(() => {
+    if (state !== 'ready') return
+    // after foliate has laid out the new page / the changed highlights
+    const id = requestAnimationFrame(() => requestAnimationFrame(layoutMargins))
+    return () => cancelAnimationFrame(id)
+  }, [state, loc, notes, side, layoutMargins])
+  useEffect(() => {
+    const onResize = () => layoutMargins()
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [layoutMargins])
+  // A page turn or a new selection makes the toolbar for the old one stale.
+  useEffect(() => setPicked(null), [loc?.cfi])
   useEffect(() => engineRef.current?.setZoom(pdfView.zoom), [pdfView.zoom])
   useEffect(() => void engineRef.current?.setSpread(pdfView.spread), [pdfView.spread])
   useEffect(() => {
@@ -137,9 +261,14 @@ export function ReaderPage() {
   }, [])
 
   const close = () => void navigate({ to: '/' })
-  const onKey = (key: string, meta = false) => {
+  const onKey = (key: string, meta = false, shift = false) => {
     const e = engineRef.current
-    if (key === 'ArrowLeft' || key === 'PageUp') void e?.prev()
+    if (meta && shift && key.toLowerCase() === 'n') quickIdea()
+    else if (key === 'Escape' && (editor || sel || picked)) {
+      setEditor(null)
+      setPicked(null)
+      if (!editor) e?.clearSelection()
+    } else if (key === 'ArrowLeft' || key === 'PageUp') void e?.prev()
     else if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') void e?.next()
     else if (key === 'Escape') setPanel(null)
     else if (meta && key.toLowerCase() === 'b') setPanel((p) => (p === 'toc' ? null : 'toc'))
@@ -157,9 +286,11 @@ export function ReaderPage() {
   onKeyRef.current = onKey
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') e.preventDefault()
-      onKeyRef.current(e.key, e.metaKey || e.ctrlKey)
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      const k = e.key.toLowerCase()
+      if ((e.metaKey || e.ctrlKey) && (k === 'b' || (e.shiftKey && k === 'n'))) e.preventDefault()
+      onKeyRef.current(e.key, e.metaKey || e.ctrlKey, e.shiftKey)
     }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
@@ -185,6 +316,105 @@ export function ReaderPage() {
     void qc.invalidateQueries({ queryKey: keys.bookmarks(bookId) })
   }
 
+  // ---- selection toolbar actions (F-RD-04) ----
+  const done = (msg: string) => {
+    engineRef.current?.clearSelection()
+    setSel(null)
+    setPicked(null)
+    showToast(msg)
+  }
+  const failed = () => showToast(t('notes.saveFailed'))
+  const highlight = (color: HighlightColor) => {
+    if (picked) {
+      updateNote.mutate({ id: picked.note.id, color }, { onError: failed })
+      setPicked(null)
+      return
+    }
+    if (!sel) return
+    saveNote.mutate(
+      annotationInput({
+        locator: sel.cfi,
+        quote: sel.text,
+        chapter: sel.chapter,
+        position: sel.fraction,
+        color,
+      }),
+      { onError: failed },
+    )
+    done(t('notes.highlighted'))
+  }
+  const writeNote = () => {
+    if (picked) setEditor({ mode: 'note', quote: picked.note.quote, rect: picked.rect, note: picked.note })
+    else if (sel) setEditor({ mode: 'note', quote: sel.text, rect: sel.rect, sel })
+  }
+  const ideaSource = (): IdeaSource => ({
+    locator: sel?.cfi ?? picked?.note.locator ?? loc?.cfi ?? '',
+    chapter: sel?.chapter ?? picked?.note.chapter ?? loc?.chapter ?? '',
+    quote: sel?.text ?? picked?.note.quote ?? '',
+  })
+  const quickIdea = () => {
+    const source = ideaSource()
+    setEditor({ mode: 'idea', quote: source.quote, rect: sel?.rect ?? picked?.rect ?? null, source })
+  }
+  const copy = () => {
+    const text = sel?.text ?? picked?.note.quote ?? ''
+    void copyText(text).then(() => done(t('notes.copied')))
+  }
+  const removeMarked = () => {
+    if (!picked) return
+    deleteNote.mutate(picked.note.id, { onError: failed })
+    done(t('notes.deleted'))
+  }
+  const saveEditor = (body: string, tags: string[] = []) => {
+    if (!editor) return
+    if (editor.mode === 'idea') {
+      const src = editor.source
+      saveIdea.mutate(
+        { body, bookId, locator: src.locator, chapter: src.chapter, quote: src.quote },
+        { onError: failed },
+      )
+      setEditor(null)
+      done(t('ideas.saved'))
+      return
+    }
+    if (editor.note) {
+      updateNote.mutate({ id: editor.note.id, body, tags }, { onError: failed })
+    } else if (editor.sel) {
+      const x = editor.sel
+      saveNote.mutate(
+        annotationInput({
+          locator: x.cfi,
+          quote: x.text,
+          chapter: x.chapter,
+          position: x.fraction,
+          body,
+          tags,
+          kind: body ? 'note' : 'highlight',
+        }),
+        { onError: failed },
+      )
+    }
+    setEditor(null)
+    done(t(body ? 'notes.saved' : 'notes.highlighted'))
+  }
+  const openNote = (n: Annotation) => {
+    setPanel(null)
+    void engineRef.current?.flash(n.locator)
+  }
+  const hostOffset = { x: hostRef.current?.offsetLeft ?? 0, y: hostRef.current?.offsetTop ?? 0 }
+  const shift = (r: Rect): Rect => ({ ...r, x: r.x + hostOffset.x, y: r.y + hostOffset.y })
+  const bounds = { width: stageRef.current?.clientWidth ?? 0, height: stageRef.current?.clientHeight ?? 0 }
+  const popoverAt = (r: Rect | null) => {
+    const w = 360
+    const h = 330
+    if (!r) return { left: Math.max(8, (bounds.width - w) / 2), top: 16 }
+    const rr = shift(r)
+    const left = Math.max(8, Math.min(rr.x + rr.width / 2 - w / 2, bounds.width - w - 8))
+    const below = rr.y + rr.height + 12
+    const top = below + h < bounds.height ? below : Math.max(8, rr.y - h - 12)
+    return { left, top }
+  }
+
   const night = theme.name === 'night'
   const pct = percent(slider ?? loc?.fraction ?? book?.progress?.percent)
   const currentHref = loc?.chapterHref
@@ -195,177 +425,367 @@ export function ReaderPage() {
       data-testid="reader"
       data-state={state}
     >
-      <div className={s.top}>
-        <button className="icon-btn" onClick={close} aria-label={t('common.back')}>
-          <Icon name="left" size={20} />
-        </button>
-        <button
-          className={`icon-btn ${panel === 'toc' ? 'on' : ''}`}
-          onClick={() => setPanel(panel === 'toc' ? null : 'toc')}
-          aria-label={t('reader.toc')}
-          data-testid="toc-btn"
-        >
-          <Icon name="toc" size={20} />
-        </button>
-        <div className={s.title}>{readerTitle(book?.title, loc?.chapter)}</div>
-        <button
-          className={`icon-btn ${marked ? 'on' : ''}`}
-          onClick={() => void toggleBookmark()}
-          aria-label={t('reader.addBookmark')}
-          aria-pressed={marked}
-        >
-          <Icon name="bookmark" size={20} />
-        </button>
-        <button
-          className={`icon-btn ${panel === 'settings' ? 'on' : ''}`}
-          onClick={() => setPanel(panel === 'settings' ? null : 'settings')}
-          aria-label={t('reader.settings')}
-          data-testid="aa-btn"
-        >
-          <Icon name="type" size={20} />
-        </button>
-        <button
-          className="icon-btn"
-          onClick={() => setReader({ name: night ? 'paper' : 'night' })}
-          aria-label={night ? t('reader.day') : t('reader.night')}
-        >
-          <Icon name={night ? 'sun' : 'moon'} size={20} />
-        </button>
-      </div>
+      <div className={s.col}>
+        <div className={s.top}>
+          <button className="icon-btn" onClick={close} aria-label={t('common.back')}>
+            <Icon name="left" size={20} />
+          </button>
+          <button
+            className={`icon-btn ${panel === 'toc' ? 'on' : ''}`}
+            onClick={() => setPanel(panel === 'toc' ? null : 'toc')}
+            aria-label={t('reader.toc')}
+            data-testid="toc-btn"
+          >
+            <Icon name="toc" size={20} />
+          </button>
+          <div className={s.title}>{readerTitle(book?.title, loc?.chapter)}</div>
+          <button
+            className={`icon-btn ${marked ? 'on' : ''}`}
+            onClick={() => void toggleBookmark()}
+            aria-label={t('reader.addBookmark')}
+            aria-pressed={marked}
+          >
+            <Icon name="bookmark" size={20} />
+          </button>
+          <button
+            className={`icon-btn ${side ? 'on' : ''}`}
+            onClick={() => setSide(side ? null : 'notes')}
+            aria-label={t('notes.panel')}
+            aria-pressed={!!side}
+            title={t('notes.panel')}
+            data-testid="notes-panel-btn"
+          >
+            <Icon name="note" size={20} />
+          </button>
+          <button
+            className={`icon-btn ${panel === 'settings' ? 'on' : ''}`}
+            onClick={() => setPanel(panel === 'settings' ? null : 'settings')}
+            aria-label={t('reader.settings')}
+            data-testid="aa-btn"
+          >
+            <Icon name="type" size={20} />
+          </button>
+          <button
+            className="icon-btn"
+            onClick={() => setReader({ name: night ? 'paper' : 'night' })}
+            aria-label={night ? t('reader.day') : t('reader.night')}
+          >
+            <Icon name={night ? 'sun' : 'moon'} size={20} />
+          </button>
+        </div>
 
-      <div className={s.stage}>
-        <div ref={hostRef} className={s.view} data-testid="reader-view" />
-        {state === 'loading' ? (
-          <div className={s.loading}>
-            <div className={s.skelCol}>
-              {[92, 100, 96, 100, 64, 0, 100, 98, 88].map((w, i) => (
-                <i key={i} style={{ width: `${w}%`, opacity: w ? 1 : 0 }} />
+        <div className={s.stage} ref={stageRef}>
+          <div ref={hostRef} className={s.view} data-testid="reader-view" />
+          {margins.map(({ note, top }) => (
+            <button
+              key={note.id}
+              className={s.margin}
+              style={{ top, left: `calc(50% + ${COLUMN / 2 + MARGIN.gap}px)`, width: MARGIN.width }}
+              onClick={() => setEditor({ mode: 'note', quote: note.quote, rect: null, note })}
+              data-testid="margin-note"
+            >
+              <b>{note.kind === 'ai' ? t('notes.filters.ai') : t('notes.myNote')}</b>
+              <span>{note.body}</span>
+            </button>
+          ))}
+          {state === 'loading' ? (
+            <div className={s.loading}>
+              <div className={s.skelCol}>
+                {[92, 100, 96, 100, 64, 0, 100, 98, 88].map((w, i) => (
+                  <i key={i} style={{ width: `${w}%`, opacity: w ? 1 : 0 }} />
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {state === 'error' || bookError ? (
+            <div className={s.error}>
+              <h3>{t('reader.openError')}</h3>
+              <p>{t('reader.openErrorDesc')}</p>
+              <button className="wbtn pri" onClick={close}>
+                {t('reader.backToShelf')}
+              </button>
+            </div>
+          ) : null}
+          {panel ? <div className={s.scrim} onClick={() => setPanel(null)} /> : null}
+
+          <aside className={`drawer ${panel === 'toc' ? 'on' : ''}`} aria-hidden={panel !== 'toc'}>
+            <div className="drawer-h">
+              <h4>{book?.title}</h4>
+              <small style={{ fontSize: 13, color: 'var(--text-2)' }}>
+                {t('reader.readPercent', { percent: pct })}
+              </small>
+            </div>
+            <div className={`segc ${s.tabs}`}>
+              {(['toc', 'bookmarks', 'notes'] as const).map((k) => (
+                <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                  {t(`reader.${k}`)}
+                </button>
               ))}
             </div>
-          </div>
-        ) : null}
-        {state === 'error' || bookError ? (
-          <div className={s.error}>
-            <h3>{t('reader.openError')}</h3>
-            <p>{t('reader.openErrorDesc')}</p>
-            <button className="wbtn pri" onClick={close}>
-              {t('reader.backToShelf')}
-            </button>
-          </div>
-        ) : null}
-        {panel ? <div className={s.scrim} onClick={() => setPanel(null)} /> : null}
-
-        <aside className={`drawer ${panel === 'toc' ? 'on' : ''}`} aria-hidden={panel !== 'toc'}>
-          <div className="drawer-h">
-            <h4>{book?.title}</h4>
-            <small style={{ fontSize: 13, color: 'var(--text-2)' }}>
-              {t('reader.readPercent', { percent: pct })}
-            </small>
-          </div>
-          <div className={`segc ${s.tabs}`}>
-            {(['toc', 'bookmarks', 'notes'] as const).map((k) => (
-              <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-                {t(`reader.${k}`)}
-              </button>
-            ))}
-          </div>
-          <div className="drawer-body">
-            {tab === 'toc' && state === 'ready' && !toc.length ? (
-              <div className={s.empty}>{t('reader.noToc')}</div>
-            ) : null}
-            {tab === 'toc'
-              ? toc.map((it, i) => {
-                  const cur = !!currentHref && it.href === currentHref
-                  return (
+            <div className="drawer-body">
+              {tab === 'toc' && state === 'ready' && !toc.length ? (
+                <div className={s.empty}>{t('reader.noToc')}</div>
+              ) : null}
+              {tab === 'toc'
+                ? toc.map((it, i) => {
+                    const cur = !!currentHref && it.href === currentHref
+                    return (
+                      <button
+                        key={`${it.href}-${i}`}
+                        className={`toc-item d${Math.min(it.depth, 2)} ${cur ? 'cur' : ''}`}
+                        onClick={() => {
+                          void engineRef.current?.goTo(it.href)
+                          setPanel(null)
+                        }}
+                      >
+                        <span>{it.label}</span>
+                        {cur ? <small>{t('reader.current')}</small> : null}
+                      </button>
+                    )
+                  })
+                : null}
+              {tab === 'bookmarks' ? (
+                bookmarks.length ? (
+                  bookmarks.map((b) => (
                     <button
-                      key={`${it.href}-${i}`}
-                      className={`toc-item d${Math.min(it.depth, 2)} ${cur ? 'cur' : ''}`}
+                      key={b.id}
+                      className="toc-item"
                       onClick={() => {
-                        void engineRef.current?.goTo(it.href)
+                        void engineRef.current?.goTo(b.locator)
                         setPanel(null)
                       }}
                     >
-                      <span>{it.label}</span>
-                      {cur ? <small>{t('reader.current')}</small> : null}
+                      <span className={s.bm}>
+                        <Icon name="bookmark" size={16} />
+                        {b.label}
+                      </span>
                     </button>
-                  )
-                })
-              : null}
-            {tab === 'bookmarks' ? (
-              bookmarks.length ? (
-                bookmarks.map((b) => (
-                  <button
-                    key={b.id}
-                    className="toc-item"
-                    onClick={() => {
-                      void engineRef.current?.goTo(b.locator)
-                      setPanel(null)
-                    }}
-                  >
-                    <span className={s.bm}>
-                      <Icon name="bookmark" size={16} />
-                      {b.label}
-                    </span>
-                  </button>
-                ))
-              ) : (
-                <div className={s.empty}>{t('reader.noBookmarks')}</div>
-              )
-            ) : null}
-            {tab === 'notes' ? <div className={s.empty}>{t('reader.notesSoon')}</div> : null}
-          </div>
-        </aside>
+                  ))
+                ) : (
+                  <div className={s.empty}>{t('reader.noBookmarks')}</div>
+                )
+              ) : null}
+              {tab === 'notes' ? (
+                notes.length ? (
+                  <div className={s.tocNotes} data-testid="toc-notes">
+                    {groupByChapter(notes).map((g, i) => (
+                      <section key={`${g.chapter}-${i}`}>
+                        <div className="set-label">{g.chapter || t('notes.noChapter')}</div>
+                        {g.items.map((n) => (
+                          <NoteCard
+                            key={n.id}
+                            note={n}
+                            showBook={false}
+                            showSource={false}
+                            compact
+                            onOpen={() => openNote(n)}
+                          />
+                        ))}
+                      </section>
+                    ))}
+                  </div>
+                ) : (
+                  <div className={s.empty}>{t('reader.notesEmpty')}</div>
+                )
+              ) : null}
+            </div>
+          </aside>
 
-        {panel === 'settings' ? (
-          <div className={`pop ${s.popover}`} role="dialog" aria-label={t('reader.settings')}>
-            {fixed ? (
-              <PDFControls
-                zoom={pdfView.zoom}
-                spread={pdfView.spread}
-                onZoom={(zoom) => setPDF({ zoom })}
-                onZoomBy={zoomBy}
-                onSpread={(spread) => setPDF({ spread })}
-              />
+          {panel === 'settings' ? (
+            <div className={`pop ${s.popover}`} role="dialog" aria-label={t('reader.settings')}>
+              {fixed ? (
+                <PDFControls
+                  zoom={pdfView.zoom}
+                  spread={pdfView.spread}
+                  onZoom={(zoom) => setPDF({ zoom })}
+                  onZoomBy={zoomBy}
+                  onSpread={(spread) => setPDF({ spread })}
+                />
+              ) : (
+                <AppearanceControls />
+              )}
+            </div>
+          ) : null}
+
+          {(sel || picked) && !editor && state === 'ready' ? (
+            <SelectionBar
+              rect={shift((sel ?? picked)!.rect)}
+              bounds={bounds}
+              night={night}
+              color={picked?.note.color}
+              onHighlight={highlight}
+              onNote={writeNote}
+              onIdea={quickIdea}
+              onCopy={copy}
+              onDelete={picked ? removeMarked : undefined}
+            />
+          ) : null}
+          {editor ? (
+            <div
+              className={`pop ${s.editorPop}`}
+              style={popoverAt(editor.rect)}
+              role="dialog"
+              aria-label={t(editor.mode === 'note' ? 'notes.writeTitle' : 'ideas.quick')}
+            >
+              {editor.mode === 'note' ? (
+                <NoteEditor
+                  key={editor.note?.id ?? editor.sel?.cfi}
+                  quote={editor.quote}
+                  initialBody={editor.note?.body}
+                  initialTags={editor.note?.tags}
+                  editing={!!editor.note}
+                  onSave={saveEditor}
+                  onCancel={() => setEditor(null)}
+                />
+              ) : (
+                <IdeaComposer
+                  quote={editor.quote}
+                  source={book?.title}
+                  onSave={(body) => saveEditor(body)}
+                  onCancel={() => setEditor(null)}
+                />
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <div className={s.foot}>
+          <span data-testid="page-label">
+            {!loc?.totalPages
+              ? '\u00a0'
+              : fixed
+                ? t('reader.pageOf', { page: loc.page, total: loc.totalPages })
+                : t('reader.page', { page: loc.page })}
+          </span>
+          <input
+            type="range"
+            className="range"
+            min={0}
+            max={1000}
+            value={Math.round((slider ?? loc?.fraction ?? 0) * 1000)}
+            style={{ ['--v' as string]: pct }}
+            onChange={(e) => setSlider(Number(e.target.value) / 1000)}
+            onPointerUp={() => {
+              if (slider !== null) void engineRef.current?.goToFraction(slider)
+              setSlider(null)
+            }}
+            onKeyUp={() => {
+              if (slider !== null) void engineRef.current?.goToFraction(slider)
+              setSlider(null)
+            }}
+            aria-label="progress"
+            data-testid="progress"
+          />
+          <span data-testid="percent">
+            {fixed
+              ? `${pct}%`
+              : t('reader.percentLeft', { percent: pct, minutes: loc?.minutesLeftInSection ?? 0 })}
+          </span>
+        </div>
+      </div>
+
+      {side ? (
+        <aside className={s.side} aria-label={t('notes.panel')} data-testid="notes-panel">
+          <div className={s.sideHead}>
+            <div className="segc">
+              {(['notes', 'ideas'] as const).map((k) => (
+                <button
+                  key={k}
+                  className={side === k ? 'on' : ''}
+                  onClick={() => setSide(k)}
+                  data-testid={`side-tab-${k}`}
+                >
+                  {t(`nav.${k}`)}
+                  <em className={s.count}>{k === 'notes' ? notes.length : bookIdeas.length}</em>
+                </button>
+              ))}
+            </div>
+            <button className="icon-btn" onClick={() => setSide(null)} aria-label={t('common.close')}>
+              <Icon name="x" size={18} />
+            </button>
+          </div>
+          <div className={s.sideBody}>
+            {side === 'notes' ? (
+              <>
+                {fixed ? <p className={s.hint}>{t('notes.pdfNoMarks')}</p> : null}
+                {notes.length ? (
+                  groupByChapter(notes).map((g, i) => (
+                    <section key={`${g.chapter}-${i}`} className={s.sideGroup}>
+                      <div className="set-label">{g.chapter || t('notes.noChapter')}</div>
+                      {g.items.map((n) => (
+                        <NoteCard
+                          key={n.id}
+                          note={n}
+                          showBook={false}
+                          showSource={false}
+                          compact
+                          onOpen={() => openNote(n)}
+                          onEdit={() => setEditor({ mode: 'note', quote: n.quote, rect: null, note: n })}
+                          onDelete={() =>
+                            deleteNote.mutate(n.id, { onSuccess: () => showToast(t('notes.deleted')) })
+                          }
+                        />
+                      ))}
+                    </section>
+                  ))
+                ) : (
+                  <p className={s.hint}>{t('notes.bookEmpty')}</p>
+                )}
+              </>
             ) : (
-              <AppearanceControls />
+              <>
+                <SideIdea
+                  onSave={(body) =>
+                    saveIdea.mutate(
+                      { body, bookId, locator: loc?.cfi ?? '', chapter: loc?.chapter ?? '' },
+                      { onSuccess: () => showToast(t('ideas.saved')), onError: failed },
+                    )
+                  }
+                />
+                {bookIdeas.map((i) => (
+                  <IdeaCard
+                    key={i.id}
+                    idea={i}
+                    onSource={i.locator ? () => void engineRef.current?.flash(i.locator!) : undefined}
+                  />
+                ))}
+              </>
             )}
           </div>
-        ) : null}
-      </div>
+        </aside>
+      ) : null}
+    </div>
+  )
+}
 
-      <div className={s.foot}>
-        <span data-testid="page-label">
-          {!loc?.totalPages
-            ? '\u00a0'
-            : fixed
-              ? t('reader.pageOf', { page: loc.page, total: loc.totalPages })
-              : t('reader.page', { page: loc.page })}
-        </span>
-        <input
-          type="range"
-          className="range"
-          min={0}
-          max={1000}
-          value={Math.round((slider ?? loc?.fraction ?? 0) * 1000)}
-          style={{ ['--v' as string]: pct }}
-          onChange={(e) => setSlider(Number(e.target.value) / 1000)}
-          onPointerUp={() => {
-            if (slider !== null) void engineRef.current?.goToFraction(slider)
-            setSlider(null)
-          }}
-          onKeyUp={() => {
-            if (slider !== null) void engineRef.current?.goToFraction(slider)
-            setSlider(null)
-          }}
-          aria-label="progress"
-          data-testid="progress"
-        />
-        <span data-testid="percent">
-          {fixed
-            ? `${pct}%`
-            : t('reader.percentLeft', { percent: pct, minutes: loc?.minutesLeftInSection ?? 0 })}
-        </span>
-      </div>
+/** The idea box at the top of the panel's 灵感 tab: Enter saves. */
+function SideIdea({ onSave }: { onSave(body: string): void }) {
+  const { t } = useTranslation()
+  const [v, setV] = useState('')
+  const save = () => {
+    if (!v.trim()) return
+    onSave(v.trim())
+    setV('')
+  }
+  return (
+    <div className={s.sideIdea}>
+      <textarea
+        value={v}
+        placeholder={t('ideas.placeholder')}
+        aria-label={t('ideas.placeholderShort')}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            save()
+          }
+        }}
+        data-testid="side-idea-input"
+      />
+      <button className="wbtn pri" onClick={save} disabled={!v.trim()}>
+        {t('ideas.save')}
+      </button>
     </div>
   )
 }

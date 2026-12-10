@@ -2,7 +2,7 @@
 # Runs the Playwright walkthroughs against the built binary, each one on a
 # fresh server with an empty data directory (this is what CI runs).
 #
-#   scripts/e2e.sh [import|walkthrough|formats ...] [-- extra args for the scripts]
+#   scripts/e2e.sh [import|walkthrough|formats|notes ...] [-- extra args for the scripts]
 #
 # Env: QJ_BIN (default bin/qingjian), E2E_OUT (default screenshots/e2e),
 #      E2E_PORT (default 18080). Needs: pip install playwright && playwright install chromium
@@ -17,7 +17,7 @@ BASE="http://127.0.0.1:$PORT"
 suites=()
 while [[ $# -gt 0 && "$1" != "--" ]]; do suites+=("$1"); shift; done
 [[ "${1:-}" == "--" ]] && shift
-[[ ${#suites[@]} -eq 0 ]] && suites=(import walkthrough formats)
+[[ ${#suites[@]} -eq 0 ]] && suites=(import walkthrough formats notes)
 
 [[ -x "$BIN" ]] || { echo "e2e: $BIN not found; run 'make build' first" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -50,6 +50,7 @@ for suite in "${suites[@]}"; do
   case "$suite" in
     import | walkthrough) libs="" ;; # these add libraries through the UI
     formats) libs="$PWD/e2e/fixtures/library:$PWD/examples/library" ;;
+    notes) libs="$PWD/examples/library" ;;
     *) echo "e2e: unknown suite $suite" >&2; exit 2 ;;
   esac
   echo "::group::e2e $suite"

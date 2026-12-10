@@ -14,6 +14,8 @@ import { FILTERS, type ShelfFilter } from './lib/format'
 import { keys, meQuery, setupQuery } from './lib/queries'
 import { ComicPage } from './routes/Comic'
 import { LoginPage, SetupPage } from './routes/Auth'
+import { IdeasPage } from './routes/Ideas'
+import { NotesPage } from './routes/Notes'
 import { ReaderPage } from './routes/Reader'
 import { SettingsPage, type SettingsTab } from './routes/Settings'
 import { ShelfPage } from './routes/Shelf'
@@ -90,6 +92,9 @@ const shelfRoute = createRoute({
   component: ShelfPage,
 })
 
+const notesRoute = createRoute({ getParentRoute: () => shellRoute, path: '/notes', component: NotesPage })
+const ideasRoute = createRoute({ getParentRoute: () => shellRoute, path: '/ideas', component: IdeasPage })
+
 const TABS: SettingsTab[] = ['libraries', 'appearance', 'comic', 'account']
 const settingsRoute = createRoute({
   getParentRoute: () => shellRoute,
@@ -102,6 +107,9 @@ const settingsRoute = createRoute({
 const readRoute = createRoute({
   getParentRoute: () => authRoute,
   path: '/read/$bookId',
+  // ?at=<CFI>: open at a note's passage and flash it (F-NT-04).
+  validateSearch: (s: Record<string, unknown>): { at?: string } =>
+    typeof s.at === 'string' && s.at ? { at: s.at } : {},
   component: ReaderPage,
 })
 const comicRoute = createRoute({
@@ -113,7 +121,11 @@ const comicRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   setupRoute,
   loginRoute,
-  authRoute.addChildren([shellRoute.addChildren([shelfRoute, settingsRoute]), readRoute, comicRoute]),
+  authRoute.addChildren([
+    shellRoute.addChildren([shelfRoute, notesRoute, ideasRoute, settingsRoute]),
+    readRoute,
+    comicRoute,
+  ]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {
@@ -135,4 +147,4 @@ declare module '@tanstack/react-router' {
   }
 }
 
-export { shelfRoute, settingsRoute, readRoute, comicRoute, loginRoute, authRoute }
+export { shelfRoute, notesRoute, ideasRoute, settingsRoute, readRoute, comicRoute, loginRoute, authRoute }

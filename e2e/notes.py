@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Notes walkthrough (M2): highlight → note → 笔记 page → jump back → idea → export.
+
+Needs a server with an EMPTY data directory and the example library, e.g.
+
+  QJ_LIBRARIES="$PWD/examples/library" ./bin/qingjian
+
+  create admin → open 呐喊 → select a sentence: the selection toolbar →
+  划线 (marker highlight, saved) → another sentence → 笔记 with a thought and
+  a tag (margin note) → click the highlight: recolour → notes panel and the
+  TOC 笔记 tab → 灵感 from a selection and ⌘⇧N → 笔记 page: filters, grouping,
+  click a card to jump back (the passage is on screen again) → 灵感 page:
+  quick add, source link → Markdown exports. Screenshots at 1440×900 and
+  1200×800 of the reader, the 笔记 page and the 灵感 page.
+
+Usage: python3 e2e/notes.py [--base URL] [--out DIR] [--scale 2] [--prefix m2-] [--trace]
+"""
+import re
+
+from playwright.sync_api import expect
+
+from common import covers_loaded, frame_with, parse_args, reader_ready, report, run, setup_admin
+
+a = parse_args('notes')
+
+# Selects `length` characters of the first paragraph that is fully on the
+# current page (skipping `skip` such paragraphs) and returns the text and the
+# centre of the selection in page coordinates.
+SELECT = """([skip, length]) => {
+  const fr = window.frameElement.getBoundingClientRect()
+  const W = window.parent.innerWidth, H = window.parent.innerHeight
+  const shown = [...document.querySelectorAll('p')].filter(p => {
+    const r = p.getBoundingClientRect(), t = p.textContent.trim()
+    return t.length > length + 4 && fr.left + r.left >= 0 && fr.left + r.right <= W &&
+      fr.top + r.top >= 60 && fr.top + r.bottom <= H - 60
+  })
+  const p = shown[skip]
+  if (!p) return null
+  const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode()
+  while (node && node.textContent.trim().length < length + 2) node = walker.nextNode()
+  if (!node) return null
+  const start = node.textContent.search(/\\S/)
+  const range = document.createRange()
+  range.setStart(node, start)
+  range.setEnd(node, start + length)
+  const sel = getSelection()
+  sel.removeAllRanges()
+  sel.addRange(range)
+  const r = range.getClientRects()[0]
+  return { text: range.toString(), x: fr.left + r.left + r.width / 2, y: fr.top + r.top + r.height / 2 }
+}"""
+
+# Is this exact text on screen in the book (the passage a jump went to)?
+ON_SCREEN = """(text) => {
+  const fr = window.frameElement.getBoundingClientRect()
+  const W = window.parent.innerWidth
+  for (const p of document.querySelectorAll('p')) {
+    const i = p.textContent.indexOf(text)
+    if (i < 0) continue
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const j = n.textContent.indexOf(text)
+      if (j < 0) continue
+      const range = document.createRange()
+      range.setStart(n, j)
+      range.setEnd(n, j + text.length)
+      const r = range.getClientRects()[0]
+      return !!r && fr.left + r.left >= 0 && fr.left + r.right <= W
+    }
+  }
+  return false
+}"""
+
+
+def on_screen(page, text, timeout=10_000):
+    """Waits until `text` is on the visible page of the book."""
+    frame_with(page, 'p', timeout=timeout, where=f'() => ({ON_SCREEN})({text!r})')
+
+
+def select(page, skip=0, length=14):
+    """Selects text in the book and waits for the selection toolbar."""
+    frame = frame_with(page, 'p')
+    got = frame.evaluate(SELECT, [skip, length])
+    assert got, 'no paragraph on screen to select'
+    expect(page.get_by_test_id('selection-bar')).to_be_visible()
+    return got
+
+
+def saved_annotation(page):
+    return page.expect_response(lambda x: re.search(r'/api/(books/[^/]+/)?annotations', x.url) is not None
+                                and x.request.method in ('POST', 'PATCH') and x.ok)
+
+
+def shoot(r, name, sizes=((1440, 900), (1200, 800)), prepare=None):
+    """Screenshots at both window sizes (1440×900 is the main one)."""
+    page = r.page
+    for w, h in sizes:
+        page.set_viewport_size({'width': w, 'height': h})
+        if prepare:
+            prepare()
+        expect(page.locator('.toast')).to_have_count(0)
+        suffix = '' if (w, h) == (1440, 900) else f'-{w}'
+        r.shot(f'{name}{suffix}')
+    page.set_viewport_size({'width': 1440, 'height': 900})
+
+
+with run(a) as r:
+    page = r.page
+    setup_admin(r)
+    expect(page.get_by_test_id('book').first).to_be_visible(timeout=30_000)
+    covers_loaded(page)
+
+    # 1. Open a novel; the 笔记 sidebar entries are live (no longer "coming soon").
+    expect(page.get_by_role('link', name='笔记')).to_be_visible()
+    page.get_by_test_id('book').filter(has_text='呐喊').first.click()
+    page.wait_for_url('**/read/**')
+    reader_ready(page)
+    frame_with(page, 'p')
+    book_id = page.url.rstrip('/').split('/read/')[1].split('?')[0]
+
+    # 2. Select → toolbar → 划线.
+    first = select(page, 0)
+    bar = page.get_by_test_id('selection-bar')
+    for label in ('划线', '笔记', '灵感', '复制'):
+        expect(bar.get_by_role('button', name=label)).to_be_visible()
+    expect(bar.get_by_role('button', name='问 AI')).to_have_count(0)  # AI 助读 arrives later
+    with saved_annotation(page) as resp:
+        bar.get_by_test_id('sel-highlight').click()
+    hl = resp.value.json()
+    assert hl['kind'] == 'highlight' and hl['quote'] == first['text'] and hl['locator'].startswith('epubcfi('), hl
+    expect(page.locator('.toast')).to_have_text('已划线')
+    expect(bar).to_be_hidden()
+
+    # 3. Another sentence → 笔记 with a thought and a tag.
+    second = select(page, 1)
+    bar.get_by_test_id('sel-note').click()
+    editor = page.get_by_test_id('note-editor')
+    expect(editor).to_be_visible()
+    expect(editor.locator('blockquote')).to_have_text(second['text'])
+    page.get_by_test_id('note-body').fill('故乡的回忆总是被现实改写。')
+    editor.get_by_label('标签').fill('核心概念')
+    editor.get_by_label('标签').press('Enter')
+    with saved_annotation(page) as resp:
+        page.get_by_test_id('note-save').click()
+    note = resp.value.json()
+    assert note['kind'] == 'note' and note['tags'] == ['核心概念'], note
+    expect(page.locator('.toast')).to_have_text('笔记已保存')
+    # The thought shows as a margin note beside its passage (1440 wide).
+    expect(page.get_by_test_id('margin-note')).to_have_count(1)
+    expect(page.get_by_test_id('margin-note')).to_contain_text('故乡的回忆')
+
+    # 4. Click the first highlight: the toolbar opens for it; recolour to amber.
+    page.mouse.click(first['x'], first['y'])
+    expect(bar).to_be_visible()
+    expect(bar.get_by_test_id('sel-delete')).to_be_visible()
+    expect(bar.get_by_test_id('sel-color-teal')).to_have_attribute('aria-pressed', 'true')
+    with saved_annotation(page) as resp:
+        bar.get_by_test_id('sel-color-amber').click()
+    assert resp.value.json()['color'] == 'amber'
+
+    # 5. Notes panel (F-RD-07) and the TOC 笔记 tab (F-RD-05).
+    page.get_by_test_id('notes-panel-btn').click()
+    panel = page.get_by_test_id('notes-panel')
+    expect(panel.get_by_test_id('note-card')).to_have_count(2)
+    page.get_by_test_id('toc-btn').click()
+    page.get_by_role('button', name='笔记', exact=True).click()
+    expect(page.get_by_test_id('toc-notes').get_by_test_id('note-card')).to_have_count(2)
+    page.keyboard.press('Escape')
+
+    # 6. 灵感 from a selection, then ⌘⇧N without one.
+    third = select(page, 2, 10)
+    bar.get_by_test_id('sel-idea').click()
+    composer = page.get_by_test_id('idea-composer')
+    expect(composer.locator('blockquote')).to_have_text(third['text'])
+    page.get_by_test_id('idea-body').fill('鲁迅写景，是为了写人。')
+    with page.expect_response(lambda x: x.url.endswith('/api/ideas') and x.request.method == 'POST') as resp:
+        page.get_by_test_id('idea-body').press('Enter')
+    idea = resp.value.json()
+    assert idea['bookId'] == book_id and idea['quote'] == third['text'] and idea['locator'], idea
+    expect(page.locator('.toast')).to_have_text('灵感已记下')
+    page.keyboard.press('ControlOrMeta+Shift+N')
+    expect(composer).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(composer).to_be_hidden()
+    panel.get_by_test_id('side-tab-ideas').click()
+    expect(panel.get_by_test_id('idea-card')).to_have_count(1)
+    panel.get_by_test_id('side-tab-notes').click()
+
+    # Screenshot: highlights, the selection toolbar and the notes panel.
+    def reader_shot():
+        frame_with(page, 'p').evaluate(SELECT, [1, 14])
+        expect(bar).to_be_visible()
+    shoot(r, 'reader', prepare=reader_shot)
+    page.keyboard.press('Escape')
+
+    # 7. 笔记 page: grouped by book and chapter, filters, jump back.
+    page.get_by_role('button', name='返回').click()
+    page.wait_for_url(a.base + '/')
+    page.get_by_role('link', name='笔记').click()
+    page.wait_for_url('**/notes')
+    cards = page.get_by_test_id('notes-list').get_by_test_id('note-card')
+    expect(cards).to_have_count(2)
+    expect(page.get_by_test_id('notes-book')).to_have_count(1)
+    page.get_by_test_id('notes-filter-highlight').click()
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_have_attribute('data-kind', 'highlight')
+    page.get_by_test_id('notes-filter-note').click()
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text('核心概念')
+    page.get_by_test_id('notes-filter-ai').click()
+    expect(cards).to_have_count(0)
+    page.get_by_test_id('notes-filter-all').click()
+    expect(cards).to_have_count(2)
+    shoot(r, 'notes', prepare=lambda: expect(cards).to_have_count(2))
+
+    # Export this view as Markdown (F-NT-05).
+    with page.expect_download() as dl:
+        page.get_by_test_id('notes-export').click()
+    md = open(dl.value.path(), encoding='utf-8').read()
+    assert md.startswith('# 青简笔记') and first['text'] in md and '故乡的回忆总是被现实改写。' in md \
+        and '#核心概念' in md, md
+    expect(page.locator('.toast')).to_have_text('已导出')
+
+    # Jump back (F-NT-04): the reader opens at the note and its passage is on screen.
+    cards.filter(has_text='故乡的回忆').locator('[role=button]').click()
+    page.wait_for_url(re.compile(r'.*/read/[^?]+$'))
+    reader_ready(page)
+    expect(page.get_by_test_id('margin-note')).to_contain_text('故乡的回忆')
+    on_screen(page, second['text'])
+
+    # 8. 灵感 page: the idea from the book (with its source), quick add, ⌘⇧N.
+    page.get_by_role('button', name='返回').click()
+    page.wait_for_url(a.base + '/')
+    page.keyboard.press('ControlOrMeta+Shift+N')
+    page.wait_for_url('**/ideas')
+    expect(page.get_by_test_id('idea-input')).to_be_focused()
+    grid = page.get_by_test_id('ideas-grid')
+    expect(grid.get_by_test_id('idea-card')).to_have_count(1)
+    expect(grid.get_by_test_id('idea-source')).to_contain_text('来自《呐喊（选）》')
+    page.get_by_test_id('idea-input').fill('读书笔记可以按「概念—例子—疑问」三栏整理。')
+    with page.expect_response(lambda x: x.url.endswith('/api/ideas') and x.request.method == 'POST'):
+        page.get_by_test_id('idea-input').press('Enter')
+    expect(grid.get_by_test_id('idea-card')).to_have_count(2)
+    for text in ('把「故乡」读成一封写给过去的信。', '少年闰土的月亮，和今天的月亮是同一个吗？'):
+        page.get_by_test_id('idea-input').fill(text)
+        page.get_by_test_id('idea-input').press('Enter')
+    expect(grid.get_by_test_id('idea-card')).to_have_count(4)
+    # A sticky one (便签黄).
+    grid.get_by_test_id('idea-card').first.hover()
+    grid.get_by_test_id('idea-card').first.get_by_role('button', name='便签').click()
+    expect(grid.get_by_test_id('idea-card').first).to_have_attribute('data-id', re.compile('.+'))
+    shoot(r, 'ideas', prepare=lambda: expect(grid.get_by_test_id('idea-card')).to_have_count(4))
+    with page.expect_download() as dl:
+        page.get_by_test_id('ideas-export').click()
+    md = open(dl.value.path(), encoding='utf-8').read()
+    assert md.startswith('# 青简灵感') and '鲁迅写景，是为了写人。' in md and '来自《呐喊（选）》' in md, md
+
+    # The source link jumps back into the book.
+    grid.get_by_test_id('idea-source').click()
+    page.wait_for_url(re.compile(r'.*/read/[^?]+$'))
+    reader_ready(page)
+    on_screen(page, third['text'])
+
+report(r, allow=('status of 401',))  # /api/auth/me before the admin exists

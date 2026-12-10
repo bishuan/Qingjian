@@ -63,12 +63,17 @@ interface UI {
   /** Colour borrowed from the continue-reading cover for the ambient light. */
   ambientTint: string | null
   setAmbientTint(tint: string | null): void
+  /** Bumped by ⌘⇧N: the 灵感 page focuses its capture bar. */
+  ideaFocus: number
+  focusIdea(): void
 }
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 export const useUI = create<UI>()((set) => ({
   toast: null,
   ambientTint: null,
   setAmbientTint: (ambientTint) => set({ ambientTint }),
+  ideaFocus: 0,
+  focusIdea: () => set((s) => ({ ideaFocus: s.ideaFocus + 1 })),
   showToast: (toast) => {
     clearTimeout(toastTimer)
     set({ toast })

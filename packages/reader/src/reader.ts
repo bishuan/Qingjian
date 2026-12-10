@@ -348,6 +348,40 @@ export class Reader {
     return [...this.#marks.values()]
   }
 
+  /**
+   * Boxes (container coordinates) of the given passages that are on screen
+   * now, e.g. to align margin notes with them (DRD §7.3.4).
+   */
+  rectsOf(cfis: string[]): { cfi: string; rect: Rect }[] {
+    const view = this.#view
+    if (!view) return []
+    const contents = view.renderer?.getContents?.() ?? []
+    const box = this.element.getBoundingClientRect()
+    const out: { cfi: string; rect: Rect }[] = []
+    for (const cfi of cfis) {
+      try {
+        const r = view.resolveCFI?.(cfi)
+        const c = r && contents.find((x) => x.index === r.index)
+        const anchor = r?.anchor as ((doc: Document) => Range | Element) | undefined
+        if (!c || typeof anchor !== 'function') continue
+        const range = anchor(c.doc)
+        if (!(range instanceof c.doc.defaultView!.Range)) continue
+        const rect = this.#rectOf(range)
+        if (
+          rect &&
+          rect.x + rect.width > 0 &&
+          rect.x < box.width &&
+          rect.y + rect.height > 0 &&
+          rect.y < box.height
+        )
+          out.push({ cfi, rect })
+      } catch {
+        // a CFI from another edition of the file: nothing to align
+      }
+    }
+    return out
+  }
+
   /** Goes to a passage and makes it blink for 1.4 s (F-NT-04). */
   async flash(cfi: string): Promise<void> {
     const view = this.#view

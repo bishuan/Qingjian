@@ -3,7 +3,9 @@ import { Link, Outlet, getRouteApi, useNavigate, useRouterState } from '@tanstac
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FILTERS, matchFilter, type ShelfFilter } from '../lib/format'
+import { useAnnotations, useIdeas } from '../lib/notes'
 import { keys, useBooks } from '../lib/queries'
+import { useUI } from '../lib/store'
 import { configureUploads } from '../lib/uploads'
 import { putCover } from '../lib/api'
 import { coverFromPDFFile } from '@qingjian/reader'
@@ -27,6 +29,21 @@ export function Shell() {
   const books = data?.books ?? []
   const name = me.user.name
   const qc = useQueryClient()
+  const { data: notesData } = useAnnotations()
+  const { data: ideasData } = useIdeas()
+  const focusIdea = useUI((u) => u.focusIdea)
+
+  // ⌘⇧N: write an idea from anywhere (F-RD-09).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        void navigate({ to: '/ideas' }).then(focusIdea)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navigate, focusIdea])
 
   // Every finished upload refreshes the shelf (and the library counts).
   useEffect(() => {
@@ -65,16 +82,28 @@ export function Shell() {
           <span>{t('nav.shelf')}</span>
           <em>{books.length || ''}</em>
         </Link>
-        <button className={s.navItem} disabled title={`${t('nav.notes')} · ${t('nav.soon')}`}>
+        <Link
+          to="/notes"
+          className={`${s.navItem} ${loc.pathname === '/notes' ? s.on : ''}`}
+          title={t('nav.notes')}
+          aria-label={t('nav.notes')}
+          aria-current={loc.pathname === '/notes' ? 'page' : undefined}
+        >
           <Icon name="note" size={20} />
           <span>{t('nav.notes')}</span>
-          <em>{t('nav.soon')}</em>
-        </button>
-        <button className={s.navItem} disabled title={`${t('nav.ideas')} · ${t('nav.soon')}`}>
+          <em>{notesData?.annotations.length || ''}</em>
+        </Link>
+        <Link
+          to="/ideas"
+          className={`${s.navItem} ${loc.pathname === '/ideas' ? s.on : ''}`}
+          title={t('nav.ideas')}
+          aria-label={t('nav.ideas')}
+          aria-current={loc.pathname === '/ideas' ? 'page' : undefined}
+        >
           <Icon name="bulb" size={20} />
           <span>{t('nav.ideas')}</span>
-          <em>{t('nav.soon')}</em>
-        </button>
+          <em>{ideasData?.ideas.length || ''}</em>
+        </Link>
         <div className={s.groupTitle}>{t('nav.groups')}</div>
         {FILTERS.map((f) => (
           <button
