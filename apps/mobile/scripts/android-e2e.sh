@@ -173,15 +173,16 @@ run_flow walkthrough
 
 # 4: the optional sync, with the network back.
 airplane off
-server_up=0
+# Wait for the emulator's network to come back (toybox nc or ping, whichever
+# the image has; the flow itself waits too).
 for _ in $(seq 1 30); do
-  if adb shell "nc -z -w 2 ${EMU_SERVER%:*} ${EMU_SERVER##*:}" >/dev/null 2>&1; then
-    server_up=1
+  if adb shell "nc -z -w 2 ${EMU_SERVER%:*} ${EMU_SERVER##*:} || ping -c 1 -W 2 ${EMU_SERVER%:*}" >/dev/null 2>&1; then
+    log "network is back"
     break
   fi
   sleep 2
 done
-if [[ "$server_up" == 1 ]] && curl -sf -o /dev/null "$SERVER/api/health"; then
+if curl -sf -o /dev/null "$SERVER/api/health"; then
   run_flow sync -e SERVER="$EMU_SERVER" -e PASSWORD="$SYNC_PASSWORD"
   # 5: the idea written offline in the walkthrough is on the server now.
   token="$(curl -sf -H 'Content-Type: application/json' \
@@ -196,7 +197,7 @@ if [[ "$server_up" == 1 ]] && curl -sf -o /dev/null "$SERVER/api/health"; then
     failed+=("sync-check")
   fi
 elif [[ "$SYNC" == required ]]; then
-  echo "::error::the sync server ($SERVER, $EMU_SERVER from the emulator) is not reachable"
+  echo "::error::the sync server ($SERVER) is not running"
   status=1
   failed+=("sync-server")
 else
