@@ -4,6 +4,8 @@
  * reader loads in a WebView with the server as its origin. Page turns, swipes
  * and layout all happen here; the native side only hears where the reader is.
  */
+// Must run before foliate-js evaluates (older Android WebViews).
+import '@qingjian/reader/polyfills'
 import 'foliate-js/view.js'
 import { Reader, THEMES, type ReaderTheme } from '@qingjian/reader'
 import type { FromReader, ReaderConfig, ToReader } from '../src/reader/protocol'
