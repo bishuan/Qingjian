@@ -198,6 +198,8 @@ window.__qjCommand = (cmd) => {
       return void r.flash(cmd.cfi)
     case 'clearSelection':
       return r.clearSelection()
+    case 'sectionText':
+      return post({ type: 'sectionText', id: cmd.id, text: r.sectionText(cmd.max) })
   }
 }
 

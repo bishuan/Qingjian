@@ -98,6 +98,7 @@ function Screens({ p }: { p: Palette }) {
       <Stack.Screen name="sync/server" options={{ ...header, title: t('mobile.serverTitle') }} />
       <Stack.Screen name="sync/login" options={{ ...header, title: t('auth.login') }} />
       <Stack.Screen name="sync/library" options={{ ...header, title: t('mobile.serverLibrary') }} />
+      <Stack.Screen name="ai" options={{ ...header, title: t('ai.settings.title') }} />
     </Stack>
   )
 }

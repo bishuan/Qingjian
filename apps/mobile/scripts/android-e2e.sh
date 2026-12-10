@@ -14,10 +14,14 @@
 #                                notes and ideas tabs
 #      maestro/formats.yaml      TXT, PDF, comics, details and delete
 #      maestro/relaunch.yaml     kill and relaunch keeps everything; settings
-#   4. maestro/sync.yaml         network back on: connect the optional sync
+#   4. maestro/ai.yaml           network back on: AI 助读 straight from the
+#                                phone to a fake OpenAI-compatible server on
+#                                the host (scripts/fake-openai.mjs, 10.0.2.2),
+#                                stream an answer, save it as a note
+#   5. maestro/sync.yaml         network still on: connect the optional sync
 #                                server (a Qingjian server on the host, reached
 #                                as 10.0.2.2), sync the idea, download a book
-#   5. the server is asked (curl) whether the idea really arrived
+#   6. the server is asked (curl) whether the idea really arrived
 #
 # Screenshots, Maestro reports and logcat go to $OUT; the run fails on any
 # flow failure and on any JavaScript error or crash in the log (nothing is
@@ -25,6 +29,7 @@
 #
 #   APK=path/to.apk OUT=dir [SERVER=http://127.0.0.1:18080] apps/mobile/scripts/android-e2e.sh
 #
+# The fake AI server listens on AI_PORT (default 18181) for the AI flow.
 # SERVER is the sync server as the host sees it; it must be fresh (no
 # administrator yet): the flow creates one. Without a reachable SERVER the sync
 # part is skipped with a warning (SYNC=required makes that a failure).
@@ -39,6 +44,7 @@ FLOWS="$(realpath "$HERE/../maestro")"
 PKG=io.github.bishuan.qingjian
 # The sync server as the emulator sees the host.
 EMU_SERVER="10.0.2.2:${SERVER##*:}"
+AI_PORT="${AI_PORT:-18181}"
 # The administrator sync.yaml creates (digits only: see the keyboard note below).
 SYNC_PASSWORD=20261210
 mkdir -p "$OUT"
@@ -174,6 +180,16 @@ run_flow() { # run_flow name [maestro args]
 adb install -r "$APK"
 adb logcat -c
 
+# The fake OpenAI-compatible server for maestro/ai.yaml (the App calls it
+# directly; it streams slowly enough to see the answer arrive).
+: >"$OUT/fake-openai.jsonl"
+node "$ROOT/scripts/fake-openai.mjs" --port "$AI_PORT" --delay 150 --log "$OUT/fake-openai.jsonl" \
+  >"$OUT/fake-openai.log" 2>&1 &
+FAKE_AI=$!
+trap 'kill "$FAKE_AI" 2>/dev/null || true' EXIT
+curl -sf --retry 30 --retry-connrefused --retry-delay 0 --retry-max-time 10 -o /dev/null \
+  "http://127.0.0.1:$AI_PORT/health" || echo "::warning::the fake AI server did not answer"
+
 # 1–3: offline.
 airplane on
 run_flow first-run
@@ -194,6 +210,26 @@ for _ in $(seq 1 30); do
   fi
   sleep 2
 done
+# 4: AI 助读 against the fake server; it saw only the selection, the book and
+# the chapter title (仅发送选中内容 is on by default).
+run_flow ai -e AI_SERVER="10.0.2.2:$AI_PORT"
+if python3 - "$OUT/fake-openai.jsonl" <<'PY'; then
+import json, sys
+reqs = [json.loads(l) for l in open(sys.argv[1], encoding='utf-8') if l.strip()]
+chat = [r for r in reqs if r.get('stream') and len(r.get('messages', [])) >= 2]
+assert chat, f'no streamed chat request reached the fake AI server ({len(reqs)} requests)'
+system = chat[-1]['messages'][0]['content']
+assert '呐喊' in system and '选中的原文' in system and '本章内容' not in system, system
+assert chat[-1]['model'] == '42', chat[-1]['model']
+print('[android-e2e] the AI request carried only the selection, the book and the chapter')
+PY
+  :
+else
+  echo "::error::the AI request from the phone is missing or sent more than the selection"
+  status=1
+  failed+=("ai-check")
+fi
+
 if curl -sf -o /dev/null "$SERVER/api/health"; then
   run_flow sync -e SERVER="$EMU_SERVER" -e PASSWORD="$SYNC_PASSWORD"
   # 5: the idea written offline in reader.yaml is on the server now.

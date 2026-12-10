@@ -1,0 +1,130 @@
+# Android E2E — AI 助读, with the network on (after the offline flows).
+# scripts/android-e2e.sh runs scripts/fake-openai.mjs on the host (the
+# emulator reaches it as 10.0.2.2) and passes AI_SERVER (host:port). The App
+# talks to it directly: no Qingjian server is involved.
+# Settings → AI 助读: the network note, base URL / model / key, 测试连接, save →
+# the novel → long press → 问 AI → 解释这段 streams an answer → 存为笔记 → the
+# note is in 笔记 under AI 讲解.
+# Typed text: digits, dots and a colon only (see reader.yaml on the IME).
+appId: io.github.bishuan.qingjian
+env:
+  AI_SERVER: "10.0.2.2:18181"
+  AI_MODEL: "42"
+  AI_KEY: "20261211"
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: tab-settings
+    timeout: 30000
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-ai
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: settings-ai
+- extendedWaitUntil:
+    visible:
+      id: ai-base-url
+    timeout: 10000
+- assertVisible:
+    id: ai-network-note
+- tapOn:
+    id: ai-base-url
+- inputText: ${AI_SERVER}
+- tapOn:
+    id: ai-model
+- inputText: ${AI_MODEL}
+- tapOn:
+    id: ai-key
+- inputText: ${AI_KEY}
+- hideKeyboard
+- tapOn:
+    id: ai-test
+- extendedWaitUntil:
+    visible:
+      id: ai-test-ok
+    timeout: 30000
+- takeScreenshot: 50-ai-settings
+- tapOn:
+    id: ai-save
+# Saved: back in Settings.
+- extendedWaitUntil:
+    visible:
+      id: settings-ai
+    timeout: 10000
+
+# The novel: long press → 问 AI → 解释这段.
+- tapOn:
+    id: tab-shelf
+- scrollUntilVisible:
+    element:
+      id: filter-all
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: filter-all
+- tapOn:
+    id: filter-novel
+- tapOn:
+    id: book-呐喊（选）
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- waitForAnimationToEnd
+- longPressOn:
+    point: 50%,45%
+- extendedWaitUntil:
+    visible:
+      id: selection-toolbar
+    timeout: 15000
+- tapOn:
+    id: sel-ask
+- extendedWaitUntil:
+    visible:
+      id: ai-sheet
+    timeout: 10000
+- assertVisible:
+    id: ai-quote
+- tapOn:
+    id: ai-cmd-explain
+- takeScreenshot: 51-ai-streaming
+# The answer streams in; when it is complete the save buttons appear.
+- extendedWaitUntil:
+    visible:
+      id: ai-save-note
+    timeout: 45000
+- assertVisible:
+    id: ai-answer-text
+- takeScreenshot: 52-ai-answer
+- tapOn:
+    id: ai-save-note
+- tapOn:
+    id: ai-close
+- extendedWaitUntil:
+    notVisible:
+      id: ai-sheet
+    timeout: 10000
+- pressKey: back
+# The explanation is a note with the AI badge, under AI 讲解.
+- extendedWaitUntil:
+    visible:
+      id: tab-notes
+    timeout: 10000
+- tapOn:
+    id: tab-notes
+- tapOn:
+    id: notes-filter-ai
+- extendedWaitUntil:
+    visible:
+      id: note-card-ai
+    timeout: 20000
+- takeScreenshot: 53-ai-note
+- tapOn:
+    id: tab-shelf

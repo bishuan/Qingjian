@@ -56,6 +56,8 @@ export type FromReader =
   | { type: 'select'; selection: TextSelection | null }
   /** A drawn highlight was tapped. */
   | { type: 'mark'; cfi: string; rect: Rect }
+  /** The text of the chapter on screen, asked for with `sectionText`. */
+  | { type: 'sectionText'; id: number; text: string }
 
 export type ToReader =
   | { type: 'open'; config: ReaderConfig }
@@ -70,6 +72,8 @@ export type ToReader =
   /** Goes to a passage and makes it blink. */
   | { type: 'flash'; cfi: string }
   | { type: 'clearSelection' }
+  /** AI 助读 with 仅发送选中内容 off: send back the chapter's text (at most max characters). */
+  | { type: 'sectionText'; id: number; max?: number }
 
 /** JavaScript that delivers a command to the page (WebView.injectJavaScript). */
 export const commandScript = (cmd: ToReader): string =>

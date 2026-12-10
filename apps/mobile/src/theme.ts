@@ -36,6 +36,11 @@ export interface Palette {
   /** The AI badge: first stop of the AI gradient with dark ink on it. */
   aiBadge: string
   aiOn: string
+  aiWeak: string
+  aiLine: string
+  /** The AI gradient's two stops (#6FB3A8 → #8FA3D6). */
+  ai1: string
+  ai2: string
   /** The 青瓷 quote line (hl-line). */
   hlLine: string
 }
@@ -74,6 +79,10 @@ export function palette(dark: boolean): Palette {
     aiText: c('ai-text'),
     aiBadge: tokens.aiGradient[0],
     aiOn: tokens.light['ai-on'],
+    aiWeak: c('ai-weak'),
+    aiLine: c('ai-line'),
+    ai1: tokens.aiGradient[0],
+    ai2: tokens.aiGradient[1] ?? tokens.aiGradient[0],
     hlLine: c('hl-line'),
   }
 }

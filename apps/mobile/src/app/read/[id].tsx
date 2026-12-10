@@ -20,6 +20,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
+import { AiSheet, type AiTarget } from '../../components/AiSheet'
 import { Icon } from '../../components/Icon'
 import { IdeaSheet, NoteCard, NoteSheet, SelectionToolbar } from '../../components/notes'
 import { Sheet } from '../../components/Sheet'
@@ -53,7 +54,7 @@ import {
 } from '../../reader/protocol'
 import { radius, type } from '../../theme'
 
-type Panel = null | 'toc' | 'appearance' | 'note' | 'idea'
+type Panel = null | 'toc' | 'appearance' | 'note' | 'idea' | 'ai'
 
 /** What a note or idea sheet is about: a new selection or a tapped highlight. */
 interface Target {
@@ -110,6 +111,10 @@ export default function ReaderScreen() {
   const [sel, setSel] = useState<TextSelection | null>(null)
   const [picked, setPicked] = useState<{ note: Annotation; rect: Rect } | null>(null)
   const [target, setTarget] = useState<Target>({})
+  // AI 助读: the passage (or page) the sheet is about.
+  const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
+  const aiSeq = useRef(0)
+  const sectionWaiters = useRef(new Map<number, (text: string) => void>())
   const [webTop, setWebTop] = useState(0)
   const [barSize, setBarSize] = useState({ width: 340, height: 96 })
   const screen = useWindowDimensions()
@@ -294,6 +299,12 @@ export default function ReaderScreen() {
         }
         break
       }
+      case 'sectionText': {
+        const done = sectionWaiters.current.get(m.id)
+        sectionWaiters.current.delete(m.id)
+        done?.(m.text)
+        break
+      }
       case 'error':
         // Before the book shows: retry in safe mode, then surface it. After:
         // in the log (CI fails on any console.error), never swallowed.
@@ -377,6 +388,62 @@ export default function ReaderScreen() {
     setPanel(null)
     finish(t('ideas.saved'))
   }
+  // ---- AI 助读 (PRD §4.4) ----
+  const openAi = () => {
+    setAiTarget({
+      id: ++aiSeq.current,
+      quote: sel?.text ?? picked?.note.quote ?? '',
+      chapter: sel?.chapter ?? picked?.note.chapter ?? loc?.chapter ?? '',
+      locator: sel?.cfi ?? picked?.note.locator ?? loc?.cfi ?? '',
+      position: sel?.fraction ?? picked?.note.position ?? loc?.fraction ?? 0,
+    })
+    setMenu(false)
+    setPanel('ai')
+    if (sel || picked) {
+      send({ type: 'clearSelection' })
+      setSel(null)
+      setPicked(null)
+    }
+  }
+  /** The chapter's text from the reading page (only asked for when 仅发送选中内容 is off). */
+  const chapterText = useCallback(
+    () =>
+      new Promise<string>((resolve) => {
+        const id = ++aiSeq.current
+        sectionWaiters.current.set(id, resolve)
+        send({ type: 'sectionText', id, max: 12000 })
+        setTimeout(() => {
+          if (sectionWaiters.current.delete(id)) resolve('')
+        }, 3000)
+      }),
+    [send],
+  )
+  const aiNote = (answer: string) => {
+    if (!aiTarget?.locator) return
+    saveNote.mutate(
+      annotationInput({
+        kind: 'ai',
+        locator: aiTarget.locator,
+        quote: aiTarget.quote.slice(0, 8000),
+        chapter: aiTarget.chapter,
+        position: aiTarget.position,
+        body: answer.slice(0, 20000),
+      }),
+      { onSuccess: () => toast(t('ai.savedNote')), onError: failed },
+    )
+  }
+  const aiIdea = (answer: string) =>
+    saveIdea.mutate(
+      {
+        body: answer.slice(0, 4000),
+        bookId: id,
+        locator: aiTarget?.locator ?? '',
+        chapter: aiTarget?.chapter ?? '',
+        quote: aiTarget?.quote.slice(0, 8000) ?? '',
+      },
+      { onSuccess: () => toast(t('ideas.saved')), onError: failed },
+    )
+
   const toolbarRect = sel?.rect ?? picked?.rect
   const bar = toolbarRect
     ? toolbarPosition(toolbarRect, webTop, screen, barSize, { top: insets.top, bottom: insets.bottom })
@@ -485,6 +552,7 @@ export default function ReaderScreen() {
             onIdea={() => openSheet('idea')}
             onCopy={copy}
             onDelete={picked ? removePicked : undefined}
+            onAsk={openAi}
           />
         </View>
       ) : null}
@@ -549,6 +617,13 @@ export default function ReaderScreen() {
                   setPanel('idea')
                 }}
                 testID="reader-idea"
+              />
+              <Tool
+                icon="sparkles"
+                label={t('ai.title')}
+                color={chrome.text}
+                onPress={openAi}
+                testID="reader-ai"
               />
               <Tool
                 icon="type"
@@ -722,6 +797,19 @@ export default function ReaderScreen() {
         onSave={saveNoteSheet}
         onClose={() => setPanel(null)}
       />
+      <AiSheet
+        visible={panel === 'ai'}
+        target={aiTarget}
+        bookTitle={book?.title ?? ''}
+        chapterText={chapterText}
+        onSaveNote={aiNote}
+        onSaveIdea={aiIdea}
+        onClose={() => setPanel(null)}
+        onOpenSettings={() => {
+          setPanel(null)
+          router.push('/ai')
+        }}
+      />
       <IdeaSheet
         visible={panel === 'idea'}
         quote={target.sel?.text ?? target.note?.quote}
@@ -776,7 +864,7 @@ const styles = StyleSheet.create({
   bottom: { bottom: 0, paddingTop: 10, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   tools: { flexDirection: 'row', justifyContent: 'space-around' },
-  tool: { minWidth: 64, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  tool: { minWidth: 54, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 2 },
   tocItem: { paddingVertical: 12, paddingRight: 20 },
   dots: { flexDirection: 'row', justifyContent: 'space-between' },
   dotWrap: { alignItems: 'center', gap: 4 },

@@ -7,6 +7,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
 import { Glass, Row, Segmented } from '../../components/ui'
+import { isConfigured, useAiConfig } from '../../lib/ai'
 import { useBooks, useReadingStats } from '../../lib/queries'
 import { useSession } from '../../lib/session'
 import { useSettings, type Appearance, type LanguagePref } from '../../lib/settings'
@@ -24,6 +25,7 @@ export default function SettingsScreen() {
   const token = useSession((s) => s.token)
   const { data } = useBooks()
   const { data: stats } = useReadingStats()
+  const ai = useAiConfig()
   const books = data?.books ?? []
   const size = books.reduce((n, b) => n + b.size, 0)
 
@@ -75,6 +77,19 @@ export default function SettingsScreen() {
             last
           />
         </Group>
+
+        <Group title={t('ai.settings.title')}>
+          <Row
+            title={t('ai.settings.title')}
+            value={isConfigured(ai) ? t('ai.settings.configured', { model: ai.model }) : t('ai.settings.off')}
+            onPress={() => router.push('/ai')}
+            testID="settings-ai"
+            last
+          />
+        </Group>
+        <Text style={[type.caption, { color: p.text3, marginHorizontal: 16 }]}>
+          {t('ai.settings.network')}
+        </Text>
 
         <Group title={t('mobile.display')}>
           <View style={styles.pad}>
