@@ -31,7 +31,10 @@ status=0
 
 # Maestro 2 writes takeScreenshot files next to the flow, not in the working
 # directory; collect them so they reach the artifact (and the android-shots branch).
-find "$(dirname "$FLOW")" -maxdepth 1 -name '*.png' -exec mv -f {} "$OUT/" \; || true
+for dir in "$(dirname "$FLOW")" "$PWD" "$HOME/.maestro/tests"; do
+  find "$dir" -maxdepth 3 -name '[0-9][0-9]-*.png' -not -path "$OUT/*" -exec mv -f {} "$OUT/" \; 2>/dev/null || true
+done
+ls "$OUT"
 
 adb logcat -d -v threadtime >"$OUT/logcat.txt" || true
 adb exec-out screencap -p >"$OUT/zz-last-screen.png" || true
