@@ -19,6 +19,8 @@ const PDFJS_DIST = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/pa
 const PDFJS_EXTRAS = {
   'vendor/pdfjs/wasm': join(PDFJS_DIST, 'wasm'),
   'vendor/pdfjs/iccs': join(PDFJS_DIST, 'iccs'),
+  // For engines without Promise.withResolvers / Map#getOrInsertComputed (see pdf.ts).
+  'vendor/pdfjs-legacy': join(PDFJS_DIST, 'legacy/build'),
 }
 
 /**
@@ -197,7 +199,10 @@ export function foliate({ base = '/foliate/', copy = true } = {}) {
         writeFileSync(dest, patchFoliate(rel, readFileSync(join(FOLIATE_DIR, rel), 'utf8')))
       }
       for (const [prefix, dir] of Object.entries(PDFJS_EXTRAS)) {
-        cpSync(dir, join(outDir, base, prefix), { recursive: true })
+        cpSync(dir, join(outDir, base, prefix), {
+          recursive: true,
+          filter: (src) => !src.endsWith('.map') && !src.endsWith('.d.mts'),
+        })
       }
     },
   }

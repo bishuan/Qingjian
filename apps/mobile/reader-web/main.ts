@@ -22,7 +22,13 @@ const post = (msg: FromReader) => window.ReactNativeWebView?.postMessage(JSON.st
 const fail = (e: unknown) =>
   post({ type: 'error', message: e instanceof Error ? `${e.name}: ${e.message}` : String(e) })
 
-window.addEventListener('error', (e) => fail(e.error ?? e.message))
+// Chromium reports a ResizeObserver that settles in the next frame as an
+// error event; it is benign (foliate re-lays out on resize), so drop it.
+const benign = (m: unknown) => typeof m === 'string' && m.startsWith('ResizeObserver loop')
+window.addEventListener('error', (e) => {
+  if (!e.error && benign(e.message)) return
+  fail(e.error ?? e.message)
+})
 window.addEventListener('unhandledrejection', (e) => fail(e.reason))
 
 /**

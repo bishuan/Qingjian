@@ -53,8 +53,21 @@ interface PDFJSLib {
 
 interface Assets {
   lib: PDFJSLib
+  /** Shared data: CMaps, fonts, wasm decoders, ICC profiles, layer CSS. */
   root: URL
   css: string
+}
+
+/**
+ * The pdf.js build foliate-js vendors targets current engines (it calls
+ * Promise.withResolvers and Map#getOrInsertComputed without fallbacks).
+ * Older engines, such as an Android System WebView that is not updated
+ * through the Play Store, get the pdfjs-dist legacy build instead.
+ */
+export function needsLegacyPDFJS(): boolean {
+  const p = Promise as unknown as { withResolvers?: unknown }
+  const m = Map.prototype as unknown as { getOrInsertComputed?: unknown }
+  return typeof p.withResolvers !== 'function' || typeof m.getOrInsertComputed !== 'function'
 }
 
 const assets = new Map<string, Promise<Assets>>()
@@ -62,12 +75,13 @@ const assets = new Map<string, Promise<Assets>>()
 /** Loads pdf.js (once per base) from the foliate-js copy served at `base`. */
 export function loadPDFJS(base = '/foliate/'): Promise<Assets> {
   const root = new URL('vendor/pdfjs/', new URL(base, location.href))
+  const code = needsLegacyPDFJS() ? new URL('../pdfjs-legacy/', root) : root
   let p = assets.get(root.href)
   if (!p) {
     p = (async () => {
-      await import(/* @vite-ignore */ new URL('pdf.mjs', root).href)
+      await import(/* @vite-ignore */ new URL('pdf.mjs', code).href)
       const lib = (globalThis as unknown as { pdfjsLib: PDFJSLib }).pdfjsLib
-      lib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.mjs', root).href
+      lib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.mjs', code).href
       const text = async (f: string) => (await fetch(new URL(f, root))).text()
       const css = (
         await Promise.all([text('text_layer_builder.css'), text('annotation_layer_builder.css')])

@@ -106,6 +106,13 @@ jobs:
         run: scripts/e2e.sh
         env:
           E2E_OUT: e2e-results
+      # Old engines (an Android WebView the Play Store never updated) must get
+      # the legacy pdf.js build and still open every format.
+      - name: Formats on an old engine (legacy pdf.js)
+        run: scripts/e2e.sh formats -- --prefix old-
+        env:
+          E2E_OUT: e2e-results
+          E2E_OLD_ENGINE: "1"
       - name: Upload screenshots, traces and server logs
         if: failure()
         uses: actions/upload-artifact@v4

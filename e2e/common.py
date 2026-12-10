@@ -51,12 +51,22 @@ class Run:
             locale='zh-CN', timezone_id='Asia/Shanghai', reduced_motion='reduce')
         # The brand splash shows once per session; scripts start past it.
         self.ctx.add_init_script("try { sessionStorage.setItem('qingjian.splashShown', '1') } catch {}")
+        # E2E_OLD_ENGINE=1 hides the newest built-ins, like an Android WebView
+        # that the Play Store never updated, so the legacy pdf.js path runs.
+        if os.environ.get('E2E_OLD_ENGINE') == '1':
+            self.ctx.add_init_script(
+                'delete Promise.withResolvers; delete Map.prototype.getOrInsertComputed;'
+                'delete Object.groupBy; delete Map.groupBy;')
         if a.trace:
             self.ctx.tracing.start(screenshots=True, snapshots=True, sources=False)
         self.page = self.ctx.new_page()
         self.page.on('console', lambda m: self.errors.append(f'console.{m.type}: {m.text}')
                      if m.type == 'error' else None)
         self.page.on('pageerror', lambda e: self.errors.append(f'pageerror: {e}'))
+        # Which pdf.js build each run loads (vendor/pdfjs or vendor/pdfjs-legacy).
+        self.pdfjs = set()
+        self.page.on('request', lambda q: self.pdfjs.add(q.url.split('/foliate/')[-1])
+                     if q.url.endswith('/pdf.mjs') else None)
 
     def shot(self, name, page=None):
         path = os.path.join(self.a.out, f'{self.a.prefix}{name}.png')
@@ -93,6 +103,11 @@ def run(a):
 def report(r, allow=()):
     """Prints console errors; fails on any not matched by `allow`."""
     real = [e for e in r.errors if not any(s in e for s in allow)]
+    if r.pdfjs:
+        print('  pdf.js:', ', '.join(sorted(r.pdfjs)))
+        legacy = all('pdfjs-legacy/' in u for u in r.pdfjs)
+        if (os.environ.get('E2E_OLD_ENGINE') == '1') != legacy:
+            real.append(f'wrong pdf.js build for this engine: {sorted(r.pdfjs)}')
     for e in r.errors:
         print('  console:', e[:300])
     if real:
