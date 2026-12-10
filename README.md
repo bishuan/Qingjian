@@ -18,15 +18,15 @@
 
 青简把本地书库里的**小说、专业书和漫画**放进同一个书架：一条 `docker run` 跑在你的 NAS / VPS / 本机上，书籍和阅读记录只存在你自己的服务器里，默认不发出任何遥测。
 
-> 当前版本：**v0.1.0（M1 · 能读，2026-12-10 发布）**；`main` 上另有提前于 M4 推出的 **Android App 预览版**（见 [Android App](#android-app预览)）。**M2 · 读懂**（划线、笔记、灵感、导出、AI 助读）正在开发，Web 与 Android 同步推出。听书、iOS 与桌面端见 [路线图](#路线图)。
+> 当前版本：**v0.1.1（M1 · 能读，2026-12-10 发布）**，含提前于 M4 推出的 **Android App 预览版**（见 [Android App](#android-app预览)）。**M2 · 读懂**（划线、笔记、灵感、导出、AI 助读）正在开发，Web 与 Android 同步推出。听书、iOS 与桌面端见 [路线图](#路线图)。
 
 ## 截图
 
 | 书架 | 小说阅读 |
 |---|---|
-| ![书架](docs/images/shelf.png) | ![阅读页](docs/images/reader.png) |
+| ![书架](docs/images/shelf-v0.1.1.png) | ![阅读页](docs/images/reader-v0.1.1.png) |
 | **日漫 · 双页（从右到左）** | **条漫 · 上下滑动** |
-| ![日漫双页](docs/images/comic-manga.jpg) | ![条漫](docs/images/comic-webtoon.jpg) |
+| ![日漫双页](docs/images/comic-manga-v0.1.1.jpg) | ![条漫](docs/images/comic-webtoon-v0.1.1.jpg) |
 
 <!-- 截图位：更新界面后用 `make e2e` 重新生成，然后挑选替换 docs/images/ 下的图片 -->
 
@@ -80,12 +80,12 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 App 是原生 Android 应用（不是网页套壳），连接你自己的青简服务端：书架、小说阅读（与 Web 同一个阅读引擎）、漫画（原生翻页 / 日漫 / 条漫）、设置，进度与 Web 互通。iOS 版本以后再做。
 
-1. **下载 APK**：每次推送到 `main` 的 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 都会构建 APK，并在 Android 模拟器上用 Maestro 走查——打开最新一次全绿的运行，在页面底部 Artifacts 里下载 `qingjian-android-apk`（zip 内是 `.apk`；需要登录 GitHub）。v0.1.0 发布时 App 还没有合入，所以它的 Release 里没有 APK；下一个版本起 APK 会附在 [Releases](https://github.com/bishuan/Qingjian/releases) 里。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
+1. **下载 APK**：在 [Releases](https://github.com/bishuan/Qingjian/releases/latest) 里下载 `qingjian-v0.1.1-android.apk`（不需要登录，旁边的 `.sha256` 用来校验）。想用最新开发版，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿的运行底部 Artifacts 里下载 `qingjian-android-apk`（需要登录 GitHub）。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
 2. **安装**：在手机上打开 APK，按提示允许「安装未知应用」。需要 Android 7.0 及以上（arm64 / armv7 / x86_64）。
 3. **连接服务器**：首次打开输入服务端地址，例如 `http://192.168.1.10:8080`（局域网里的 NAS 可以直接用 HTTP；公网建议放在 HTTPS 反向代理后面）。App 会先检查这是不是青简服务端，然后登录；全新的服务端会引导创建管理员。
 4. 令牌保存在系统密钥库里；在「设置」里可以切换服务器、退出登录、切换深浅色和语言。管理员在书架上长按封面可以删除书籍。
 
-> 服务端需要比 v0.1.0 新（`ghcr.io/bishuan/qingjian:edge` 或自行从 `main` 构建）：App 用令牌访问 API，打开书籍和 PDF 时也会从服务端加载阅读引擎与 pdf.js。
+> 服务端需要 v0.1.1 或更新（`ghcr.io/bishuan/qingjian:latest`）：App 用令牌访问 API，打开书籍和 PDF 时也会从服务端加载阅读引擎与 pdf.js。
 
 ### 配置
 
@@ -151,7 +151,7 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 
 | 里程碑 | 内容 |
 |---|---|
-| **M1 · 能读**（v0.1.0 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
+| **M1 · 能读**（v0.1.1 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
 | **M2 · 读懂**（开发中） | AI 助读（OpenAI 兼容接口）、划线、笔记、灵感、导出 Markdown；Web 与 Android App 同步提供 |
 | M3 · 能听 | 系统语音与云端音色、句子高亮 |
 | M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App MVP 已提前推出：书架、阅读、漫画、设置；iOS 待定） |

@@ -18,15 +18,15 @@
 
 Qingjian puts the **novels, technical books and comics** in your own folders on one shelf. One `docker run` on your NAS, VPS or laptop; books and reading data stay on your server, and nothing is sent anywhere by default.
 
-> Current release: **v0.1.0 (M1 — "Read", released 2026-12-10)**; `main` also carries an **Android app preview** shipped ahead of M4 (see [Android app](#android-app-preview)). **M2 — "Understand"** (highlights, notes, ideas, export, AI-assisted reading) is in progress and ships on the Web and Android together. Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
+> Current release: **v0.1.1 (M1 — "Read", released 2026-12-10)**, including an **Android app preview** shipped ahead of M4 (see [Android app](#android-app-preview)). **M2 — "Understand"** (highlights, notes, ideas, export, AI-assisted reading) is in progress and ships on the Web and Android together. Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
 
 ## Screenshots
 
 | Library | Reading |
 |---|---|
-| ![Library](images/shelf.png) | ![Reader](images/reader.png) |
+| ![Library](images/shelf-v0.1.1.png) | ![Reader](images/reader-v0.1.1.png) |
 | **Manga · two-page spread, right to left** | **Webtoon · vertical scroll** |
-| ![Manga](images/comic-manga.jpg) | ![Webtoon](images/comic-webtoon.jpg) |
+| ![Manga](images/comic-manga-v0.1.1.jpg) | ![Webtoon](images/comic-webtoon-v0.1.1.jpg) |
 
 <!-- Screenshot slots: regenerate with `make e2e` and replace the files in docs/images/ -->
 
@@ -80,12 +80,12 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 A native Android app (not a web wrapper) that connects to your own Qingjian server: shelf, book reader (the same reading engine as the Web), comics (native paging / manga / webtoon) and settings, with progress shared with the Web. iOS comes later.
 
-1. **Download the APK**: every push to `main` builds one in [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) and walks it on an Android emulator with Maestro — open the latest green run and download `qingjian-android-apk` under Artifacts (a zip with the `.apk`; requires a GitHub login). The app landed after v0.1.0, so that release has no APK; from the next release on, the APK is attached to [Releases](https://github.com/bishuan/Qingjian/releases). The APK is currently signed with a debug key; when it switches to a release key you'll need to uninstall before installing.
+1. **Download the APK**: get `qingjian-v0.1.1-android.apk` from [Releases](https://github.com/bishuan/Qingjian/releases/latest) (no login needed; check it against the `.sha256` beside it). For the latest development build, download `qingjian-android-apk` under Artifacts of the latest green [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) run (requires a GitHub login). The APK is currently signed with a debug key; when it switches to a release key you'll need to uninstall before installing.
 2. **Install**: open the APK on the phone and allow installing unknown apps. Android 7.0+ (arm64 / armv7 / x86_64).
 3. **Connect**: enter the server address, e.g. `http://192.168.1.10:8080` (plain HTTP is fine in a LAN; put public servers behind an HTTPS reverse proxy). The app checks that it is a Qingjian server, then signs in — or walks you through creating the admin on a fresh server.
 4. The token is kept in the Android keystore; Settings switches servers, signs out, and changes theme and language. Admins long-press a cover to remove a book.
 
-> The server must be newer than v0.1.0 (`ghcr.io/bishuan/qingjian:edge` or a build from `main`): the app talks to the API with a token and loads the reading engine and pdf.js from the server.
+> The server must be v0.1.1 or newer (`ghcr.io/bishuan/qingjian:latest`): the app talks to the API with a token and loads the reading engine and pdf.js from the server.
 
 ### Configuration
 
@@ -151,7 +151,7 @@ See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) to contribute.
 
 | Milestone | Scope |
 |---|---|
-| **M1 · Read** (v0.1.0, released) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
+| **M1 · Read** (v0.1.1, released) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
 | **M2 · Understand** (in progress) | AI-assisted reading (OpenAI-compatible), highlights, notes, ideas, Markdown export — on the Web and the Android app |
 | M3 · Listen | System and cloud voices, sentence highlighting |
 | M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (an Android app MVP shipped early: shelf, reader, comics, settings; iOS undecided) |
