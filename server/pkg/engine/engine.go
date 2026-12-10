@@ -14,12 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bishuan/Qingjian/server/internal/ai"
 	"github.com/bishuan/Qingjian/server/internal/api"
 	"github.com/bishuan/Qingjian/server/internal/auth"
 	"github.com/bishuan/Qingjian/server/internal/config"
 	"github.com/bishuan/Qingjian/server/internal/db"
 	"github.com/bishuan/Qingjian/server/internal/files"
 	"github.com/bishuan/Qingjian/server/internal/library"
+	"github.com/bishuan/Qingjian/server/internal/secret"
 	"github.com/bishuan/Qingjian/server/internal/store"
 	"github.com/bishuan/Qingjian/server/internal/upload"
 	"github.com/bishuan/Qingjian/server/internal/webui"
@@ -29,6 +31,13 @@ import (
 
 // Version is set at build time with -ldflags "-X .../engine.Version=v0.1.0".
 var Version = "0.1.0-dev"
+
+// AI 助读 rate limit per user: a burst for a few quick commands in a row,
+// then this many requests a minute.
+const (
+	AIRequestsPerMinute = 20
+	AIBurst             = 10
+)
 
 // Config is re-exported for embedders.
 type Config = config.Config
@@ -58,6 +67,14 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Engine, error) {
 			return nil, fmt.Errorf("engine: create %s: %w", d, err)
 		}
 	}
+	masterKey, err := secret.LoadKey(cfg.SecretKey, cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	box, err := secret.New(masterKey)
+	if err != nil {
+		return nil, err
+	}
 	database, err := db.Open(ctx, filepath.Join(cfg.DataDir, "db.sqlite"))
 	if err != nil {
 		return nil, err
@@ -73,6 +90,7 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Engine, error) {
 	r.Use(middleware.Compress(5, "application/json", "text/html", "text/css", "application/javascript", "image/svg+xml"))
 	api.Register(r, &api.Deps{Config: cfg, Store: st, Auth: authSvc, Library: mgr,
 		Files: files.NewService(cfg.CacheDir), Uploads: upload.NewImporter(st, mgr, cfg.DataDir, int64(cfg.MaxUploadSize), log),
+		AI: ai.NewClient(), AILimit: ai.NewLimiter(AIRequestsPerMinute, AIBurst), Secrets: box,
 		Covers: coversDir, Version: Version, Log: log})
 	r.NotFound(webui.Handler().ServeHTTP)
 	e.handler = r
@@ -95,6 +113,7 @@ func (e *Engine) Start(ctx context.Context) error {
 				return
 			case <-t.C:
 				_ = e.store.PurgeExpiredSessions(ctx)
+				_, _ = e.store.PruneAICache(ctx, time.Now().Add(-30*24*time.Hour).UnixMilli())
 			}
 		}
 	}()

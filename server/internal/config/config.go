@@ -49,6 +49,10 @@ type Config struct {
 	// paths) to this directory and its descendants.
 	BrowseRoot string `yaml:"browse_root"`
 
+	// SecretKey is the base64 32-byte master key that encrypts AI API keys
+	// at rest. Empty: <data dir>/secret.key, generated on first start.
+	SecretKey string `yaml:"secret_key"`
+
 	// Path is the config file that was read (empty if none).
 	Path string `yaml:"-"`
 }
@@ -112,6 +116,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 	str("QJ_CACHE_DIR", &cfg.CacheDir)
 	str("QJ_LOG_LEVEL", &cfg.LogLevel)
 	str("QJ_BROWSE_ROOT", &cfg.BrowseRoot)
+	str("QJ_SECRET_KEY", &cfg.SecretKey)
 	if v := getenv("QJ_MAX_UPLOAD_SIZE"); v != "" {
 		n, err := ParseByteSize(v)
 		if err != nil {

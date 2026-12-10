@@ -1,5 +1,67 @@
 // Generated from openapi.json by scripts/generate.mjs — do not edit.
 export interface paths {
+    "/api/ai/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream an AI answer (SSE)
+         * @description Streams Server-Sent Events: `delta` `{"text"}` for each piece of the answer, then `done` `{"cached"}`; or `error` `{"kind","message"}` with kind one of not_configured, key, quota, rate, network, timeout, model, server, bad_response, unknown. Rate limited per user; an identical conversation is answered from the cache.
+         */
+        post: operations["aiChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** AI provider (the key is never returned) */
+        get: operations["getAISettings"];
+        /**
+         * Save the AI provider
+         * @description The key is encrypted with AES-256-GCM before it is stored; an empty `apiKey` keeps the saved one.
+         */
+        put: operations["saveAISettings"];
+        post?: never;
+        /** Forget the AI provider and its key */
+        delete: operations["deleteAISettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test an AI provider (测试连接)
+         * @description Sends a one-word request. Empty fields use the saved settings, so the form can be tested before it is saved. Failures are `ok: false` with the reason.
+         */
+        post: operations["testAI"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/annotations": {
         parameters: {
             query?: never;
@@ -557,6 +619,82 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AIChatInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/AIChatInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Built by the client from packages/core/src/ai (system prompt with the passage, earlier turns, the new ask) */
+            messages: components["schemas"]["AIMessage"][];
+        };
+        AIMessage: {
+            content: string;
+            /** @enum {string} */
+            role: "system" | "user" | "assistant";
+        };
+        AISettings: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/AISettings.json
+             */
+            readonly $schema?: string;
+            baseUrl: string;
+            /** @description A base URL, model and key are saved */
+            configured: boolean;
+            /** @description Last four characters of the saved key, for ••••1234 */
+            keyLast4: string;
+            model: string;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            updatedAt?: number;
+        };
+        AISettingsInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/AISettingsInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Empty keeps the saved key */
+            apiKey?: string;
+            /** @description OpenAI-compatible base URL, e.g. https://api.openai.com/v1 */
+            baseUrl: string;
+            model: string;
+        };
+        AITestInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/AITestInputBody.json
+             */
+            readonly $schema?: string;
+            apiKey?: string;
+            baseUrl?: string;
+            model?: string;
+        };
+        AITestOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/AITestOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description Why it failed
+             * @enum {string}
+             */
+            kind?: "not_configured" | "key" | "quota" | "rate" | "network" | "timeout" | "model" | "server" | "bad_response" | "unknown";
+            /** Format: int64 */
+            latencyMs: number;
+            /** @description Detail from the AI service */
+            message?: string;
+            ok: boolean;
+        };
         Annotation: {
             /**
              * Format: uri
@@ -1223,6 +1361,161 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    aiChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIChatInputBody"];
+            };
+        };
+        responses: {
+            /** @description Event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getAISettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    saveAISettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AISettingsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AISettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteAISettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    testAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AITestInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AITestOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listAnnotations: {
         parameters: {
             query?: {

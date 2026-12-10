@@ -1,6 +1,203 @@
 {
   "components": {
     "schemas": {
+      "AIChatInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/AIChatInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "messages": {
+            "description": "Built by the client from packages/core/src/ai (system prompt with the passage, earlier turns, the new ask)",
+            "items": {
+              "$ref": "#/components/schemas/AIMessage"
+            },
+            "maxItems": 41,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "type": "object"
+      },
+      "AIMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 30000,
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "system",
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "type": "object"
+      },
+      "AISettings": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/AISettings.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "configured": {
+            "description": "A base URL, model and key are saved",
+            "type": "boolean"
+          },
+          "keyLast4": {
+            "description": "Last four characters of the saved key, for ••••1234",
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "Unix ms",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "configured",
+          "baseUrl",
+          "model",
+          "keyLast4"
+        ],
+        "type": "object"
+      },
+      "AISettingsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/AISettingsInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apiKey": {
+            "description": "Empty keeps the saved key",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "baseUrl": {
+            "description": "OpenAI-compatible base URL, e.g. https://api.openai.com/v1",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "baseUrl",
+          "model"
+        ],
+        "type": "object"
+      },
+      "AITestInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/AITestInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apiKey": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "baseUrl": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AITestOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/AITestOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "kind": {
+            "description": "Why it failed",
+            "enum": [
+              "not_configured",
+              "key",
+              "quota",
+              "rate",
+              "network",
+              "timeout",
+              "model",
+              "server",
+              "bad_response",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "latencyMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "description": "Detail from the AI service",
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "latencyMs"
+        ],
+        "type": "object"
+      },
       "Annotation": {
         "additionalProperties": false,
         "properties": {
@@ -1703,6 +1900,223 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/ai/chat": {
+      "post": {
+        "description": "Streams Server-Sent Events: `delta` `{\"text\"}` for each piece of the answer, then `done` `{\"cached\"}`; or `error` `{\"kind\",\"message\"}` with kind one of not_configured, key, quota, rate, network, timeout, model, server, bad_response, unknown. Rate limited per user; an identical conversation is answered from the cache.",
+        "operationId": "aiChat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIChatInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Event stream"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stream an AI answer (SSE)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/ai/settings": {
+      "delete": {
+        "operationId": "deleteAISettings",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Forget the AI provider and its key",
+        "tags": [
+          "ai"
+        ]
+      },
+      "get": {
+        "operationId": "getAISettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "AI provider (the key is never returned)",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "description": "The key is encrypted with AES-256-GCM before it is stored; an empty `apiKey` keeps the saved one.",
+        "operationId": "saveAISettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AISettingsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AISettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save the AI provider",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/ai/test": {
+      "post": {
+        "description": "Sends a one-word request. Empty fields use the saved settings, so the form can be tested before it is saved. Failures are `ok: false` with the reason.",
+        "operationId": "testAI",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AITestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AITestOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Test an AI provider (测试连接)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/annotations": {
       "get": {
         "description": "Newest first. Empty filters are ignored; `q` matches the passage, the note, the chapter, tags and the book title.",

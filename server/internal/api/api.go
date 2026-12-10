@@ -11,10 +11,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/bishuan/Qingjian/server/internal/ai"
 	"github.com/bishuan/Qingjian/server/internal/auth"
 	"github.com/bishuan/Qingjian/server/internal/config"
 	"github.com/bishuan/Qingjian/server/internal/files"
 	"github.com/bishuan/Qingjian/server/internal/library"
+	"github.com/bishuan/Qingjian/server/internal/secret"
 	"github.com/bishuan/Qingjian/server/internal/store"
 	"github.com/bishuan/Qingjian/server/internal/upload"
 	"github.com/danielgtaylor/huma/v2"
@@ -39,6 +41,11 @@ type Deps struct {
 	Library *library.Manager
 	Files   *files.Service
 	Uploads *upload.Importer
+	// AI 助读: the proxy client, the per-user rate limit and the box that
+	// encrypts API keys at rest.
+	AI      *ai.Client
+	AILimit *ai.Limiter
+	Secrets *secret.Box
 	Covers  string // covers directory
 	Version string
 	Log     *slog.Logger
@@ -88,6 +95,7 @@ func Register(r chi.Router, d *Deps) huma.API {
 	h.registerUploads(a)
 	h.registerReading(a)
 	h.registerNotes(a)
+	h.registerAI(a)
 	return a
 }
 

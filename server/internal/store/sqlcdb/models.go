@@ -8,6 +8,23 @@ import (
 	"database/sql"
 )
 
+type AiCache struct {
+	Key       string
+	Result    string
+	CreatedAt int64
+}
+
+type AiProvider struct {
+	ID          string
+	UserID      string
+	BaseUrl     string
+	Model       string
+	ApiKeyEnc   string
+	KeyLast4    string
+	VisionModel string
+	UpdatedAt   int64
+}
+
 type Annotation struct {
 	ID        string
 	UserID    string

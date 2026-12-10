@@ -23,6 +23,9 @@ export type HighlightColor = Annotation['color']
 export type AnnotationInput = Schemas['AnnotationInput']
 export type Idea = Schemas['Idea']
 export type IdeaInput = Schemas['IdeaInput']
+export type AISettings = Schemas['AISettings']
+export type AIMessage = Schemas['AIMessage']
+export type AITestResult = Schemas['AITestOutputBody']
 
 /** Options of the Markdown exports (F-NT-05). */
 export interface ExportOptions {
@@ -102,6 +105,8 @@ export async function unwrap<T>(p: Promise<{ data?: T; error?: unknown; response
 export const urls = {
   cover: (id: string, base = '') => `${base}/api/books/${encodeURIComponent(id)}/cover`,
   file: (id: string, base = '') => `${base}/api/books/${encodeURIComponent(id)}/file`,
+  /** AI 助读 stream (POST, Server-Sent Events). */
+  aiChat: (base = '') => `${base}/api/ai/chat`,
   page: (id: string, n: number, width?: number, base = '') =>
     `${base}/api/books/${encodeURIComponent(id)}/pages/${n}${width ? `?w=${width}` : ''}`,
   upload: (base = '') => `${base}/api/books/upload`,
