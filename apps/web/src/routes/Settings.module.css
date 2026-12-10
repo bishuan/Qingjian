@@ -175,3 +175,53 @@
 .targetSelect:hover:not(:disabled) {
   background: var(--fill);
 }
+
+/* AI 助读 settings */
+.aiNote {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--ai-line);
+  background: var(--ai-weak);
+  color: var(--ai-text);
+  font-size: 13px;
+  line-height: 20px;
+}
+.aiNote b {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.aiNote p {
+  color: var(--text-2);
+  margin-top: 2px;
+}
+.aiForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.aiKeySaved {
+  margin-left: 8px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.aiActs {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.aiTest {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+.aiTest.ok {
+  color: var(--primary-text);
+}
+.aiTest.err {
+  color: var(--danger-text);
+}

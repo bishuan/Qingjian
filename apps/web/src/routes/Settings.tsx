@@ -1,3 +1,4 @@
+import { AI_STYLES, maskKey, normalizeBaseUrl } from '@qingjian/core'
 import { FONTS, LINE_HEIGHTS } from '@qingjian/reader'
 import { useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
@@ -9,10 +10,11 @@ import { Icon } from '../components/Icon'
 import { ApiError, api, errorMessage, unwrap } from '../lib/api'
 import { relativeTime } from '../lib/format'
 import { keys, setupQuery, useInvalidateShelf, useLibraries, useUploadSettings } from '../lib/queries'
+import { useDeleteAiSettings, useAiSettings, useSaveAiSettings, testAi } from '../lib/ai'
 import { useSettings, useUI, type ComicBg, type ComicFit } from '../lib/store'
 import s from './Settings.module.css'
 
-export type SettingsTab = 'libraries' | 'appearance' | 'comic' | 'account'
+export type SettingsTab = 'libraries' | 'appearance' | 'comic' | 'ai' | 'account'
 
 const settingsApi = getRouteApi('/auth/shell/settings')
 const authApi = getRouteApi('/auth')
@@ -21,6 +23,7 @@ const CATS: { k: SettingsTab; icon: string; color: string; label: string }[] = [
   { k: 'libraries', icon: 'books', color: 'var(--brand-600)', label: 'settings.libraries' },
   { k: 'appearance', icon: 'type', color: '#C99545', label: 'settings.appearance' },
   { k: 'comic', icon: 'image', color: '#C46A4E', label: 'settings.comic' },
+  { k: 'ai', icon: 'sparkles', color: '#6F8FC4', label: 'settings.ai' },
   { k: 'account', icon: 'user', color: '#6C86B8', label: 'settings.account' },
 ]
 
@@ -52,6 +55,7 @@ export function SettingsPage() {
           {tab === 'libraries' ? <Libraries /> : null}
           {tab === 'appearance' ? <Appearance /> : null}
           {tab === 'comic' ? <ComicSettings /> : null}
+          {tab === 'ai' ? <AiSettings /> : null}
           {tab === 'account' ? <Account /> : null}
         </div>
       </div>
@@ -421,6 +425,209 @@ function Account() {
       <button className="wbtn sec" onClick={() => void logout()} style={{ alignSelf: 'flex-start' }}>
         {t('auth.logout')}
       </button>
+    </div>
+  )
+}
+
+/**
+ * AI 助读 (F-AI-06 / 07): the user's OpenAI-compatible endpoint, kept on the
+ * server with the key encrypted (only its last four come back), 测试连接,
+ * and this browser's style and 仅发送选中内容.
+ */
+function AiSettings() {
+  const { t } = useTranslation()
+  const showToast = useUI((u) => u.showToast)
+  const { ai: prefs, setAI } = useSettings()
+  const { data } = useAiSettings()
+  const save = useSaveAiSettings()
+  const remove = useDeleteAiSettings()
+  const [baseUrl, setBaseUrl] = useState('')
+  const [model, setModel] = useState('')
+  const [apiKey, setApiKey] = useState('')
+  const [error, setError] = useState('')
+  const [test, setTest] = useState<{ state: 'idle' | 'busy' | 'ok' | 'fail'; text?: string }>({
+    state: 'idle',
+  })
+  const loaded = useRef(false)
+  useEffect(() => {
+    if (!data || loaded.current) return
+    loaded.current = true
+    setBaseUrl(data.baseUrl)
+    setModel(data.model)
+  }, [data])
+  const hasKey = !!data?.keyLast4
+
+  const runTest = async () => {
+    setError('')
+    setTest({ state: 'busy' })
+    try {
+      const r = await testAi({ baseUrl: baseUrl.trim(), model: model.trim(), apiKey: apiKey.trim() })
+      setTest(
+        r.ok
+          ? { state: 'ok', text: t('ai.settings.testOk', { ms: r.latencyMs }) }
+          : {
+              state: 'fail',
+              text:
+                t('ai.settings.testFailed', { reason: t(`ai.errors.${r.kind ?? 'unknown'}`) }) +
+                (r.message ? ` · ${r.message}` : ''),
+            },
+      )
+    } catch (err) {
+      setTest({ state: 'fail', text: errorMessage(err) })
+    }
+  }
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setError('')
+    if (!normalizeBaseUrl(baseUrl)) return setError(t('ai.settings.invalidUrl'))
+    if (!model.trim() || (!apiKey.trim() && !hasKey)) return setError(t('ai.settings.required'))
+    try {
+      const s = await save.mutateAsync({
+        baseUrl: baseUrl.trim(),
+        model: model.trim(),
+        apiKey: apiKey.trim() || undefined,
+      })
+      setBaseUrl(s.baseUrl)
+      setApiKey('')
+      showToast(t('ai.settings.saved'))
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+  const clear = async () => {
+    if (!window.confirm(t('ai.settings.clearConfirm'))) return
+    await remove.mutateAsync()
+    setBaseUrl('')
+    setModel('')
+    setApiKey('')
+    setTest({ state: 'idle' })
+    showToast(t('ai.settings.cleared'))
+  }
+
+  return (
+    <div className={s.form} style={{ maxWidth: 560 }} data-testid="ai-settings">
+      <div className={s.aiNote}>
+        <Icon name="info" size={18} />
+        <div>
+          <b>{t('ai.settings.network')}</b>
+          <p>{t('ai.settings.webDesc')}</p>
+        </div>
+      </div>
+      <form className={s.aiForm} onSubmit={(e) => void submit(e)}>
+        <div className="field">
+          <label htmlFor="ai-base">{t('ai.settings.baseUrl')}</label>
+          <input
+            id="ai-base"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder={t('ai.settings.baseUrlPlaceholder')}
+            autoComplete="off"
+            spellCheck={false}
+            data-testid="ai-base-url"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="ai-model">{t('ai.settings.model')}</label>
+          <input
+            id="ai-model"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            placeholder={t('ai.settings.modelPlaceholder')}
+            autoComplete="off"
+            spellCheck={false}
+            data-testid="ai-model"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="ai-key">
+            {t('ai.settings.apiKey')}
+            {hasKey ? (
+              <span className={s.aiKeySaved} data-testid="ai-key-saved">
+                {t('ai.settings.keySaved', { masked: maskKey(data!.keyLast4) })}
+              </span>
+            ) : null}
+          </label>
+          <input
+            id="ai-key"
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={hasKey ? t('ai.settings.keyKeep') : 'sk-…'}
+            autoComplete="new-password"
+            spellCheck={false}
+            data-testid="ai-key"
+          />
+        </div>
+        {error ? (
+          <div className="form-error" role="alert">
+            {error}
+          </div>
+        ) : null}
+        {test.state === 'ok' || test.state === 'fail' ? (
+          <div
+            className={`${s.aiTest} ${test.state === 'ok' ? s.ok : s.err}`}
+            role="status"
+            data-testid={test.state === 'ok' ? 'ai-test-ok' : 'ai-test-failed'}
+          >
+            <Icon name={test.state === 'ok' ? 'check' : 'info'} size={16} />
+            {test.text}
+          </div>
+        ) : null}
+        <div className={s.aiActs}>
+          <button
+            type="button"
+            className="wbtn sec"
+            onClick={() => void runTest()}
+            disabled={test.state === 'busy'}
+            data-testid="ai-test"
+          >
+            {test.state === 'busy' ? t('ai.settings.testing') : t('ai.settings.test')}
+          </button>
+          <button type="submit" className="wbtn pri" disabled={save.isPending} data-testid="ai-save">
+            {t('ai.settings.save')}
+          </button>
+          <span style={{ flex: 1 }} />
+          {data?.configured ? (
+            <button
+              type="button"
+              className="wbtn ghost danger"
+              onClick={() => void clear()}
+              data-testid="ai-clear"
+            >
+              {t('ai.settings.clear')}
+            </button>
+          ) : null}
+        </div>
+      </form>
+
+      <div>
+        <div className="group-t">{t('ai.settings.defaultStyle')}</div>
+        <div className="segc" role="group" aria-label={t('ai.settings.defaultStyle')}>
+          {AI_STYLES.map((st) => (
+            <button key={st} className={prefs.style === st ? 'on' : ''} onClick={() => setAI({ style: st })}>
+              {t(`ai.styles.${st}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="group">
+        <div className="row">
+          <div className="rt">
+            <div>{t('ai.settings.selectionOnly')}</div>
+            <div className={s.libPath} style={{ whiteSpace: 'normal' }}>
+              {t('ai.settings.selectionOnlyDesc')}
+            </div>
+          </div>
+          <button
+            className={`switch ${prefs.selectionOnly ? 'on' : ''}`}
+            role="switch"
+            aria-checked={prefs.selectionOnly}
+            aria-label={t('ai.settings.selectionOnly')}
+            onClick={() => setAI({ selectionOnly: !prefs.selectionOnly })}
+            data-testid="ai-selection-only"
+          />
+        </div>
+      </div>
     </div>
   )
 }

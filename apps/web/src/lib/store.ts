@@ -1,4 +1,5 @@
 import type { ReadMode } from '@qingjian/comic'
+import type { AiStyle } from '@qingjian/core'
 import { DEFAULT_THEME, type Flow, type ReaderTheme, type Spread, type Zoom } from '@qingjian/reader'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
@@ -17,6 +18,9 @@ export interface Settings {
   comicModes: Record<string, ReadMode>
   /** Device id sent with progress updates. */
   deviceId: string
+  /** AI 助读 on this browser: the explanation style and 仅发送选中内容 (F-AI-05 / 07). */
+  ai: { style: AiStyle; selectionOnly: boolean }
+  setAI(p: Partial<Settings['ai']>): void
   setDarkMode(v: boolean): void
   setReader(p: Partial<ReaderTheme>): void
   setFlow(f: Flow): void
@@ -40,6 +44,8 @@ export const useSettings = create<Settings>()(
       pdf: { zoom: 'fit-page', spread: 'auto' },
       comicModes: {},
       deviceId: newDeviceId(),
+      ai: { style: 'concise', selectionOnly: true },
+      setAI: (p) => set((s) => ({ ai: { ...s.ai, ...p } })),
       setDarkMode: (darkMode) => set({ darkMode }),
       setReader: (p) => set((s) => ({ reader: { ...s.reader, ...p } })),
       setFlow: (flow) => set({ flow }),

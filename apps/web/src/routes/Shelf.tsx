@@ -185,7 +185,18 @@ export function ShelfPage() {
                   <Icon name="headphones" size={18} />
                   {t('shelf.listen')}
                 </button>
-                <button className="wbtn ghost" onClick={() => showToast(t('nav.soon'))}>
+                <button
+                  className="wbtn ghost"
+                  onClick={() =>
+                    void navigate({
+                      to: '/read/$bookId',
+                      params: { bookId: hero.id },
+                      search: { ai: 'guide' },
+                    })
+                  }
+                  disabled={hero.type === 'comic'}
+                  data-testid="shelf-ai-guide"
+                >
                   <span className={s.ai} style={{ ['--icon' as string]: `url("${sparkles}")` }} />
                   {t('shelf.aiGuide')}
                 </button>

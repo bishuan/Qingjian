@@ -441,6 +441,20 @@ export class Reader {
     })
   }
 
+  /**
+   * Text of the section(s) rendered now, at most `max` characters: the
+   * chapter excerpt AI 助读 sends when 仅发送选中内容 is turned off.
+   */
+  sectionText(max = 12000): string {
+    let out = ''
+    for (const { doc } of this.#view?.renderer?.getContents?.() ?? []) {
+      const text = (doc?.body?.textContent ?? '').replace(/\s+/g, ' ').trim()
+      if (text) out += (out ? '\n' : '') + text
+      if (out.length >= max) break
+    }
+    return out.slice(0, max)
+  }
+
   /** Clears the selection in every rendered section. */
   clearSelection(): void {
     clearTimeout(this.#selectTimer)

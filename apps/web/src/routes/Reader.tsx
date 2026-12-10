@@ -13,6 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AiPanel, type AiTarget } from '../components/ai/AiPanel'
 import { AppearanceControls, ThemeControls } from '../components/AppearanceControls'
 import { Icon } from '../components/Icon'
 import { IdeaCard } from '../components/notes/IdeaCard'
@@ -59,7 +60,7 @@ const COLUMN = 680
 export function ReaderPage() {
   const { t } = useTranslation()
   const { bookId } = routeApi.useParams()
-  const { at } = routeApi.useSearch()
+  const { at, ai: aiParam } = routeApi.useSearch()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { data: book, error: bookError } = useQuery(bookQuery(bookId))
@@ -96,6 +97,9 @@ export function ReaderPage() {
   const [picked, setPicked] = useState<{ note: Annotation; rect: Rect } | null>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
   const [side, setSide] = useState<null | 'notes' | 'ideas'>(null)
+  // AI 助读 (PRD §4.4): open on a selection, a highlight or the chapter on screen.
+  const [ai, setAi] = useState<AiTarget | null>(null)
+  const aiSeq = useRef(0)
   const [margins, setMargins] = useState<{ note: Annotation; top: number }[]>([])
   const notesRef = useRef(notes)
   notesRef.current = notes
@@ -264,12 +268,14 @@ export function ReaderPage() {
   const onKey = (key: string, meta = false, shift = false) => {
     const e = engineRef.current
     if (meta && shift && key.toLowerCase() === 'n') quickIdea()
+    else if (meta && !shift && key.toLowerCase() === 'j') toggleAi()
     else if (key === 'Escape' && (editor || sel || picked)) {
       setEditor(null)
       setPicked(null)
       if (!editor) e?.clearSelection()
     } else if (key === 'ArrowLeft' || key === 'PageUp') void e?.prev()
     else if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') void e?.next()
+    else if (key === 'Escape' && ai && !panel) setAi(null)
     else if (key === 'Escape') setPanel(null)
     else if (meta && key.toLowerCase() === 'b') setPanel((p) => (p === 'toc' ? null : 'toc'))
     else if (e?.fixedLayout && (key === '+' || key === '=')) zoomBy(1.25)
@@ -289,7 +295,8 @@ export function ReaderPage() {
       const tag = (e.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       const k = e.key.toLowerCase()
-      if ((e.metaKey || e.ctrlKey) && (k === 'b' || (e.shiftKey && k === 'n'))) e.preventDefault()
+      if ((e.metaKey || e.ctrlKey) && (k === 'b' || k === 'j' || (e.shiftKey && k === 'n')))
+        e.preventDefault()
       onKeyRef.current(e.key, e.metaKey || e.ctrlKey, e.shiftKey)
     }
     window.addEventListener('keydown', h)
@@ -397,6 +404,66 @@ export function ReaderPage() {
     setEditor(null)
     done(t(body ? 'notes.saved' : 'notes.highlighted'))
   }
+  // ---- AI 助读 ----
+  /** Opens the panel on the selection, the clicked highlight, or the chapter on screen. */
+  const openAi = (autoRun?: AiTarget['autoRun']) => {
+    const quote = sel?.text ?? picked?.note.quote ?? ''
+    setAi({
+      id: ++aiSeq.current,
+      quote,
+      chapter: sel?.chapter ?? picked?.note.chapter ?? loc?.chapter ?? '',
+      locator: sel?.cfi ?? picked?.note.locator ?? loc?.cfi ?? '',
+      position: sel?.fraction ?? picked?.note.position ?? loc?.fraction ?? 0,
+      autoRun,
+    })
+    setSide(null)
+    setPanel(null)
+    if (sel || picked) {
+      // The passage stays quoted in the panel; the toolbar goes away.
+      setSel(null)
+      setPicked(null)
+      engineRef.current?.clearSelection()
+    }
+  }
+  const toggleAi = () => {
+    if (ai && !sel && !picked) setAi(null)
+    else openAi()
+  }
+  const aiNote = (answer: string) => {
+    if (!ai?.locator) return
+    saveNote.mutate(
+      annotationInput({
+        kind: 'ai',
+        locator: ai.locator,
+        quote: ai.quote.slice(0, 8000),
+        chapter: ai.chapter,
+        position: ai.position,
+        body: answer.slice(0, 20000),
+      }),
+      { onSuccess: () => showToast(t('ai.savedNote')), onError: failed },
+    )
+  }
+  const aiIdea = (answer: string) =>
+    saveIdea.mutate(
+      {
+        body: answer.slice(0, 4000),
+        bookId,
+        locator: ai?.locator ?? '',
+        chapter: ai?.chapter ?? '',
+        quote: ai?.quote.slice(0, 8000) ?? '',
+      },
+      { onSuccess: () => showToast(t('ideas.saved')), onError: failed },
+    )
+  // 让 AI 带读本章 from the shelf: ?ai=guide opens the panel on the chapter once the book shows.
+  const guided = useRef(false)
+  useEffect(() => {
+    if (aiParam !== 'guide' || state !== 'ready' || !loc || guided.current) return
+    guided.current = true
+    openAi('guide')
+    void navigate({ to: '/read/$bookId', params: { bookId }, search: {}, replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiParam, state, loc])
+
   const openNote = (n: Annotation) => {
     setPanel(null)
     void engineRef.current?.flash(n.locator)
@@ -448,8 +515,21 @@ export function ReaderPage() {
             <Icon name="bookmark" size={20} />
           </button>
           <button
+            className={`icon-btn ${ai ? 'on' : ''}`}
+            onClick={toggleAi}
+            aria-label={t('ai.title')}
+            aria-pressed={!!ai}
+            title={`${t('ai.title')} (${t('ai.shortcut')})`}
+            data-testid="ai-btn"
+          >
+            <Icon name="sparkles" size={20} />
+          </button>
+          <button
             className={`icon-btn ${side ? 'on' : ''}`}
-            onClick={() => setSide(side ? null : 'notes')}
+            onClick={() => {
+              setSide(side ? null : 'notes')
+              setAi(null)
+            }}
             aria-label={t('notes.panel')}
             aria-pressed={!!side}
             title={t('notes.panel')}
@@ -618,6 +698,7 @@ export function ReaderPage() {
               onIdea={quickIdea}
               onCopy={copy}
               onDelete={picked ? removeMarked : undefined}
+              onAsk={() => openAi()}
             />
           ) : null}
           {editor ? (
@@ -684,7 +765,19 @@ export function ReaderPage() {
         </div>
       </div>
 
-      {side ? (
+      {ai ? (
+        <AiPanel
+          key={ai.id}
+          target={ai}
+          bookTitle={book?.title ?? ''}
+          chapterText={() => engineRef.current?.sectionText() ?? ''}
+          onSaveNote={aiNote}
+          onSaveIdea={aiIdea}
+          onCopy={(text) => void copyText(text).then(() => showToast(t('notes.copied')))}
+          onClose={() => setAi(null)}
+          onOpenSettings={() => void navigate({ to: '/settings', search: { tab: 'ai' } })}
+        />
+      ) : side ? (
         <aside className={s.side} aria-label={t('notes.panel')} data-testid="notes-panel">
           <div className={s.sideHead}>
             <div className="segc">
