@@ -182,7 +182,9 @@ jobs:
           java-version: "17"
       - name: Install Maestro
         run: |
-          sudo apt-get install -y -qq imagemagick >/dev/null
+          # imagemagick only shrinks screenshots for the log; never fail on it.
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick >/dev/null ||
+            echo "::warning::imagemagick not installed: no screenshots in the log"
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >>"$GITHUB_PATH"
       - name: Enable KVM

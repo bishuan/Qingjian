@@ -382,11 +382,19 @@ env:
     id: tab-settings
 - extendedWaitUntil:
     visible:
-      id: settings-version
+      id: settings-library
     timeout: 10000
-- assertVisible:
-    id: settings-library
 - takeScreenshot: 39-settings
+- scrollUntilVisible:
+    element:
+      id: settings-version
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: settings-theme-dark
+    direction: UP
+    timeout: 10000
 - tapOn:
     id: settings-theme-dark
 - waitForAnimationToEnd
@@ -397,6 +405,11 @@ env:
 - takeScreenshot: 41-shelf-dark
 - tapOn:
     id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-language-en
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: settings-language-en
 - waitForAnimationToEnd
