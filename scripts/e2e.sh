@@ -50,7 +50,7 @@ for suite in "${suites[@]}"; do
   case "$suite" in
     import | walkthrough) libs="" ;; # these add libraries through the UI
     formats) libs="$PWD/e2e/fixtures/library:$PWD/examples/library" ;;
-    notes) libs="$PWD/examples/library" ;;
+    notes) libs="$PWD/e2e/fixtures/library:$PWD/examples/library" ;;
     *) echo "e2e: unknown suite $suite" >&2; exit 2 ;;
   esac
   echo "::group::e2e $suite"

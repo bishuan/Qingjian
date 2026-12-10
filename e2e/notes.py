@@ -3,7 +3,7 @@
 
 Needs a server with an EMPTY data directory and the example library, e.g.
 
-  QJ_LIBRARIES="$PWD/examples/library" ./bin/qingjian
+  QJ_LIBRARIES="$PWD/e2e/fixtures/library:$PWD/examples/library" ./bin/qingjian
 
   create admin → open 呐喊 → select a sentence: the selection toolbar →
   划线 (marker highlight, saved) → another sentence → 笔记 with a thought and
@@ -268,7 +268,30 @@ with run(a) as r:
     reader_ready(page)
     on_screen(page, third['text'])
 
-    # 9. The App's reading page speaks the same protocol (apps/mobile/src/reader/protocol.ts).
+    # 9. PDF: the pdf.js text layer is selectable, so passages can be saved and
+    # jumped back to; the highlight itself is not drawn on the page (no
+    # overlayer for fixed layouts), which the notes panel says.
+    page.goto(a.base + '/')
+    page.get_by_test_id('book').filter(has_text='Alice').first.click()
+    page.wait_for_url('**/read/**')
+    reader_ready(page)
+    pdf = frame_with(page, '.textLayer span', where="e => e.textContent.trim().length > 12")
+    pdf.evaluate("""() => {
+      const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.trim().length > 12)
+      const node = span.firstChild, range = document.createRange()
+      range.setStart(node, 0); range.setEnd(node, Math.min(node.textContent.length, 12))
+      getSelection().removeAllRanges(); getSelection().addRange(range)
+    }""")
+    expect(bar).to_be_visible()
+    with saved_annotation(page) as resp:
+        bar.get_by_test_id('sel-highlight').click()
+    pdf_note = resp.value.json()
+    assert pdf_note['locator'].startswith('epubcfi(') and pdf_note['quote'], pdf_note
+    page.get_by_test_id('notes-panel-btn').click()
+    expect(page.get_by_test_id('notes-panel')).to_contain_text('PDF 的划线不在页面上显示')
+    expect(page.get_by_test_id('notes-panel').get_by_test_id('note-card')).to_have_count(1)
+
+    # 10. The App's reading page speaks the same protocol (apps/mobile/src/reader/protocol.ts).
     gen = os.path.join(ROOT, 'apps/mobile/src/generated/reader-html.ts')
     if not os.path.exists(gen):
         print('  app reader page: skipped (run make build to generate it)')
