@@ -466,7 +466,8 @@ export const en: Messages = {
     copy: 'Copy',
     retry: 'Retry',
     disclaimer: 'AI-generated, may be wrong',
-    summaryHint: '“Send only the selection” is on: the summary uses only the chapter title and the selected text.',
+    summaryHint:
+      '“Send only the selection” is on: the summary uses only the chapter title and the selected text.',
     notConfiguredTitle: 'No AI service set up yet',
     notConfiguredDesc: 'Add an OpenAI-compatible base URL, API key and model in Settings to use it.',
     openSettings: 'Open settings',
@@ -485,9 +486,12 @@ export const en: Messages = {
     },
     settings: {
       title: 'AI reading help',
-      network: 'AI is the only feature that needs the network (besides sync); reading, notes and ideas never go online.',
-      webDesc: 'Requests go through your Qingjian server to the OpenAI-compatible endpoint you enter (OpenAI, DeepSeek, Qwen, a local Ollama…). The API key is stored encrypted on the server; the browser only shows its last four characters.',
-      appDesc: 'The phone talks straight to the OpenAI-compatible endpoint you enter (OpenAI, DeepSeek, Qwen, a local Ollama…), through no server. The API key stays in this phone’s secure storage; only its last four characters are shown.',
+      network:
+        'AI is the only feature that needs the network (besides sync); reading, notes and ideas never go online.',
+      webDesc:
+        'Requests go through your Qingjian server to the OpenAI-compatible endpoint you enter (OpenAI, DeepSeek, Qwen, a local Ollama…). The API key is stored encrypted on the server; the browser only shows its last four characters.',
+      appDesc:
+        'The phone talks straight to the OpenAI-compatible endpoint you enter (OpenAI, DeepSeek, Qwen, a local Ollama…), through no server. The API key stays in this phone’s secure storage; only its last four characters are shown.',
       baseUrl: 'Base URL',
       baseUrlPlaceholder: 'https://api.openai.com/v1',
       model: 'Model',
@@ -505,7 +509,8 @@ export const en: Messages = {
       cleared: 'AI settings cleared',
       clearConfirm: 'Clear the AI settings and the saved API key?',
       selectionOnly: 'Send only the selection',
-      selectionOnlyDesc: 'Only the selected text, the book title and the chapter title are sent, never the whole book. When off, Chapter summary and Read with me also send the current chapter’s text.',
+      selectionOnlyDesc:
+        'Only the selected text, the book title and the chapter title are sent, never the whole book. When off, Chapter summary and Read with me also send the current chapter’s text.',
       defaultStyle: 'Default style',
       invalidUrl: 'Enter a valid base URL',
       required: 'Enter the base URL, the model and the API key',

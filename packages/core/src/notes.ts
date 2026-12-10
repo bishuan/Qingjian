@@ -105,9 +105,11 @@ export function marksOf(
   list: Pick<Annotation, 'locator' | 'color' | 'kind'>[],
   colors: Record<HighlightColor, string>,
 ): { cfi: string; color: string; note: boolean }[] {
-  return list
-    // An AI explanation asked without a selection keeps the page's point CFI:
-    // there is no passage to draw.
-    .filter((a) => a.locator && (!a.locator.startsWith('epubcfi(') || a.locator.includes(',')))
-    .map((a) => ({ cfi: a.locator, color: colors[a.color] ?? colors.teal, note: a.kind !== 'highlight' }))
+  return (
+    list
+      // An AI explanation asked without a selection keeps the page's point CFI:
+      // there is no passage to draw.
+      .filter((a) => a.locator && (!a.locator.startsWith('epubcfi(') || a.locator.includes(',')))
+      .map((a) => ({ cfi: a.locator, color: colors[a.color] ?? colors.teal, note: a.kind !== 'highlight' }))
+  )
 }

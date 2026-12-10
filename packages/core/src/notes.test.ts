@@ -71,8 +71,15 @@ describe('notes', () => {
     expect(sourceLabel('呐喊', '故乡')).toBe('呐喊 · 故乡')
     expect(sourceLabel('呐喊', '')).toBe('呐喊')
     const colors = { teal: '#1', amber: '#2', blue: '#3', rose: '#4' }
-    expect(marksOf([a({ color: 'amber', kind: 'note' }), a({ locator: '' }), a({ kind: 'ai', locator: 'epubcfi(/6/2!/4/2/1:0)' })], colors)).toEqual([
-      { cfi: 'epubcfi(/6/2!/4/2,/1:0,/1:2)', color: '#2', note: true },
-    ])
+    expect(
+      marksOf(
+        [
+          a({ color: 'amber', kind: 'note' }),
+          a({ locator: '' }),
+          a({ kind: 'ai', locator: 'epubcfi(/6/2!/4/2/1:0)' }),
+        ],
+        colors,
+      ),
+    ).toEqual([{ cfi: 'epubcfi(/6/2!/4/2,/1:0,/1:2)', color: '#2', note: true }])
   })
 })

@@ -12,7 +12,13 @@ export const PROMPT_VERSION = 1
 export type AiCommand = 'explain' | 'example' | 'glossary' | 'summary' | 'quiz' | 'guide'
 
 /** Commands shown as chips under the quote, in this order. */
-export const AI_COMMANDS: Exclude<AiCommand, 'guide'>[] = ['explain', 'example', 'glossary', 'summary', 'quiz']
+export const AI_COMMANDS: Exclude<AiCommand, 'guide'>[] = [
+  'explain',
+  'example',
+  'glossary',
+  'summary',
+  'quiz',
+]
 
 /** 讲解风格 (F-AI-05). */
 export type AiStyle = 'concise' | 'detailed' | 'socratic'
@@ -84,9 +90,11 @@ const T = {
       glossary: '请列出这段话里的术语、典故或生僻词，每条一行：词语 —— 简明释义。',
       summary: '请总结本章的要点。',
       quiz: '请根据这段内容出 3 道题考考我（选择题或简答题），先只给题目，答案放在最后单独一节。',
-      guide: '请带我读这一章：先用两三句话介绍这一章大概讲什么、读的时候值得留意什么，再提一个带着读下去的问题。不要剧透结局。',
+      guide:
+        '请带我读这一章：先用两三句话介绍这一章大概讲什么、读的时候值得留意什么，再提一个带着读下去的问题。不要剧透结局。',
     } satisfies Record<AiCommand, string>,
-    summaryExcerptOnly: '（注意：我只发送了章节标题和选中的原文，没有整章内容。请基于这些作答，并说明总结只覆盖这部分。）',
+    summaryExcerptOnly:
+      '（注意：我只发送了章节标题和选中的原文，没有整章内容。请基于这些作答，并说明总结只覆盖这部分。）',
   },
   en: {
     system: (style: string) =>
@@ -98,7 +106,8 @@ const T = {
       ].join('\n'),
     styles: {
       concise: 'Style: concise. Lead with the point and stay under 100 words.',
-      detailed: 'Style: detailed. Cover background, meaning and connections in points, up to about 300 words.',
+      detailed:
+        'Style: detailed. Cover background, meaning and connections in points, up to about 300 words.',
       socratic:
         'Style: guiding questions. Give few conclusions: ask two or three questions that lead the reader to work it out, then a small hint.',
     } satisfies Record<AiStyle, string>,
@@ -114,7 +123,8 @@ const T = {
     commands: {
       explain: 'Explain this passage: what it says, what is hard about it, and what it means in context.',
       example: 'Give one or two concrete, everyday examples that help me understand this passage.',
-      glossary: 'List the terms, allusions or rare words in this passage, one per line: term — short definition.',
+      glossary:
+        'List the terms, allusions or rare words in this passage, one per line: term — short definition.',
       summary: 'Summarise the key points of this chapter.',
       quiz: 'Quiz me with 3 questions on this passage (multiple choice or short answer). Give only the questions first and put the answers in a separate section at the end.',
       guide:
@@ -148,7 +158,10 @@ export function buildMessages(p: {
   const t = T[p.lang] ?? T['zh-CN']
   const lang: AiLang = p.lang === 'en' ? 'en' : 'zh-CN'
   const out: ChatMessage[] = [
-    { role: 'system', content: `${t.system(t.styles[p.style] ?? t.styles.concise)}\n\n${t.context(p.context)}` },
+    {
+      role: 'system',
+      content: `${t.system(t.styles[p.style] ?? t.styles.concise)}\n\n${t.context(p.context)}`,
+    },
   ]
   const ask = (a: AiTurn['ask']) =>
     'command' in a ? commandPrompt(a.command, lang, p.context) : a.question.trim()

@@ -210,7 +210,9 @@ export interface StreamResponse {
   status: number
   headers: { get(name: string): string | null }
   text(): Promise<string>
-  body?: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel?(): unknown } } | null
+  body?: {
+    getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel?(): unknown }
+  } | null
 }
 
 export type FetchLike = (

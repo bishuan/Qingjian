@@ -464,8 +464,10 @@ export const zhCN = {
     settings: {
       title: 'AI 助读',
       network: 'AI 是除同步外唯一需要联网的功能，阅读、笔记和灵感都不联网。',
-      webDesc: '请求经你的青简服务器转发到你填写的 OpenAI 兼容接口（OpenAI、DeepSeek、通义、本地 Ollama 等）。API Key 加密保存在服务器上，浏览器只显示后四位。',
-      appDesc: '手机直接连接你填写的 OpenAI 兼容接口（OpenAI、DeepSeek、通义、本地 Ollama 等），不经过任何服务器。API Key 只保存在本机的安全存储里，只显示后四位。',
+      webDesc:
+        '请求经你的青简服务器转发到你填写的 OpenAI 兼容接口（OpenAI、DeepSeek、通义、本地 Ollama 等）。API Key 加密保存在服务器上，浏览器只显示后四位。',
+      appDesc:
+        '手机直接连接你填写的 OpenAI 兼容接口（OpenAI、DeepSeek、通义、本地 Ollama 等），不经过任何服务器。API Key 只保存在本机的安全存储里，只显示后四位。',
       baseUrl: '接口地址',
       baseUrlPlaceholder: 'https://api.openai.com/v1',
       model: '模型',
@@ -483,7 +485,8 @@ export const zhCN = {
       cleared: '已清除 AI 设置',
       clearConfirm: '清除 AI 设置和已保存的 API Key？',
       selectionOnly: '仅发送选中内容',
-      selectionOnlyDesc: '只发送选中的文字、书名和章节标题，不上传整本书。关闭后，「本章总结」和「带读本章」会附上当前章节的文字。',
+      selectionOnlyDesc:
+        '只发送选中的文字、书名和章节标题，不上传整本书。关闭后，「本章总结」和「带读本章」会附上当前章节的文字。',
       defaultStyle: '默认讲解风格',
       invalidUrl: '请输入有效的接口地址',
       required: '请填写接口地址、模型和 API Key',

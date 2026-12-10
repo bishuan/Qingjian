@@ -17,7 +17,11 @@ import {
   type StreamResponse,
 } from './stream'
 
-const ctx = { bookTitle: '呐喊', chapter: '故乡', quote: '我冒了严寒，回到相隔二千余里，别了二十余年的故乡去。' }
+const ctx = {
+  bookTitle: '呐喊',
+  chapter: '故乡',
+  quote: '我冒了严寒，回到相隔二千余里，别了二十余年的故乡去。',
+}
 
 describe('prompts', () => {
   it('puts the passage, book and chapter in the system prompt only', () => {
@@ -48,7 +52,10 @@ describe('prompts', () => {
     const on = aiContext({ ...ctx, selectionOnly: true, chapterText: '整章正文' })
     expect(on.chapterText).toBeUndefined()
     const off = aiContext({ ...ctx, selectionOnly: false, chapterText: '整章正文' })
-    expect(buildMessages({ context: off, style: 'detailed', lang: 'zh-CN', ask: { command: 'summary' } })[0]!.content).toContain('整章正文')
+    expect(
+      buildMessages({ context: off, style: 'detailed', lang: 'zh-CN', ask: { command: 'summary' } })[0]!
+        .content,
+    ).toContain('整章正文')
   })
   it('tells the model when a summary has only an excerpt', () => {
     expect(commandPrompt('summary', 'zh-CN', {})).toContain('没有整章内容')
@@ -65,7 +72,12 @@ describe('prompts', () => {
     expect(PROMPT_VERSION).toBeGreaterThan(0)
   })
   it('clips very long passages', () => {
-    const m = buildMessages({ context: { ...ctx, quote: 'x'.repeat(9000) }, style: 'concise', lang: 'en', ask: { command: 'explain' } })
+    const m = buildMessages({
+      context: { ...ctx, quote: 'x'.repeat(9000) },
+      style: 'concise',
+      lang: 'en',
+      ask: { command: 'explain' },
+    })
     expect(m[0]!.content.length).toBeLessThan(5000)
   })
 })
@@ -134,7 +146,8 @@ function response(chunks: string[], init: { status?: number; type?: string } = {
     text: async () => chunks.join(''),
     body: {
       getReader: () => ({
-        read: async () => (i < chunks.length ? { done: false, value: enc.encode(chunks[i++]) } : { done: true }),
+        read: async () =>
+          i < chunks.length ? { done: false, value: enc.encode(chunks[i++]) } : { done: true },
       }),
     },
   }
@@ -144,7 +157,12 @@ const sse = (...parts: string[]) => parts.map((p) => `data: ${p}\n\n`)
 const delta = (t: string) => JSON.stringify({ choices: [{ delta: { content: t } }] })
 
 describe('streamChatCompletion', () => {
-  const base = { baseUrl: 'http://fake/v1', apiKey: 'sk-1', model: 'm', messages: [{ role: 'user' as const, content: 'q' }] }
+  const base = {
+    baseUrl: 'http://fake/v1',
+    apiKey: 'sk-1',
+    model: 'm',
+    messages: [{ role: 'user' as const, content: 'q' }],
+  }
   it('streams deltas and stops at [DONE]', async () => {
     let seen: { url: string; body: string; auth?: string } | undefined
     const fetch: FetchLike = async (url, init) => {
@@ -158,7 +176,9 @@ describe('streamChatCompletion', () => {
         body: {
           getReader: () => {
             const parts = [bytes.slice(0, cut), bytes.slice(cut, 40), bytes.slice(40)]
-            return { read: async () => (parts.length ? { done: false, value: parts.shift() } : { done: true }) }
+            return {
+              read: async () => (parts.length ? { done: false, value: parts.shift() } : { done: true }),
+            }
           },
         },
       }
@@ -177,15 +197,26 @@ describe('streamChatCompletion', () => {
     expect(await streamChatCompletion({ ...base, fetch })).toBe('整段')
   })
   it('explains HTTP and network failures', async () => {
-    const http = (status: number, body: string): FetchLike => async () => response([body], { status, type: 'application/json' })
-    await expect(streamChatCompletion({ ...base, fetch: http(401, '{"error":{"message":"bad key"}}') })).rejects.toMatchObject({ kind: 'key', message: 'bad key' })
-    await expect(streamChatCompletion({ ...base, fetch: http(429, '{"error":{"type":"insufficient_quota"}}') })).rejects.toMatchObject({ kind: 'quota' })
-    await expect(streamChatCompletion({ ...base, fetch: http(429, '{}') })).rejects.toMatchObject({ kind: 'rate' })
+    const http =
+      (status: number, body: string): FetchLike =>
+      async () =>
+        response([body], { status, type: 'application/json' })
+    await expect(
+      streamChatCompletion({ ...base, fetch: http(401, '{"error":{"message":"bad key"}}') }),
+    ).rejects.toMatchObject({ kind: 'key', message: 'bad key' })
+    await expect(
+      streamChatCompletion({ ...base, fetch: http(429, '{"error":{"type":"insufficient_quota"}}') }),
+    ).rejects.toMatchObject({ kind: 'quota' })
+    await expect(streamChatCompletion({ ...base, fetch: http(429, '{}') })).rejects.toMatchObject({
+      kind: 'rate',
+    })
     const down: FetchLike = async () => {
       throw new TypeError('Network request failed')
     }
     await expect(streamChatCompletion({ ...base, fetch: down })).rejects.toMatchObject({ kind: 'network' })
-    await expect(streamChatCompletion({ ...base, apiKey: ' ', fetch: down })).rejects.toMatchObject({ kind: 'not_configured' })
+    await expect(streamChatCompletion({ ...base, apiKey: ' ', fetch: down })).rejects.toMatchObject({
+      kind: 'not_configured',
+    })
   })
   it('passes an abort through', async () => {
     const ac = new AbortController()
@@ -193,7 +224,9 @@ describe('streamChatCompletion', () => {
     const fetch: FetchLike = async () => {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' })
     }
-    await expect(streamChatCompletion({ ...base, fetch, signal: ac.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(streamChatCompletion({ ...base, fetch, signal: ac.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    })
   })
 })
 
@@ -201,14 +234,25 @@ describe('readAiProxyStream', () => {
   const ev = (event: string, data: object) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
   it('collects deltas until done', async () => {
     const got: string[] = []
-    const r = await readAiProxyStream(response([ev('delta', { text: '一' }), ev('delta', { text: '二' }), ev('done', { cached: true })]), (d) => got.push(d))
+    const r = await readAiProxyStream(
+      response([ev('delta', { text: '一' }), ev('delta', { text: '二' }), ev('done', { cached: true })]),
+      (d) => got.push(d),
+    )
     expect(r).toEqual({ answer: '一二', cached: true })
     expect(got).toEqual(['一', '二'])
   })
   it('throws the reason the server sent', async () => {
-    await expect(readAiProxyStream(response([ev('delta', { text: '一' }), ev('error', { kind: 'quota', message: 'x' })]))).rejects.toMatchObject({ kind: 'quota' })
-    await expect(readAiProxyStream(response([ev('error', { kind: 'weird' })]))).rejects.toMatchObject({ kind: 'unknown' })
-    await expect(readAiProxyStream(response([ev('delta', { text: '一' })]))).rejects.toMatchObject({ kind: 'network' })
+    await expect(
+      readAiProxyStream(
+        response([ev('delta', { text: '一' }), ev('error', { kind: 'quota', message: 'x' })]),
+      ),
+    ).rejects.toMatchObject({ kind: 'quota' })
+    await expect(readAiProxyStream(response([ev('error', { kind: 'weird' })]))).rejects.toMatchObject({
+      kind: 'unknown',
+    })
+    await expect(readAiProxyStream(response([ev('delta', { text: '一' })]))).rejects.toMatchObject({
+      kind: 'network',
+    })
   })
 })
 
@@ -220,7 +264,11 @@ describe('utf8Decoder fallback', () => {
     try {
       const d = utf8Decoder()
       const b = new TextEncoder().encode('a解释😀')
-      expect(d.decode(b.slice(0, 3), { stream: true }) + d.decode(b.slice(3, 9), { stream: true }) + d.decode(b.slice(9))).toBe('a解释😀')
+      expect(
+        d.decode(b.slice(0, 3), { stream: true }) +
+          d.decode(b.slice(3, 9), { stream: true }) +
+          d.decode(b.slice(9)),
+      ).toBe('a解释😀')
     } finally {
       globalThis.TextDecoder = real
     }
