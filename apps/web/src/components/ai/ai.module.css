@@ -53,8 +53,11 @@
 }
 .styles {
   margin-left: auto;
+  flex: none;
 }
-.styles button {
+/* Doubled class beats the global .segc button rules, so 提问引导 never wraps. */
+.styles.styles button {
+  flex: none;
   padding: 0 8px;
   font-size: 12px;
   white-space: nowrap;
