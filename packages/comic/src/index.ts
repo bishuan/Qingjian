@@ -198,3 +198,5 @@ export function percentOf(page: number, count: number): number {
   if (count <= 1) return count === 1 ? 1 : 0
   return Math.min(Math.max(page / (count - 1), 0), 1)
 }
+
+export * from './layout'

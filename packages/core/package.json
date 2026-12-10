@@ -3,10 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "license": "GPL-3.0-only",
-  "description": "Platform-independent shelf rules and formatting shared by Web, desktop and App",
+  "description": "Platform-independent shelf rules, formatting, notes export and book-format parsing shared by Web, desktop and App",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./formats": "./src/formats/index.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -15,7 +16,9 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@qingjian/api": "workspace:*"
+    "@qingjian/api": "workspace:*",
+    "@qingjian/comic": "workspace:*",
+    "fflate": "^0.8.4"
   },
   "devDependencies": {
     "typescript": "~5.9.3",

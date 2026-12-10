@@ -94,6 +94,18 @@ export function loadPDFJS(base = '/foliate/'): Promise<Assets> {
   return p
 }
 
+/**
+ * Registers a pdf.js that is already loaded for the foliate base `base`:
+ * the App bundles pdf.js (with its worker running on the main thread) into
+ * its offline reading page and ships the shared data (CMaps, fonts, wasm
+ * decoders, colour profiles) at `base`vendor/pdfjs/, so nothing is fetched
+ * as a module. `css` is the text and annotation layer CSS.
+ */
+export function providePDFJS(base: string, lib: unknown, css: string): void {
+  const root = new URL('vendor/pdfjs/', new URL(base, location.href))
+  assets.set(root.href, Promise.resolve({ lib: lib as PDFJSLib, root, css }))
+}
+
 /** Common getDocument() options: decoders, fonts and CMaps from our origin. */
 const docParams = (a: Assets): Record<string, unknown> => ({
   cMapUrl: new URL('cmaps/', a.root).href,

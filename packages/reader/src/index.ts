@@ -12,7 +12,7 @@ export type {
   TOCItem,
   Zoom,
 } from './reader'
-export { coverFromPDFFile, loadPDFJS, openPDF, renderPDFCover, type PDFDocument } from './pdf'
+export { coverFromPDFFile, loadPDFJS, openPDF, providePDFJS, renderPDFCover, type PDFDocument } from './pdf'
 export {
   DEFAULT_THEME,
   FONT_SIZE,
