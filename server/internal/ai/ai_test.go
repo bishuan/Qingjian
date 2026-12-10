@@ -204,6 +204,8 @@ func TestNormalizeBaseURL(t *testing.T) {
 		"ftp://x":                                   "",
 		"":                                          "",
 		"https://user:pass@example.com/v1":          "",
+		"10。0。2。2：18181":                            "http://10.0.2.2:18181",
+		"ｈｔｔｐｓ：／／api.example.com／v1": "https://api.example.com/v1",
 	} {
 		if got := NormalizeBaseURL(in); got != want {
 			t.Errorf("%q: %q want %q", in, got, want)

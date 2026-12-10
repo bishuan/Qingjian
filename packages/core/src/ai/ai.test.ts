@@ -122,6 +122,8 @@ describe('settings helpers', () => {
     expect(normalizeBaseUrl(' https://api.openai.com/v1/ ')).toBe('https://api.openai.com/v1')
     expect(normalizeBaseUrl('https://api.deepseek.com/chat/completions')).toBe('https://api.deepseek.com')
     expect(normalizeBaseUrl('10.0.2.2:18181')).toBe('http://10.0.2.2:18181')
+    expect(normalizeBaseUrl('10。0。2。2：18181')).toBe('http://10.0.2.2:18181')
+    expect(normalizeBaseUrl('ｈｔｔｐｓ：／／api.example.com／v1')).toBe('https://api.example.com/v1')
     expect(normalizeBaseUrl('localhost:11434/v1')).toBe('http://localhost:11434/v1')
     expect(normalizeBaseUrl('api.example.com/v1')).toBe('https://api.example.com/v1')
     expect(normalizeBaseUrl('ftp://x')).toBe('')

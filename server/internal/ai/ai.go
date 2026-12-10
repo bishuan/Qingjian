@@ -87,11 +87,27 @@ func NewClient() *Client {
 	}
 }
 
+// foldFullWidth turns the full-width forms Chinese IMEs type
+// (１０。０。０。１：８０８０) into ASCII, like NFKC plus 。 → . in packages/core.
+func foldFullWidth(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 0xFF01 && r <= 0xFF5E:
+			return r - 0xFEE0
+		case r == 0x3000:
+			return ' '
+		case r == '。' || r == '｡':
+			return '.'
+		}
+		return r
+	}, s)
+}
+
 // NormalizeBaseURL mirrors normalizeBaseUrl in packages/core: a scheme is
 // added when missing (http for localhost and IPs, https otherwise) and a
 // trailing slash or "/chat/completions" is dropped. "" when unusable.
 func NormalizeBaseURL(s string) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(foldFullWidth(s))
 	if s == "" {
 		return ""
 	}

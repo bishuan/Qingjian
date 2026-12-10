@@ -186,7 +186,8 @@ const isLocal = (host: string) => {
  * Ollama, https:// otherwise). Returns '' when it is not a usable URL.
  */
 export function normalizeBaseUrl(input: string): string {
-  let s = input.trim()
+  // Chinese IMEs type full-width forms (１０。０。２。２：１８１８１): fold them to ASCII.
+  let s = input.normalize('NFKC').replace(/[。｡]/g, '.').trim()
   if (!s) return ''
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `${isLocal(hostOf(s)) ? 'http' : 'https'}://${s}`
   if (!/^https?:\/\//i.test(s)) return ''
