@@ -1,0 +1,100 @@
+# Android E2E, part 5 — airplane mode: kill and relaunch keeps library, position and notes; settings.
+# Typed text is digits only; scripts/android-e2e.sh leaves the Latin keyboard
+# as the only IME (a pinyin IME turned Latin letters into Chinese in CI job
+# 149157870457).
+appId: io.github.bishuan.qingjian
+env:
+  IDEA: "20261210"
+  NOTE: "42"
+---
+# Starts from wherever the previous flow left the App (same install, its data
+# kept), so one CI run reports every broken part instead of stopping at the
+# first: back to the shelf, all books.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: tab-shelf
+    timeout: 30000
+- tapOn:
+    id: tab-shelf
+- scrollUntilVisible:
+    element:
+      id: filter-all
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: filter-all
+# Kill and relaunch: the library, the position and the notes are on the phone.
+- stopApp
+- launchApp
+- scrollUntilVisible:
+    element:
+      id: shelf-continue
+    direction: UP
+    timeout: 20000
+- assertVisible:
+    id: shelf-continue-percent
+    text: ".*[1-9][0-9]?%"
+- assertNotVisible:
+    id: import-panel
+- takeScreenshot: 37-relaunch-shelf
+# 继续阅读 is the most recent book with progress: the 日漫 left on page 2 of 3
+# (the webtoon above was only scrolled within its first page, so it stays at 0%).
+- tapOn:
+    id: shelf-continue
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+      text: ".*2 / 3"
+    timeout: 45000
+- takeScreenshot: 38-relaunch-reader-resumed
+- pressKey: back
+- tapOn:
+    id: tab-notes
+- extendedWaitUntil:
+    visible:
+      id: note-card-highlight
+    timeout: 10000
+
+# Settings: the library on the phone, reading time, optional sync, theme, language.
+- tapOn:
+    id: tab-settings
+- extendedWaitUntil:
+    visible:
+      id: settings-library
+    timeout: 10000
+- takeScreenshot: 39-settings
+- scrollUntilVisible:
+    element:
+      id: settings-version
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: settings-theme-dark
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: settings-theme-dark
+- waitForAnimationToEnd
+- takeScreenshot: 40-settings-dark
+- tapOn:
+    id: tab-shelf
+- waitForAnimationToEnd
+- takeScreenshot: 41-shelf-dark
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-language-en
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: settings-language-en
+- waitForAnimationToEnd
+- takeScreenshot: 42-settings-english
+- tapOn:
+    id: settings-language-system
+- tapOn:
+    id: settings-theme-system

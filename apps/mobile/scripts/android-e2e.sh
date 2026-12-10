@@ -7,9 +7,13 @@
 #                                empty shelf, import offers the system picker,
 #                                sync is optional in Settings
 #   2. (adb) the fixture books are pushed into the App's private import inbox
-#   3. maestro/walkthrough.yaml  airplane mode: on-device import, novel / TXT /
-#                                PDF reader, highlight + note + idea, notes and
-#                                ideas tabs, comics, delete, relaunch, settings
+#   3. airplane mode, four flows on the same install, each starting from the
+#      shelf so a failure in one still lets the others report:
+#      maestro/walkthrough.yaml  on-device import (RAR refused), the shelf
+#      maestro/reader.yaml       novel reader, resume, highlight + note + idea,
+#                                notes and ideas tabs
+#      maestro/formats.yaml      TXT, PDF, comics, details and delete
+#      maestro/relaunch.yaml     kill and relaunch keeps everything; settings
 #   4. maestro/sync.yaml         network back on: connect the optional sync
 #                                server (a Qingjian server on the host, reached
 #                                as 10.0.2.2), sync the idea, download a book
@@ -174,6 +178,9 @@ airplane on
 run_flow first-run
 push_inbox
 run_flow walkthrough
+run_flow reader
+run_flow formats
+run_flow relaunch
 
 # 4: the optional sync, with the network back.
 airplane off
@@ -188,7 +195,7 @@ for _ in $(seq 1 30); do
 done
 if curl -sf -o /dev/null "$SERVER/api/health"; then
   run_flow sync -e SERVER="$EMU_SERVER" -e PASSWORD="$SYNC_PASSWORD"
-  # 5: the idea written offline in the walkthrough is on the server now.
+  # 5: the idea written offline in reader.yaml is on the server now.
   token="$(curl -sf -H 'Content-Type: application/json' \
     -d "{\"name\":\"admin\",\"password\":\"$SYNC_PASSWORD\"}" "$SERVER/api/auth/login" |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' || true)"

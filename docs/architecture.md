@@ -147,7 +147,7 @@ qingjian/
 | 同步（可选） | 「设置 → 同步（可选）」：输入地址（规范化后探测 `/api/health`、`/api/setup`），登录或创建管理员，令牌存 expo-secure-store；浏览服务端书库并把书下载进本地库（记下服务端书 id）；「立即同步」按 `updated_at` 后写者胜合并：已关联书的进度与划线 / 笔记，全部灵感（来源书 id 双向映射）；阅读时长只留在手机上。允许明文 HTTP（局域网自托管） |
 | 设置 | 本机书库统计、今日 / 本周阅读时长与连续天数、同步（可选）、外观（跟随系统 / 浅 / 深）、语言（zh-CN / en）、版本 |
 | 构建与分发 | 不用 EAS：CI 中 `expo prebuild` + Gradle `assembleRelease`，每次推送 main 上传 APK 工件，`v*` tag 附到 Release；有发布密钥 Secrets 时用发布签名，否则用 debug 签名 |
-| 测试 | Vitest（本地库仓储、同步计划与合并、地址规范化与探测、进度映射、阅读页桥接、打包补丁）；Playwright `app-reader`（阅读页三种取书方式）；CI 在 API 34 模拟器上用 Maestro：`first-run.yaml`、`walkthrough.yaml` 在飞行模式下跑（测试书用 adb 放进 `files/inbox` 并修正属主与 SELinux 上下文，键盘固定为拉丁键盘），然后联网跑 `sync.yaml`（连接 CI 里的服务端、创建管理员、同步、下载一本书），脚本再用 curl 确认灵感已到服务端；截图进工件，logcat 中出现任何 JS 错误或崩溃即失败 |
+| 测试 | Vitest（本地库仓储、同步计划与合并、地址规范化与探测、进度映射、阅读页桥接、打包补丁）；Playwright `app-reader`（阅读页三种取书方式）；CI 在 API 34 模拟器上用 Maestro：`first-run.yaml`、`walkthrough.yaml`（导入）、`reader.yaml`（阅读与笔记）、`formats.yaml`（TXT/PDF/漫画/删除）、`relaunch.yaml`（重启与设置）在飞行模式下跑，各自从书架开始，一处失败不挡住其余（测试书用 adb 放进 `files/inbox` 并修正属主与 SELinux 上下文，键盘固定为拉丁键盘），然后联网跑 `sync.yaml`（连接 CI 里的服务端、创建管理员、同步、下载一本书），脚本再用 curl 确认灵感已到服务端；截图进工件，logcat 中出现任何 JS 错误或崩溃即失败 |
 
 为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。暂不包含：手机上的 CBR / CB7、本地导入的书与服务端同一本书的自动关联（服务端书目还没有内容哈希）、AI 助读（M2 后续）、听书（M3）、iOS。
 

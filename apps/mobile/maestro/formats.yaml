@@ -1,0 +1,174 @@
+# Android E2E, part 4 — airplane mode: TXT, PDF, comics (翻页 / 日漫 / 条漫), details and delete.
+# Typed text is digits only; scripts/android-e2e.sh leaves the Latin keyboard
+# as the only IME (a pinyin IME turned Latin letters into Chinese in CI job
+# 149157870457).
+appId: io.github.bishuan.qingjian
+env:
+  IDEA: "20261210"
+  NOTE: "42"
+---
+# Starts from wherever the previous flow left the App (same install, its data
+# kept), so one CI run reports every broken part instead of stopping at the
+# first: back to the shelf, all books.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: tab-shelf
+    timeout: 30000
+- tapOn:
+    id: tab-shelf
+- scrollUntilVisible:
+    element:
+      id: filter-all
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: filter-all
+# TXT: converted to EPUB on the phone (encoding detection, chapters).
+- tapOn:
+    id: filter-all
+- scrollUntilVisible:
+    element:
+      id: book-背影
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: book-背影
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- waitForAnimationToEnd
+- takeScreenshot: 24-txt
+- pressKey: back
+
+# PDF through the bundled pdf.js; its first page becomes the shelf cover.
+- scrollUntilVisible:
+    element:
+      id: book-Alice.*
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: book-Alice.*
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- waitForAnimationToEnd
+- takeScreenshot: 25-pdf
+- pressKey: back
+
+# Comics: native paging over the extracted pages, 日漫 (right to left) and the vertical strip.
+- scrollUntilVisible:
+    element:
+      id: filter-comic
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: filter-comic
+- takeScreenshot: 26-shelf-comics
+- tapOn:
+    id: book-星海拾荒者
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+      text: ".*1 / 2"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 27-comic
+- tapOn:
+    point: 90%,50%
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+      text: ".*2 / 2"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: 28-comic-next-page
+- tapOn:
+    point: 50%,50%
+- extendedWaitUntil:
+    visible:
+      id: comic-mode-scroll
+    timeout: 10000
+- takeScreenshot: 29-comic-menu
+- tapOn:
+    id: comic-back
+- tapOn:
+    id: book-狐灯夜行
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+    timeout: 30000
+# 日漫: the left side turns to the next page.
+- tapOn:
+    point: 10%,50%
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+      text: ".*2 / 3"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: 30-comic-manga
+- pressKey: back
+- tapOn:
+    id: book-雨停之前
+- extendedWaitUntil:
+    visible:
+      id: comic-strip
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 31-comic-webtoon
+- swipe:
+    direction: UP
+- waitForAnimationToEnd
+- takeScreenshot: 32-comic-webtoon-scrolled
+- pressKey: back
+
+# Long press: details, then delete the book (and its files) from the phone.
+- tapOn:
+    id: filter-all
+- scrollUntilVisible:
+    element:
+      id: book-背影（扫描版）
+    direction: DOWN
+    timeout: 15000
+- longPressOn:
+    id: book-背影（扫描版）
+- extendedWaitUntil:
+    visible:
+      id: book-menu-details
+    timeout: 10000
+- takeScreenshot: 33-shelf-book-menu
+- tapOn:
+    id: book-menu-details
+- extendedWaitUntil:
+    visible:
+      id: book-details
+    timeout: 10000
+- takeScreenshot: 34-book-details
+- pressKey: back
+- longPressOn:
+    id: book-背影（扫描版）
+- extendedWaitUntil:
+    visible:
+      id: book-menu-remove
+    timeout: 10000
+- tapOn:
+    id: book-menu-remove
+# Android alert: the last button (删除) is the positive one.
+- extendedWaitUntil:
+    visible:
+      id: android:id/button1
+    timeout: 10000
+- takeScreenshot: 35-shelf-remove-confirm
+- tapOn:
+    id: android:id/button1
+- extendedWaitUntil:
+    notVisible:
+      id: book-背影（扫描版）
+    timeout: 15000
+- takeScreenshot: 36-shelf-removed
