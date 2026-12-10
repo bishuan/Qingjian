@@ -202,6 +202,11 @@ env:
 # TXT: converted to EPUB on the phone (encoding detection, chapters).
 - tapOn:
     id: filter-all
+- scrollUntilVisible:
+    element:
+      id: book-背影
+    direction: DOWN
+    timeout: 15000
 - tapOn:
     id: book-背影
 - extendedWaitUntil:
