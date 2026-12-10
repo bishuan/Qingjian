@@ -80,6 +80,24 @@ env:
 - waitForAnimationToEnd
 - longPressOn:
     point: 50%,45%
+- waitForAnimationToEnd
+# A gap between paragraphs selects nothing: try a line above, then below.
+- runFlow:
+    when:
+      notVisible:
+        id: selection-toolbar
+    commands:
+      - longPressOn:
+          point: 50%,32%
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: selection-toolbar
+    commands:
+      - longPressOn:
+          point: 50%,62%
+      - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
       id: selection-toolbar
