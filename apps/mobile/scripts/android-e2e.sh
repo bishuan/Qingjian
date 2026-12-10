@@ -29,6 +29,10 @@ adb logcat -c
 status=0
 (cd "$OUT" && maestro test "$FLOW" --format junit --output "$OUT/report.xml" --debug-output "$OUT/debug") || status=$?
 
+# Maestro 2 writes takeScreenshot files next to the flow, not in the working
+# directory; collect them so they reach the artifact (and the android-shots branch).
+find "$(dirname "$FLOW")" -maxdepth 1 -name '*.png' -exec mv -f {} "$OUT/" \; || true
+
 adb logcat -d -v threadtime >"$OUT/logcat.txt" || true
 adb exec-out screencap -p >"$OUT/zz-last-screen.png" || true
 
