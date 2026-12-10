@@ -30,6 +30,14 @@ export interface Palette {
   amb: [string, string, string]
   chipOn: string
   chipOnText: string
+  /** 便签黄 idea cards. */
+  sticky: string
+  aiText: string
+  /** The AI badge: first stop of the AI gradient with dark ink on it. */
+  aiBadge: string
+  aiOn: string
+  /** The 青瓷 quote line (hl-line). */
+  hlLine: string
 }
 
 const pick = (dark: boolean, key: string): string =>
@@ -62,6 +70,11 @@ export function palette(dark: boolean): Palette {
     // DRD §6: selected chip is a dark fill with white text (inverted in dark mode).
     chipOn: dark ? '#ECEBE8' : '#1C1D1F',
     chipOnText: dark ? '#141517' : '#FFFFFF',
+    sticky: c('sticky'),
+    aiText: c('ai-text'),
+    aiBadge: tokens.aiGradient[0],
+    aiOn: tokens.light['ai-on'],
+    hlLine: c('hl-line'),
   }
 }
 

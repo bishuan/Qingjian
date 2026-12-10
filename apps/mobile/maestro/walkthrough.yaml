@@ -1,6 +1,8 @@
 # Android E2E walkthrough (CI job "Android · E2E"): server address → first-run
-# setup → shelf → read a novel and turn a page → resume → comics (翻页 / 日漫 /
-# 条漫) → admin delete → settings (dark mode, English). Screenshots are
+# setup → shelf → read a novel and turn a page → resume → highlight a passage
+# (long press → selection toolbar → 划线) and write an idea → 笔记 tab → jump
+# back → 灵感 tab → comics (翻页 / 日漫 / 条漫) → admin delete → settings
+# (dark mode, English). Screenshots are
 # reviewed by hand; scripts/android-e2e.sh fails the run on any JS error in logcat.
 appId: io.github.bishuan.qingjian
 env:
@@ -119,7 +121,75 @@ env:
       text: ".*[1-9][0-9]?%"
     timeout: 45000
 - takeScreenshot: 13-reader-resumed
+
+# M2 notes: long-press selects text in the book; the native toolbar highlights it.
+- longPressOn:
+    point: 50%,35%
+- extendedWaitUntil:
+    visible:
+      id: selection-toolbar
+    timeout: 15000
+- takeScreenshot: 13a-reader-selection
+- tapOn:
+    id: sel-highlight
+- extendedWaitUntil:
+    notVisible:
+      id: selection-toolbar
+    timeout: 10000
+# An idea from the reader menu (no selection: the source is the current page).
+- tapOn:
+    point: 50%,60%
+- extendedWaitUntil:
+    visible:
+      id: reader-idea
+    timeout: 10000
+- tapOn:
+    id: reader-idea
+- extendedWaitUntil:
+    visible:
+      id: idea-input
+    timeout: 10000
+- inputText: Idea from the emulator
+- hideKeyboard
+- takeScreenshot: 13b-reader-idea
+- tapOn:
+    id: idea-save
+- extendedWaitUntil:
+    notVisible:
+      id: idea-sheet
+    timeout: 10000
+- takeScreenshot: 13c-reader-highlighted
 - pressKey: back
+- pressKey: back
+# The highlight is in the 笔记 tab; tapping it jumps back into the book.
+- tapOn:
+    id: tab-notes
+- extendedWaitUntil:
+    visible:
+      id: note-card-highlight
+    timeout: 20000
+- takeScreenshot: 13d-notes-tab
+- tapOn:
+    id: note-card-highlight
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- takeScreenshot: 13e-notes-jump-back
+- pressKey: back
+# The idea is in the 灵感 tab, with its source book.
+- tapOn:
+    id: tab-ideas
+- extendedWaitUntil:
+    visible:
+      text: Idea from the emulator
+    timeout: 20000
+- assertVisible:
+    id: idea-source
+- takeScreenshot: 13f-ideas-tab
+- tapOn:
+    id: tab-shelf
 
 # PDF through the same engine (pdf.js).
 - tapOn:

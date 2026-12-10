@@ -96,7 +96,9 @@ describe('highlights', () => {
     expect(markerRects(rects)).toEqual([{ left: 10, top: 111, width: 200, height: 9 }])
   })
   it('normalizes selected text into a quote', () => {
-    expect(normalizeQuote('  其实地上\n  本没有路，\n\n\n走的人多了  ')).toBe('其实地上 本没有路，\n走的人多了')
+    expect(normalizeQuote('  其实地上\n  本没有路，\n\n\n走的人多了  ')).toBe(
+      '其实地上 本没有路，\n走的人多了',
+    )
     expect(normalizeQuote('x'.repeat(9000))).toHaveLength(8000)
     expect(normalizeQuote(' \n ')).toBe('')
   })

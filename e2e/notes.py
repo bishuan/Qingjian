@@ -10,16 +10,22 @@ Needs a server with an EMPTY data directory and the example library, e.g.
   a tag (margin note) → click the highlight: recolour → notes panel and the
   TOC 笔记 tab → 灵感 from a selection and ⌘⇧N → 笔记 page: filters, grouping,
   click a card to jump back (the passage is on screen again) → 灵感 page:
-  quick add, source link → Markdown exports. Screenshots at 1440×900 and
-  1200×800 of the reader, the 笔记 page and the 灵感 page.
+  quick add, source link → Markdown exports → the Android App's reading page
+  (apps/mobile/src/generated/reader-html.ts, built by `make build`) on a phone
+  sized window with the newest built-ins removed (like the emulator's old
+  WebView): highlights drawn from the native side, a selection and a tap on a
+  highlight posted back, flash. Screenshots at 1440×900 and 1200×800 of the
+  reader, the 笔记 page and the 灵感 page.
 
 Usage: python3 e2e/notes.py [--base URL] [--out DIR] [--scale 2] [--prefix m2-] [--trace]
 """
+import json
+import os
 import re
 
 from playwright.sync_api import expect
 
-from common import covers_loaded, frame_with, parse_args, reader_ready, report, run, setup_admin
+from common import ROOT, covers_loaded, frame_with, parse_args, reader_ready, report, run, setup_admin
 
 a = parse_args('notes')
 
@@ -261,5 +267,61 @@ with run(a) as r:
     page.wait_for_url(re.compile(r'.*/read/[^?]+$'))
     reader_ready(page)
     on_screen(page, third['text'])
+
+    # 9. The App's reading page speaks the same protocol (apps/mobile/src/reader/protocol.ts).
+    gen = os.path.join(ROOT, 'apps/mobile/src/generated/reader-html.ts')
+    if not os.path.exists(gen):
+        print('  app reader page: skipped (run make build to generate it)')
+    else:
+        src = open(gen, encoding='utf-8').read()
+        html = json.loads(re.search(r'export const READER_HTML = (".*")\n', src).group(1))
+        login = page.request.post(a.base + '/api/auth/login', data={'name': 'admin', 'password': a.password})
+        token = login.json()['token']
+        cfg = {'fileUrl': f'/api/books/{book_id}/file', 'token': token, 'format': 'epub', 'lastLocation': None,
+               'theme': {'name': 'paper', 'fontSize': 19, 'font': 'serif', 'spacing': 'standard'},
+               'flash': note['locator']}
+        doc = html.replace('/*__QJ_CONFIG__*/', 'window.__QJ__ = ' + json.dumps(cfg).replace('<', '\\u003c') + ';')
+        app = r.ctx.new_page()
+        app.on('pageerror', lambda e: r.errors.append(f'app pageerror: {e}'))
+        app.set_viewport_size({'width': 390, 'height': 760})
+        # The emulator's WebView (Chrome ~113) lacks these; the page must cope.
+        app.add_init_script('delete Object.groupBy; delete Map.groupBy; delete Promise.withResolvers;'
+                            'window.__msgs = []; window.ReactNativeWebView = { postMessage: m => window.__msgs.push(JSON.parse(m)) }')
+        app.route(a.base + '/__app-reader', lambda route: route.fulfill(body=doc, content_type='text/html'))
+        app.goto(a.base + '/__app-reader')
+        msgs = lambda: app.evaluate('() => window.__msgs')  # noqa: E731
+        app.wait_for_function("() => window.__msgs.some(m => m.type === 'ready' || m.type === 'error')")
+        assert not [m for m in msgs() if m['type'] == 'error'], msgs()
+        marks = [{'cfi': hl['locator'], 'color': '#E0A33E'}, {'cfi': note['locator'], 'color': '#5A9E96', 'note': True}]
+        app.evaluate('(marks) => window.__qjCommand({ type: "highlights", marks })', marks)
+        # The note passage was flashed into view; tapping its highlight reports it.
+        on_screen(app, second['text'])
+        hit = frame_with(app, 'p').evaluate("""(text) => {
+          const fr = window.frameElement.getBoundingClientRect()
+          for (const p of document.querySelectorAll('p')) {
+            const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+            for (let n = w.nextNode(); n; n = w.nextNode()) {
+              const j = n.textContent.indexOf(text)
+              if (j < 0) continue
+              const range = document.createRange(); range.setStart(n, j); range.setEnd(n, j + 2)
+              const b = range.getClientRects()[0]
+              return { x: fr.left + b.left + b.width / 2, y: fr.top + b.top + b.height / 2 }
+            }
+          }
+          return null }""", second['text'])
+        assert hit, 'note passage not found in the App page'
+        app.mouse.click(hit['x'], hit['y'])
+        app.wait_for_function("(cfi) => window.__msgs.some(m => m.type === 'mark' && m.cfi === cfi)", arg=note['locator'])
+        assert not [m for m in msgs() if m['type'] == 'menu'], 'a tap on a highlight must not open the menu'
+        # A selection is posted with its CFI and box (for the native toolbar).
+        frame_with(app, 'p').evaluate(SELECT, [0, 8])
+        app.wait_for_function("() => window.__msgs.some(m => m.type === 'select' && m.selection)")
+        sel = [m for m in msgs() if m['type'] == 'select' and m['selection']][-1]['selection']
+        assert sel['cfi'].startswith('epubcfi(') and sel['rect']['width'] > 0 and len(sel['text']) == 8, sel
+        r.shot('app-reader', page=app)
+        app.evaluate('() => window.__qjCommand({ type: "clearSelection" })')
+        app.wait_for_function("() => { const m = window.__msgs.filter(m => m.type === 'select'); return m[m.length - 1].selection === null }")
+        app.close()
+        print('  app reader page: OK')
 
 report(r, allow=('status of 401',))  # /api/auth/me before the admin exists

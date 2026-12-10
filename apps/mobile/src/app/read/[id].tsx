@@ -1,6 +1,7 @@
-import { urls } from '@qingjian/api'
+import { urls, type Annotation, type HighlightColor } from '@qingjian/api'
 import type { Location, ThemeName, TOCItem } from '@qingjian/reader'
-import { readerTitle } from '@qingjian/core'
+import { groupByChapter, marksOf, readerTitle } from '@qingjian/core'
+import * as Clipboard from 'expo-clipboard'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -13,23 +14,51 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  ToastAndroid,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import { Icon } from '../../components/Icon'
+import { IdeaSheet, NoteCard, NoteSheet, SelectionToolbar } from '../../components/notes'
 import { Sheet } from '../../components/Sheet'
-import { Button } from '../../components/ui'
+import { Button, Segmented } from '../../components/ui'
 import { READER_HTML } from '../../generated/reader-html'
+import {
+  HIGHLIGHT_HEX,
+  annotationInput,
+  useBookAnnotations,
+  useDeleteAnnotation,
+  useSaveAnnotation,
+  useSaveIdea,
+  useUpdateAnnotation,
+} from '../../lib/notes'
+import { passageParam, toolbarPosition } from '../../lib/passages'
 import { bookProgress, readSeconds, shownPercent } from '../../lib/progress'
 import { useBook, useSaveProgress } from '../../lib/queries'
 import { READING_THEMES, readingColours, stepFontSize } from '../../lib/reading'
 import { useSession } from '../../lib/session'
 import { useSettings } from '../../lib/settings'
-import { commandScript, parseMessage, readerDocument, type ToReader } from '../../reader/protocol'
+import {
+  commandScript,
+  parseMessage,
+  readerDocument,
+  type Rect,
+  type TextSelection,
+  type ToReader,
+} from '../../reader/protocol'
 import { radius, type } from '../../theme'
 
-type Panel = null | 'toc' | 'appearance'
+type Panel = null | 'toc' | 'appearance' | 'note' | 'idea'
+
+/** What a note or idea sheet is about: a new selection or a tapped highlight. */
+interface Target {
+  sel?: TextSelection
+  note?: Annotation
+}
+
+const toast = (msg: string) => ToastAndroid.show(msg, ToastAndroid.SHORT)
 
 // react-native-webview's typings default the class's extra-props parameter to
 // `undefined`, which intersects the props down to `never`.
@@ -41,7 +70,9 @@ const ReaderWebView = WebView<object>
  * immersive header and footer, the menu, contents, appearance and progress.
  */
 export default function ReaderScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, at } = useLocalSearchParams<{ id: string; at?: string }>()
+  // Opened from a note or an idea: start at its passage and flash it (F-NT-04).
+  const jump = useRef(passageParam(at)).current
   const { t } = useTranslation()
   const insets = useSafeAreaInsets()
   const server = useSession((s) => s.server) ?? ''
@@ -60,6 +91,23 @@ export default function ReaderScreen() {
   const [toc, setToc] = useState<TOCItem[]>([])
   const [menu, setMenu] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
+  const [tocTab, setTocTab] = useState<'toc' | 'notes'>('toc')
+
+  // Highlights, notes and ideas.
+  const { data: notesData } = useBookAnnotations(id)
+  const notes = useMemo(() => notesData?.annotations ?? [], [notesData])
+  const notesRef = useRef(notes)
+  notesRef.current = notes
+  const saveNote = useSaveAnnotation(id, book?.title)
+  const updateNote = useUpdateAnnotation()
+  const deleteNote = useDeleteAnnotation()
+  const saveIdea = useSaveIdea()
+  const [sel, setSel] = useState<TextSelection | null>(null)
+  const [picked, setPicked] = useState<{ note: Annotation; rect: Rect } | null>(null)
+  const [target, setTarget] = useState<Target>({})
+  const [webTop, setWebTop] = useState(0)
+  const [barSize, setBarSize] = useState({ width: 340, height: 96 })
+  const screen = useWindowDimensions()
 
   const colours = readingColours(theme.name)
   const night = theme.name === 'night'
@@ -76,8 +124,9 @@ export default function ReaderScreen() {
         fileUrl: urls.file(book.id),
         token,
         format: book.format,
-        lastLocation: book.progress?.locator || null,
+        lastLocation: jump ?? (book.progress?.locator || null),
         theme: initialTheme.current,
+        flash: jump,
       }),
       baseUrl: `${server}/`,
     }
@@ -88,6 +137,10 @@ export default function ReaderScreen() {
   useEffect(() => {
     if (state === 'ready') send({ type: 'theme', theme })
   }, [theme, state, send])
+  // Draw the book's highlights in the page (and redraw when they change).
+  useEffect(() => {
+    if (state === 'ready') send({ type: 'highlights', marks: marksOf(notes, HIGHLIGHT_HEX) })
+  }, [notes, state, send])
 
   // Progress: debounce relocations, flush on leave and when the app goes to the background.
   const pending = useRef<{ loc: Location | null; since: number; timer?: ReturnType<typeof setTimeout> }>({
@@ -124,12 +177,16 @@ export default function ReaderScreen() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (panel) setPanel(null)
-      else if (menu) setMenu(false)
+      else if (sel || picked) {
+        setSel(null)
+        setPicked(null)
+        send({ type: 'clearSelection' })
+      } else if (menu) setMenu(false)
       else return false
       return true
     })
     return () => sub.remove()
-  }, [panel, menu])
+  }, [panel, menu, sel, picked, send])
 
   const onMessage = (e: WebViewMessageEvent) => {
     const m = parseMessage(e.nativeEvent.data)
@@ -148,6 +205,21 @@ export default function ReaderScreen() {
       case 'menu':
         setMenu((v) => !v)
         break
+      case 'select':
+        setSel(m.selection)
+        if (m.selection) {
+          setPicked(null)
+          setMenu(false)
+        }
+        break
+      case 'mark': {
+        const note = notesRef.current.find((n) => n.locator === m.cfi)
+        if (note) {
+          setSel(null)
+          setPicked({ note, rect: m.rect })
+        }
+        break
+      }
       case 'error':
         // Surfaced in the log (CI fails on any) and on screen; never swallowed.
         console.error(`[reader] ${m.message}`)
@@ -158,6 +230,85 @@ export default function ReaderScreen() {
         break
     }
   }
+
+  // ---- selection toolbar actions (F-RD-04) ----
+  const finish = (msg: string) => {
+    send({ type: 'clearSelection' })
+    setSel(null)
+    setPicked(null)
+    toast(msg)
+  }
+  const failed = () => toast(t('notes.saveFailed'))
+  const highlight = (color: HighlightColor) => {
+    if (picked) {
+      updateNote.mutate({ id: picked.note.id, color }, { onError: failed })
+      setPicked(null)
+      return
+    }
+    if (!sel) return
+    saveNote.mutate(
+      annotationInput({
+        locator: sel.cfi,
+        quote: sel.text,
+        chapter: sel.chapter,
+        position: sel.fraction,
+        color,
+      }),
+      { onError: failed },
+    )
+    finish(t('notes.highlighted'))
+  }
+  const openSheet = (kind: 'note' | 'idea') => {
+    setTarget({ sel: sel ?? undefined, note: picked?.note })
+    setPanel(kind)
+  }
+  const copy = () => {
+    const text = sel?.text ?? picked?.note.quote ?? ''
+    void Clipboard.setStringAsync(text).then(() => finish(t('notes.copied')))
+  }
+  const removePicked = () => {
+    if (!picked) return
+    deleteNote.mutate(picked.note.id, { onError: failed })
+    finish(t('notes.deleted'))
+  }
+  const saveNoteSheet = (body: string, tags: string[]) => {
+    const { sel: x, note } = target
+    if (note) updateNote.mutate({ id: note.id, body, tags }, { onError: failed })
+    else if (x)
+      saveNote.mutate(
+        annotationInput({
+          locator: x.cfi,
+          quote: x.text,
+          chapter: x.chapter,
+          position: x.fraction,
+          body,
+          tags,
+          kind: body ? 'note' : 'highlight',
+        }),
+        { onError: failed },
+      )
+    setPanel(null)
+    finish(t(body ? 'notes.saved' : 'notes.highlighted'))
+  }
+  const saveIdeaSheet = (body: string) => {
+    const { sel: x, note } = target
+    saveIdea.mutate(
+      {
+        body,
+        bookId: id,
+        locator: x?.cfi ?? note?.locator ?? loc?.cfi ?? '',
+        chapter: x?.chapter ?? note?.chapter ?? loc?.chapter ?? '',
+        quote: x?.text ?? note?.quote ?? '',
+      },
+      { onError: failed },
+    )
+    setPanel(null)
+    finish(t('ideas.saved'))
+  }
+  const toolbarRect = sel?.rect ?? picked?.rect
+  const bar = toolbarRect
+    ? toolbarPosition(toolbarRect, webTop, screen, barSize, { top: insets.top, bottom: insets.bottom })
+    : null
 
   const pct = shownPercent(loc?.fraction ?? book?.progress?.percent, !!loc)
   const title = readerTitle(book?.title, loc?.chapter)
@@ -196,7 +347,7 @@ export default function ReaderScreen() {
           {loc?.chapter || book?.title || ''}
         </Text>
       </View>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }} onLayout={(e) => setWebTop(e.nativeEvent.layout.y)}>
         {source ? (
           <ReaderWebView
             ref={web}
@@ -208,6 +359,8 @@ export default function ReaderScreen() {
             domStorageEnabled
             mixedContentMode="always"
             textZoom={100}
+            // Our own toolbar handles selections: no system text-selection menu.
+            menuItems={[]}
             setSupportMultipleWindows={false}
             overScrollMode="never"
             showsVerticalScrollIndicator={false}
@@ -236,6 +389,27 @@ export default function ReaderScreen() {
           {footer}
         </Text>
       </View>
+
+      {bar && (sel || picked) && !panel ? (
+        <View
+          style={{ position: 'absolute', left: bar.left, top: bar.top }}
+          onLayout={(e) => {
+            const { width, height } = e.nativeEvent.layout
+            if (Math.abs(width - barSize.width) > 1 || Math.abs(height - barSize.height) > 1)
+              setBarSize({ width, height })
+          }}
+        >
+          <SelectionToolbar
+            night={night}
+            color={picked?.note.color}
+            onHighlight={highlight}
+            onNote={() => openSheet('note')}
+            onIdea={() => openSheet('idea')}
+            onCopy={copy}
+            onDelete={picked ? removePicked : undefined}
+          />
+        </View>
+      ) : null}
 
       {menu ? (
         <>
@@ -289,6 +463,16 @@ export default function ReaderScreen() {
                 testID="reader-toc"
               />
               <Tool
+                icon="bulb"
+                label={t('sel.idea')}
+                color={chrome.text}
+                onPress={() => {
+                  setTarget({})
+                  setPanel('idea')
+                }}
+                testID="reader-idea"
+              />
+              <Tool
                 icon="type"
                 label={t('mobile.appearance')}
                 color={chrome.text}
@@ -314,10 +498,40 @@ export default function ReaderScreen() {
         handle={chrome.line}
         testID="reader-toc-sheet"
       >
-        <Text style={[type.title2, { color: chrome.text, paddingHorizontal: 20, paddingBottom: 8 }]}>
-          {t('reader.toc')}
-        </Text>
-        {toc.length ? (
+        <View style={{ paddingHorizontal: 20, paddingBottom: 8 }}>
+          <Segmented<'toc' | 'notes'>
+            testID="reader-toc-tabs"
+            value={tocTab}
+            onChange={setTocTab}
+            options={[
+              { value: 'toc', label: t('reader.toc') },
+              { value: 'notes', label: `${t('reader.notes')} ${notes.length || ''}`.trim() },
+            ]}
+          />
+        </View>
+        {tocTab === 'notes' ? (
+          notes.length ? (
+            <FlatList
+              testID="reader-notes"
+              data={groupByChapter(notes).flatMap((g) => g.items)}
+              keyExtractor={(n) => n.id}
+              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12, gap: 10 }}
+              renderItem={({ item }) => (
+                <NoteCard
+                  note={item}
+                  showBook={false}
+                  onPress={() => {
+                    send({ type: 'flash', cfi: item.locator })
+                    setPanel(null)
+                    setMenu(false)
+                  }}
+                />
+              )}
+            />
+          ) : (
+            <Text style={[type.callout, { color: chrome.sub, padding: 20 }]}>{t('notes.bookEmpty')}</Text>
+          )
+        ) : toc.length ? (
           <FlatList
             data={toc}
             keyExtractor={(it, i) => `${i}-${it.href}`}
@@ -420,6 +634,22 @@ export default function ReaderScreen() {
           </View>
         </View>
       </Sheet>
+      <NoteSheet
+        key={`note-${target.note?.id ?? target.sel?.cfi ?? ''}`}
+        visible={panel === 'note'}
+        quote={target.note?.quote ?? target.sel?.text ?? ''}
+        initialBody={target.note?.body}
+        initialTags={target.note?.tags}
+        editing={!!target.note}
+        onSave={saveNoteSheet}
+        onClose={() => setPanel(null)}
+      />
+      <IdeaSheet
+        visible={panel === 'idea'}
+        quote={target.sel?.text ?? target.note?.quote}
+        onSave={saveIdeaSheet}
+        onClose={() => setPanel(null)}
+      />
     </View>
   )
 }

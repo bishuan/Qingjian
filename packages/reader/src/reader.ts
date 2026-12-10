@@ -498,8 +498,8 @@ export class Reader {
     doc.addEventListener('keydown', (e: KeyboardEvent) =>
       this.#emit('key', { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey }),
     )
-    // The selection is reported once it settles: after the mouse / finger is
-    // lifted, or a moment after the last change (Android selection handles).
+    // The selection is reported once it settles: when the mouse is released,
+    // or a moment after the last change (touch, Android selection handles).
     let down = false
     const settle = (delay: number) => {
       clearTimeout(this.#selectTimer)
@@ -507,8 +507,10 @@ export class Reader {
         if (!down) this.#emitSelection(doc, index)
       }, delay)
     }
-    doc.addEventListener('pointerdown', () => {
-      down = true
+    // Only a mouse drag holds the report back: a touch that turns into a
+    // long-press selection may never get its pointerup (Android WebView).
+    doc.addEventListener('pointerdown', (e: PointerEvent) => {
+      down = e.pointerType === 'mouse'
     })
     doc.addEventListener('pointerup', () => {
       down = false

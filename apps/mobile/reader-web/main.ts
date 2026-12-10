@@ -64,14 +64,24 @@ async function main(cfg: ReaderConfig) {
       case 'theme':
         paintBackground(cmd.theme)
         return reader.setTheme(cmd.theme)
+      case 'highlights':
+        return reader.setHighlights(cmd.marks)
+      case 'flash':
+        return void reader.flash(cmd.cfi)
+      case 'clearSelection':
+        return reader.clearSelection()
     }
   }
+  // Long-press selections and taps on highlights go to the native toolbar.
+  reader.on('select', (selection) => post({ type: 'select', selection }))
+  reader.on('mark', ({ cfi, rect }) => post({ type: 'mark', cfi, rect }))
   await reader.open(cfg.fileUrl, {
     lastLocation: cfg.lastLocation,
     format: cfg.format,
     headers: { Authorization: `Bearer ${cfg.token}` },
   })
   post({ type: 'ready', toc: reader.toc, fixed: reader.fixedLayout })
+  if (cfg.flash) void reader.flash(cfg.flash)
 }
 
 if (window.__QJ__) main(window.__QJ__).catch(fail)

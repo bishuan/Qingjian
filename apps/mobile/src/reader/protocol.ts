@@ -3,7 +3,9 @@
  * (reader-web/, the shared @qingjian/reader engine running in a WebView).
  * Page turning happens inside the page; it only reports where the reader is.
  */
-import type { Location, ReaderTheme, TOCItem } from '@qingjian/reader'
+import type { HighlightMark, Location, ReaderTheme, Rect, TextSelection, TOCItem } from '@qingjian/reader'
+
+export type { HighlightMark, Rect, TextSelection }
 
 /** Injected into the page before its script runs (window.__QJ__). */
 export interface ReaderConfig {
@@ -14,6 +16,8 @@ export interface ReaderConfig {
   format: string
   lastLocation: string | null
   theme: ReaderTheme
+  /** A passage to flash once the book is open (jump back from a note, F-NT-04). */
+  flash?: string | null
 }
 
 export type FromReader =
@@ -22,12 +26,24 @@ export type FromReader =
   /** A tap in the middle of the page: toggle the menu. */
   | { type: 'menu' }
   | { type: 'error'; message: string }
+  /**
+   * The selection settled after a long press (or was cleared: null). Its
+   * rect is in CSS px of the page, which fills the WebView (1 px = 1 dp).
+   */
+  | { type: 'select'; selection: TextSelection | null }
+  /** A drawn highlight was tapped. */
+  | { type: 'mark'; cfi: string; rect: Rect }
 
 export type ToReader =
   | { type: 'next' }
   | { type: 'prev' }
   | { type: 'goTo'; target: string }
   | { type: 'theme'; theme: ReaderTheme }
+  /** Replaces the highlights drawn in the book. */
+  | { type: 'highlights'; marks: HighlightMark[] }
+  /** Goes to a passage and makes it blink. */
+  | { type: 'flash'; cfi: string }
+  | { type: 'clearSelection' }
 
 /** JavaScript that delivers a command to the page (WebView.injectJavaScript). */
 export const commandScript = (cmd: ToReader): string =>

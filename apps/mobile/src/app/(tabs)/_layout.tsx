@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
 import { usePalette } from '../../theme'
 
-/** Bottom tab bar (DRD §5). Notes and ideas arrive with M2; the MVP has 书架 and 设置. */
+/** Bottom tab bar (DRD §5): 书架 / 笔记 / 灵感 / 设置. */
 export default function TabsLayout() {
   const { t } = useTranslation()
   const p = usePalette()
@@ -27,6 +27,22 @@ export default function TabsLayout() {
           title: t('mobile.tabShelf'),
           tabBarButtonTestID: 'tab-shelf',
           tabBarIcon: ({ color }) => <Icon name="books" size={24} color={color as string} />,
+        }}
+      />
+      <Tabs.Screen
+        name="notes"
+        options={{
+          title: t('mobile.tabNotes'),
+          tabBarButtonTestID: 'tab-notes',
+          tabBarIcon: ({ color }) => <Icon name="note" size={24} color={color as string} />,
+        }}
+      />
+      <Tabs.Screen
+        name="ideas"
+        options={{
+          title: t('mobile.tabIdeas'),
+          tabBarButtonTestID: 'tab-ideas',
+          tabBarIcon: ({ color }) => <Icon name="bulb" size={24} color={color as string} />,
         }}
       />
       <Tabs.Screen
