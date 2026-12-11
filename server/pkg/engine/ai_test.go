@@ -185,3 +185,88 @@ func (c *client) me() string {
 	c.t.Fatalf("me %v", m)
 	return ""
 }
+
+// responsesOnly is a service that switched chat completions off and answers
+// only POST /v1/responses (OpenAI Responses API events).
+func responsesOnly(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/chat/completions":
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":{"message":"本站已停用 /v1/chat/completions 接口，请改用 /v1/responses（Responses API）"}}`))
+			return
+		case "/v1/responses":
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") == "Bearer sk-bad" {
+			w.WriteHeader(401)
+			_, _ = w.Write([]byte(`{"error":{"message":"Incorrect API key"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, p := range []string{"一", "二", "三"} {
+			_, _ = fmt.Fprintf(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n\n", p)
+			w.(http.Flusher).Flush()
+		}
+		_, _ = fmt.Fprint(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{}}\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestAIProxyResponses(t *testing.T) {
+	_, srv := startEngine(t, nil)
+	up := responsesOnly(t)
+	admin := newClient(t, srv)
+	admin.do("POST", "/api/setup", map[string]string{"name": "admin", "password": "password123"}, 200)
+	msgs := []map[string]string{{"role": "system", "content": "《呐喊》"}, {"role": "user", "content": "解释这段"}}
+	answer := func() string {
+		t.Helper()
+		text := ""
+		for _, x := range admin.chat(msgs) {
+			var d struct{ Text string }
+			_ = json.Unmarshal([]byte(x.data), &d)
+			if x.name == "error" {
+				t.Fatalf("chat error %s", x.data)
+			}
+			text += d.Text
+		}
+		return text
+	}
+
+	// Saved without a protocol: auto.
+	s := admin.do("PUT", "/api/ai/settings", map[string]string{"baseUrl": up.URL + "/v1", "model": "gpt-6.1-sol", "apiKey": "sk-good"}, 200)
+	if s["api"] != "auto" {
+		t.Fatalf("saved %v", s)
+	}
+	// Chat completions only: the service's own message comes back.
+	if r := admin.do("POST", "/api/ai/test", map[string]string{"api": "chat"}, 200); r["ok"] != false || !strings.Contains(r["message"].(string), "responses") {
+		t.Fatalf("test chat %v", r)
+	}
+	// Auto: 测试连接 falls back to the Responses API, says so and saves it.
+	if r := admin.do("POST", "/api/ai/test", map[string]string{}, 200); r["ok"] != true || r["api"] != "responses" {
+		t.Fatalf("test auto %v", r)
+	}
+	if g := admin.do("GET", "/api/ai/settings", nil, 200); g["api"] != "responses" {
+		t.Fatalf("not remembered %v", g)
+	}
+	if got := answer(); got != "一二三" {
+		t.Fatalf("answer %q", got)
+	}
+	// Back to auto: the first answer finds the Responses API and remembers it too.
+	admin.do("PUT", "/api/ai/settings", map[string]string{"baseUrl": up.URL + "/v1", "model": "gpt-6.1-sol", "api": "auto"}, 200)
+	msgs[1]["content"] = "再解释一次" // not from the cache
+	if got := answer(); got != "一二三" {
+		t.Fatalf("auto answer %q", got)
+	}
+	if g := admin.do("GET", "/api/ai/settings", nil, 200); g["api"] != "responses" {
+		t.Fatalf("auto not remembered %v", g)
+	}
+	// The form's values (another key) are tested without touching the saved protocol.
+	if r := admin.do("POST", "/api/ai/test", map[string]string{"baseUrl": up.URL + "/v1", "model": "gpt-6.1-sol", "apiKey": "sk-bad", "api": "responses"}, 200); r["ok"] != false || r["kind"] != "key" {
+		t.Fatalf("test bad %v", r)
+	}
+	admin.do("PUT", "/api/ai/settings", map[string]string{"baseUrl": up.URL + "/v1", "model": "gpt-6.1-sol", "api": "carrier-pigeon"}, 422)
+}

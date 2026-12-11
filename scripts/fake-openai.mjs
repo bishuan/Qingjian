@@ -8,11 +8,19 @@
 //   sk-rate            → 429 rate limit
 //   anything else      → 200, text/event-stream
 //
+// It speaks both chat completions (POST /v1/chat/completions) and the
+// Responses API (POST /v1/responses, response.output_text.delta events).
+// Like a service that kept only the Responses API, under the path prefix
+// /responses-only (base URL http://host:port/responses-only/v1), or for every
+// request with --only responses, chat completions answers 400 "本站已停用
+// /v1/chat/completions 接口，请改用 /v1/responses……".
+//
 // Every answer starts with "AI 讲解 20261211" (digits a test can look for)
 // and quotes the start of the selected passage. Requests are appended as JSON
-// lines to --log, so a test can check what was sent (F-AI-07).
+// lines to --log (with the path asked), so a test can check what was sent
+// (F-AI-07).
 //
-//   node scripts/fake-openai.mjs [--port 18181] [--host 127.0.0.1] [--log file] [--delay 40]
+//   node scripts/fake-openai.mjs [--port 18181] [--host 127.0.0.1] [--log file] [--delay 40] [--only responses]
 import { appendFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 
@@ -24,6 +32,9 @@ const port = Number(arg('port', 18181))
 const host = arg('host', '127.0.0.1')
 const log = arg('log', '')
 const delay = Number(arg('delay', 40))
+const only = arg('only', '')
+const CHAT_DISABLED =
+  '本站已停用 /v1/chat/completions 接口，请改用 /v1/responses（Responses API），或在客户端里把接口类型选为 Responses。'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 function answerFor(messages) {
@@ -60,7 +71,15 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok')
     return
   }
-  if (req.method !== 'POST' || !/^(\/v1)?\/chat\/completions$/.test(req.url.split('?')[0])) {
+  let path = req.url.split('?')[0]
+  const responsesOnly = only === 'responses' || path.startsWith('/responses-only/')
+  path = path.replace(/^\/responses-only(?=\/)/, '')
+  const api = /^(\/v1)?\/chat\/completions$/.test(path)
+    ? 'chat'
+    : /^(\/v1)?\/responses$/.test(path)
+      ? 'responses'
+      : ''
+  if (req.method !== 'POST' || !api) {
     res.writeHead(404, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: { message: `no route ${req.method} ${req.url}` } }))
     return
@@ -75,17 +94,24 @@ const server = createServer(async (req, res) => {
     return
   }
   const key = (req.headers.authorization ?? '').replace(/^Bearer\s+/, '')
-  if (log) appendFileSync(log, JSON.stringify({ at: Date.now(), key: key.slice(-4), ...body }) + '\n')
+  if (log) appendFileSync(log, JSON.stringify({ at: Date.now(), key: key.slice(-4), api, ...body }) + '\n')
   const fail = (status, error) => {
     res.writeHead(status, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error }))
   }
+  if (api === 'chat' && responsesOnly)
+    return fail(400, {
+      message: CHAT_DISABLED,
+      type: 'invalid_request_error',
+      code: 'chat_completions_disabled',
+    })
   if (key === 'sk-invalid' || key.endsWith('401') || !key)
     return fail(401, { message: 'Incorrect API key provided.', code: 'invalid_api_key' })
   if (key === 'sk-quota')
     return fail(429, { message: 'You exceeded your current quota.', type: 'insufficient_quota' })
   if (key === 'sk-rate') return fail(429, { message: 'Rate limit reached for requests.', type: 'requests' })
 
+  if (api === 'responses') return responses(res, body)
   const text = body.max_tokens && body.max_tokens < 16 ? 'ok' : answerFor(body.messages ?? [])
   if (!body.stream) {
     res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -104,6 +130,45 @@ const server = createServer(async (req, res) => {
   send('[DONE]')
   res.end()
 })
+
+// The Responses API: instructions + input in, response.* events out.
+async function responses(res, body) {
+  const input = typeof body.input === 'string' ? [{ role: 'user', content: body.input }] : (body.input ?? [])
+  const messages = [
+    ...(body.instructions ? [{ role: 'system', content: body.instructions }] : []),
+    ...input.map((m) => ({
+      role: m.role,
+      content:
+        typeof m.content === 'string' ? m.content : (m.content ?? []).map((c) => c.text ?? '').join(''),
+    })),
+  ]
+  const text = body.max_output_tokens && body.max_output_tokens <= 16 ? 'ok' : answerFor(messages)
+  const output = [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }]
+  if (!body.stream) {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ id: 'resp_fake', status: 'completed', output }))
+    return
+  }
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+  const send = (type, o = {}) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`)
+  send('response.created', { response: { id: 'resp_fake', status: 'in_progress' } })
+  send('response.output_item.added', {
+    output_index: 0,
+    item: { type: 'message', role: 'assistant', content: [] },
+  })
+  const chars = [...text]
+  for (let i = 0; i < chars.length; i += 6) {
+    await sleep(delay)
+    send('response.output_text.delta', {
+      output_index: 0,
+      content_index: 0,
+      delta: chars.slice(i, i + 6).join(''),
+    })
+  }
+  send('response.output_text.done', { output_index: 0, content_index: 0, text })
+  send('response.completed', { response: { id: 'resp_fake', status: 'completed', output } })
+  res.end()
+}
 
 server.listen(port, host, () => console.log(`fake-openai: http://${host}:${port}/v1`))
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => server.close(() => process.exit(0)))

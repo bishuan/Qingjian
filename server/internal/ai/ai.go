@@ -1,5 +1,5 @@
-// Package ai is the AI 助读 proxy (技术方案 §9): it streams chat completions
-// from the user's OpenAI-compatible endpoint and explains failures with the
+// Package ai is the AI 助读 proxy (技术方案 §9): it streams answers from the
+// user's OpenAI-compatible endpoint, by chat completions or the Responses API, and explains failures with the
 // same reasons the clients show (packages/core/src/ai/stream.ts). Prompts are
 // built by the clients from packages/core, so the Web and the standalone
 // Android app send the same ones; the server holds the key, limits the rate
@@ -56,11 +56,30 @@ type Message struct {
 	Content string `json:"content"`
 }
 
+// Protocols (AiApi in packages/core): APIAuto asks chat completions first
+// and switches to the Responses API when the endpoint says chat completions
+// is gone.
+const (
+	APIAuto      = "auto"
+	APIChat      = "chat"
+	APIResponses = "responses"
+)
+
+// NormalizeAPI returns a known protocol, APIAuto for anything else.
+func NormalizeAPI(s string) string {
+	switch s {
+	case APIChat, APIResponses:
+		return s
+	}
+	return APIAuto
+}
+
 // Provider is where and as whom to ask.
 type Provider struct {
 	BaseURL string
 	Model   string
 	APIKey  string
+	API     string // APIAuto (or ""), APIChat or APIResponses
 }
 
 // Client calls OpenAI-compatible endpoints.
@@ -105,7 +124,7 @@ func foldFullWidth(s string) string {
 
 // NormalizeBaseURL mirrors normalizeBaseUrl in packages/core: a scheme is
 // added when missing (http for localhost and IPs, https otherwise) and a
-// trailing slash or "/chat/completions" is dropped. "" when unusable.
+// trailing slash, "/chat/completions" or "/responses" is dropped. "" when unusable.
 func NormalizeBaseURL(s string) string {
 	s = strings.TrimSpace(foldFullWidth(s))
 	if s == "" {
@@ -125,7 +144,7 @@ func NormalizeBaseURL(s string) string {
 	}
 	u.RawQuery, u.Fragment = "", ""
 	p := strings.TrimRight(u.Path, "/")
-	p = strings.TrimSuffix(p, "/chat/completions")
+	p = strings.TrimSuffix(strings.TrimSuffix(p, "/chat/completions"), "/responses")
 	u.Path = strings.TrimRight(p, "/")
 	u.RawPath = ""
 	return u.String()
@@ -144,6 +163,30 @@ func isLocal(host string) bool {
 
 var quotaRe = regexp.MustCompile(`(?i)insufficient_quota|quota|billing|balance|credit|余额|额度|欠费`)
 var modelRe = regexp.MustCompile(`(?i)model`)
+var responsesRe = regexp.MustCompile(`(?i)responses`)
+var chatPathRe = regexp.MustCompile(`(?i)chat/completions`)
+var disabledRe = regexp.MustCompile(`(?i)停用|禁用|弃用|不支持|不再支持|已关闭|disabled|deprecated|unsupported|not supported|not allowed|not available|no longer`)
+var modelMissingRe = regexp.MustCompile(`(?i)model_not_found|model.*(not exist|not found|does not)`)
+
+// WantsResponses tells whether a failed chat-completions request means "use
+// the Responses API" (wantsResponsesApi in packages/core): the endpoint is
+// not there (404/405/410), or the error mentions the Responses API or says
+// chat completions was switched off.
+func WantsResponses(status int, msg string) bool {
+	switch status {
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusGone:
+		return true
+	}
+	return responsesRe.MatchString(msg) || (chatPathRe.MatchString(msg) && disabledRe.MatchString(msg))
+}
+
+func endpointMissing(err error) bool {
+	var e *Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	return e.Status == http.StatusNotFound || e.Status == http.StatusMethodNotAllowed || e.Status == http.StatusGone
+}
 
 // Classify maps an upstream HTTP error to a reason (same rules as
 // classifyHttpError in packages/core).
@@ -219,6 +262,21 @@ type chunk struct {
 	Error json.RawMessage `json:"error"`
 }
 
+// streamError is an error object sent inside a stream.
+func streamError(raw json.RawMessage) *Error {
+	msg := detail(append(append([]byte(`{"error":`), raw...), '}'))
+	kind := KindServer
+	switch {
+	case quotaRe.Match(raw):
+		kind = KindQuota
+	case strings.Contains(strings.ToLower(string(raw)), "rate"):
+		kind = KindRate
+	case modelMissingRe.Match(raw):
+		kind = KindModel
+	}
+	return &Error{Kind: kind, Message: msg}
+}
+
 // parseChunk returns the text of one stream chunk or whole response.
 func parseChunk(data []byte) (string, *Error) {
 	var c chunk
@@ -226,14 +284,7 @@ func parseChunk(data []byte) (string, *Error) {
 		return "", &Error{Kind: KindBadResponse, Message: clip(string(data))}
 	}
 	if len(c.Error) > 0 && string(c.Error) != "null" {
-		msg := detail(append(append([]byte(`{"error":`), c.Error...), '}'))
-		kind := KindServer
-		if quotaRe.Match(c.Error) {
-			kind = KindQuota
-		} else if strings.Contains(strings.ToLower(string(c.Error)), "rate") {
-			kind = KindRate
-		}
-		return "", &Error{Kind: kind, Message: msg}
+		return "", streamError(c.Error)
 	}
 	if len(c.Choices) == 0 {
 		return "", nil
@@ -244,29 +295,189 @@ func parseChunk(data []byte) (string, *Error) {
 	return c.Choices[0].Message.Content, nil
 }
 
-// Stream asks for a chat completion and calls onDelta with each piece of
-// text as it arrives. It returns the whole answer, or an *Error. A cancelled
-// ctx (the browser went away) returns ctx.Err().
+type responsesEvent struct {
+	Type     string          `json:"type"`
+	Delta    json.RawMessage `json:"delta"`
+	Message  string          `json:"message"`
+	Code     string          `json:"code"`
+	Error    json.RawMessage `json:"error"`
+	Response struct {
+		Error json.RawMessage `json:"error"`
+	} `json:"response"`
+	// A whole (non-streamed) response.
+	OutputText *string `json:"output_text"`
+	Output     []struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"output"`
+}
+
+func present(raw json.RawMessage) bool { return len(raw) > 0 && string(raw) != "null" }
+
+// parseResponsesEvent returns the text of one Responses API stream event, and
+// done for response.completed / incomplete (responsesDelta in packages/core).
+// event is the SSE event name, used when the data has no type.
+func parseResponsesEvent(event string, data []byte) (text string, done bool, perr *Error) {
+	var e responsesEvent
+	if err := json.Unmarshal(data, &e); err != nil {
+		return "", false, &Error{Kind: KindBadResponse, Message: clip(string(data))}
+	}
+	typ := e.Type
+	if typ == "" {
+		typ = event
+	}
+	switch typ {
+	case "response.output_text.delta":
+		var s string
+		_ = json.Unmarshal(e.Delta, &s)
+		return s, false, nil
+	case "response.completed", "response.incomplete", "response.done":
+		return "", true, nil
+	case "response.failed":
+		if present(e.Response.Error) {
+			return "", false, streamError(e.Response.Error)
+		}
+		if present(e.Error) {
+			return "", false, streamError(e.Error)
+		}
+		return "", false, &Error{Kind: KindServer, Message: "response.failed"}
+	case "error":
+		if present(e.Error) {
+			return "", false, streamError(e.Error)
+		}
+		raw, _ := json.Marshal(map[string]string{"message": e.Message, "code": e.Code})
+		return "", false, streamError(raw)
+	}
+	if present(e.Error) {
+		return "", false, streamError(e.Error)
+	}
+	return "", false, nil
+}
+
+// parseResponsesWhole returns the answer in a non-streamed Responses API response.
+func parseResponsesWhole(data []byte) (string, *Error) {
+	var e responsesEvent
+	if err := json.Unmarshal(data, &e); err != nil {
+		return "", &Error{Kind: KindBadResponse, Message: clip(string(data))}
+	}
+	if present(e.Error) {
+		return "", streamError(e.Error)
+	}
+	if e.OutputText != nil {
+		return *e.OutputText, nil
+	}
+	var b strings.Builder
+	for _, o := range e.Output {
+		for _, c := range o.Content {
+			if c.Type == "output_text" {
+				b.WriteString(c.Text)
+			}
+		}
+	}
+	return b.String(), nil
+}
+
+// responsesBody is the request for POST /responses: system messages become
+// instructions, the rest goes in input; max_output_tokens is at least 16
+// (the API refuses less).
+func responsesBody(model string, msgs []Message, maxTokens int) map[string]any {
+	var system []string
+	input := make([]Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Role == "system" {
+			system = append(system, m.Content)
+			continue
+		}
+		input = append(input, m)
+	}
+	body := map[string]any{"model": model, "input": input, "stream": true}
+	if len(system) > 0 {
+		body["instructions"] = strings.Join(system, "\n\n")
+	}
+	if maxTokens > 0 {
+		body["max_output_tokens"] = max(16, maxTokens)
+	}
+	return body
+}
+
+// errEmpty is the "no text at all" answer; 测试连接 accepts it (a reasoning
+// model may spend a tiny token budget before writing anything).
+var errEmpty = &Error{Kind: KindBadResponse, Message: "empty answer"}
+
+// Stream asks for an answer and calls onDelta with each piece of text as it
+// arrives. It returns the whole answer, or an *Error. A cancelled ctx (the
+// browser went away) returns ctx.Err(). See StreamAPI for the protocol.
 func (c *Client) Stream(ctx context.Context, p Provider, msgs []Message, maxTokens int, onDelta func(string) error) (string, error) {
+	answer, _, err := c.StreamAPI(ctx, p, msgs, maxTokens, onDelta)
+	return answer, err
+}
+
+// StreamAPI is Stream that also returns the protocol that answered (APIChat
+// or APIResponses). With p.API auto it asks chat completions first and, when
+// the endpoint says chat completions is not there (WantsResponses) and no
+// text came yet, asks the Responses API.
+func (c *Client) StreamAPI(ctx context.Context, p Provider, msgs []Message, maxTokens int, onDelta func(string) error) (string, string, error) {
 	base := NormalizeBaseURL(p.BaseURL)
 	if base == "" || strings.TrimSpace(p.APIKey) == "" || strings.TrimSpace(p.Model) == "" {
-		return "", &Error{Kind: KindNotConfigured}
+		return "", "", &Error{Kind: KindNotConfigured}
 	}
-	body := map[string]any{"model": strings.TrimSpace(p.Model), "messages": msgs, "stream": true}
-	if maxTokens > 0 {
-		body["max_tokens"] = maxTokens
+	emitted := false
+	emit := func(s string) error {
+		emitted = true
+		if onDelta != nil {
+			return onDelta(s)
+		}
+		return nil
 	}
+	api := NormalizeAPI(p.API)
+	if api != APIAuto {
+		answer, err := c.streamOnce(ctx, api, base, p, msgs, maxTokens, emit)
+		return answer, api, err
+	}
+	answer, err := c.streamOnce(ctx, APIChat, base, p, msgs, maxTokens, emit)
+	var e *Error
+	if err == nil || emitted || !errors.As(err, &e) || !WantsResponses(e.Status, e.Message) {
+		return answer, APIChat, err
+	}
+	answer, err2 := c.streamOnce(ctx, APIResponses, base, p, msgs, maxTokens, emit)
+	if err2 != nil && endpointMissing(err2) {
+		return "", APIChat, err // no /responses either: the first answer explains it better
+	}
+	return answer, APIResponses, err2
+}
+
+// streamOnce makes one request with one protocol.
+func (c *Client) streamOnce(ctx context.Context, api, base string, p Provider, msgs []Message, maxTokens int, onDelta func(string) error) (string, error) {
+	model := strings.TrimSpace(p.Model)
+	path := "/chat/completions"
+	var body map[string]any
+	if api == APIResponses {
+		path = "/responses"
+		body = responsesBody(model, msgs, maxTokens)
+	} else {
+		body = map[string]any{"model": model, "messages": msgs, "stream": true}
+		if maxTokens > 0 {
+			body["max_tokens"] = maxTokens
+		}
+	}
+	return c.do(ctx, api, base+path, body, p.APIKey, onDelta)
+}
+
+// do posts one request and reads its stream.
+func (c *Client) do(ctx context.Context, api, endpoint string, body map[string]any, apiKey string, onDelta func(string) error) (string, error) {
 	b, _ := json.Marshal(body)
 	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(b))
 	if err != nil {
 		return "", &Error{Kind: KindNotConfigured, Message: err.Error()}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(p.APIKey))
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 
 	// Watchdog: no headers within FirstByte, or no chunk for Idle, cancels.
 	alive := make(chan struct{}, 1)
@@ -338,7 +549,11 @@ func (c *Client) Stream(ctx context.Context, p Provider, msgs []Message, maxToke
 		if err != nil {
 			return "", fail(err)
 		}
-		text, perr := parseChunk(raw)
+		parse := parseChunk
+		if api == APIResponses {
+			parse = parseResponsesWhole
+		}
+		text, perr := parse(raw)
 		if perr != nil {
 			return "", perr
 		}
@@ -351,7 +566,10 @@ func (c *Client) Stream(ctx context.Context, p Provider, msgs []Message, maxToke
 	sc := bufio.NewScanner(res.Body)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	var data []string
+	event := ""
 	flush := func() (bool, error) {
+		ev := event
+		event = ""
 		if len(data) == 0 {
 			return false, nil
 		}
@@ -359,6 +577,13 @@ func (c *Client) Stream(ctx context.Context, p Provider, msgs []Message, maxToke
 		data = data[:0]
 		if strings.TrimSpace(d) == "[DONE]" {
 			return true, nil
+		}
+		if api == APIResponses {
+			text, done, perr := parseResponsesEvent(ev, []byte(d))
+			if perr != nil {
+				return false, perr
+			}
+			return done, emit(text)
 		}
 		text, perr := parseChunk([]byte(d))
 		if perr != nil {
@@ -380,6 +605,8 @@ func (c *Client) Stream(ctx context.Context, p Provider, msgs []Message, maxToke
 			}
 		case strings.HasPrefix(line, "data:"):
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
+		case strings.HasPrefix(line, "event:"):
+			event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -389,19 +616,23 @@ func (c *Client) Stream(ctx context.Context, p Provider, msgs []Message, maxToke
 		return "", fail(err)
 	}
 	if answer.Len() == 0 {
-		return "", &Error{Kind: KindBadResponse, Message: "empty answer"}
+		return "", errEmpty
 	}
 	return answer.String(), nil
 }
 
-// Test checks that the provider answers (测试连接): a one-word request.
-func (c *Client) Test(ctx context.Context, p Provider) (time.Duration, error) {
+// Test checks that the provider answers (测试连接): a one-word request. It
+// returns the protocol that answered (see StreamAPI).
+func (c *Client) Test(ctx context.Context, p Provider) (time.Duration, string, error) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err := c.Stream(ctx, p, []Message{{Role: "user", Content: "Reply with: ok"}}, 5, nil)
+	_, api, err := c.StreamAPI(ctx, p, []Message{{Role: "user", Content: "Reply with: ok"}}, 5, nil)
+	if errors.Is(err, errEmpty) {
+		err = nil
+	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		err = &Error{Kind: KindTimeout, Message: fmt.Sprint(err)}
 	}
-	return time.Since(start), err
+	return time.Since(start), api, err
 }

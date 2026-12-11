@@ -27,7 +27,7 @@ func (q *Queries) AICache(ctx context.Context, arg AICacheParams) (string, error
 
 const aIProvider = `-- name: AIProvider :one
 
-SELECT id, base_url, model, api_key_enc, key_last4, vision_model, updated_at
+SELECT id, base_url, model, api_key_enc, key_last4, vision_model, api, updated_at
 FROM ai_providers WHERE user_id = ?
 `
 
@@ -38,6 +38,7 @@ type AIProviderRow struct {
 	ApiKeyEnc   string
 	KeyLast4    string
 	VisionModel string
+	Api         string
 	UpdatedAt   int64
 }
 
@@ -52,6 +53,7 @@ func (q *Queries) AIProvider(ctx context.Context, userID string) (AIProviderRow,
 		&i.ApiKeyEnc,
 		&i.KeyLast4,
 		&i.VisionModel,
+		&i.Api,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -98,10 +100,11 @@ func (q *Queries) PutAICache(ctx context.Context, arg PutAICacheParams) error {
 }
 
 const saveAIProvider = `-- name: SaveAIProvider :exec
-INSERT INTO ai_providers (id, user_id, base_url, model, api_key_enc, key_last4, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO ai_providers (id, user_id, base_url, model, api_key_enc, key_last4, api, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(user_id) DO UPDATE SET base_url = excluded.base_url, model = excluded.model,
-    api_key_enc = excluded.api_key_enc, key_last4 = excluded.key_last4, updated_at = excluded.updated_at
+    api_key_enc = excluded.api_key_enc, key_last4 = excluded.key_last4, api = excluded.api,
+    updated_at = excluded.updated_at
 `
 
 type SaveAIProviderParams struct {
@@ -111,6 +114,7 @@ type SaveAIProviderParams struct {
 	Model     string
 	ApiKeyEnc string
 	KeyLast4  string
+	Api       string
 	UpdatedAt int64
 }
 
@@ -122,7 +126,34 @@ func (q *Queries) SaveAIProvider(ctx context.Context, arg SaveAIProviderParams) 
 		arg.Model,
 		arg.ApiKeyEnc,
 		arg.KeyLast4,
+		arg.Api,
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const setAIProviderAPI = `-- name: SetAIProviderAPI :execrows
+UPDATE ai_providers SET api = ? WHERE user_id = ? AND base_url = ? AND model = ? AND api = 'auto'
+`
+
+type SetAIProviderAPIParams struct {
+	Api     string
+	UserID  string
+	BaseUrl string
+	Model   string
+}
+
+// Remembers the protocol an auto-mode request found, unless the settings
+// changed since (base URL and model still the ones asked).
+func (q *Queries) SetAIProviderAPI(ctx context.Context, arg SetAIProviderAPIParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAIProviderAPI,
+		arg.Api,
+		arg.UserID,
+		arg.BaseUrl,
+		arg.Model,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -1,4 +1,4 @@
-import { AI_STYLES, maskKey, normalizeBaseUrl } from '@qingjian/core'
+import { AI_APIS, AI_STYLES, maskKey, normalizeBaseUrl, toAiApi, type AiApi } from '@qingjian/core'
 import { FONTS, LINE_HEIGHTS } from '@qingjian/reader'
 import { useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
@@ -10,7 +10,7 @@ import { Icon } from '../components/Icon'
 import { ApiError, api, errorMessage, unwrap } from '../lib/api'
 import { relativeTime } from '../lib/format'
 import { keys, setupQuery, useInvalidateShelf, useLibraries, useUploadSettings } from '../lib/queries'
-import { useDeleteAiSettings, useAiSettings, useSaveAiSettings, testAi } from '../lib/ai'
+import { aiKeys, useDeleteAiSettings, useAiSettings, useSaveAiSettings, testAi } from '../lib/ai'
 import { useSettings, useUI, type ComicBg, type ComicFit } from '../lib/store'
 import s from './Settings.module.css'
 
@@ -438,11 +438,13 @@ function AiSettings() {
   const { t } = useTranslation()
   const showToast = useUI((u) => u.showToast)
   const { ai: prefs, setAI } = useSettings()
+  const qc = useQueryClient()
   const { data } = useAiSettings()
   const save = useSaveAiSettings()
   const remove = useDeleteAiSettings()
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
+  const [aiApi, setAiApi] = useState<AiApi>('auto')
   const [apiKey, setApiKey] = useState('')
   const [error, setError] = useState('')
   const [test, setTest] = useState<{ state: 'idle' | 'busy' | 'ok' | 'fail'; text?: string }>({
@@ -454,6 +456,7 @@ function AiSettings() {
     loaded.current = true
     setBaseUrl(data.baseUrl)
     setModel(data.model)
+    setAiApi(toAiApi(data.api))
   }, [data])
   const hasKey = !!data?.keyLast4
 
@@ -461,10 +464,25 @@ function AiSettings() {
     setError('')
     setTest({ state: 'busy' })
     try {
-      const r = await testAi({ baseUrl: baseUrl.trim(), model: model.trim(), apiKey: apiKey.trim() })
+      const r = await testAi({
+        baseUrl: baseUrl.trim(),
+        model: model.trim(),
+        apiKey: apiKey.trim(),
+        api: aiApi,
+      })
+      // 自动 found the protocol: keep it in the form, so 保存 saves it.
+      if (r.ok && r.api && aiApi === 'auto') {
+        setAiApi(r.api)
+        void qc.invalidateQueries({ queryKey: aiKeys.settings })
+      }
       setTest(
         r.ok
-          ? { state: 'ok', text: t('ai.settings.testOk', { ms: r.latencyMs }) }
+          ? {
+              state: 'ok',
+              text: r.api
+                ? t('ai.settings.testOkApi', { api: t(`ai.settings.apis.${r.api}`), ms: r.latencyMs })
+                : t('ai.settings.testOk', { ms: r.latencyMs }),
+            }
           : {
               state: 'fail',
               text:
@@ -486,8 +504,10 @@ function AiSettings() {
         baseUrl: baseUrl.trim(),
         model: model.trim(),
         apiKey: apiKey.trim() || undefined,
+        api: aiApi,
       })
       setBaseUrl(s.baseUrl)
+      setAiApi(toAiApi(s.api))
       setApiKey('')
       showToast(t('ai.settings.saved'))
     } catch (err) {
@@ -499,6 +519,7 @@ function AiSettings() {
     await remove.mutateAsync()
     setBaseUrl('')
     setModel('')
+    setAiApi('auto')
     setApiKey('')
     setTest({ state: 'idle' })
     showToast(t('ai.settings.cleared'))
@@ -537,6 +558,25 @@ function AiSettings() {
             spellCheck={false}
             data-testid="ai-model"
           />
+        </div>
+        <div className="field">
+          <label id="ai-api-label">{t('ai.settings.api')}</label>
+          <div className="segc" role="radiogroup" aria-labelledby="ai-api-label" data-testid="ai-api">
+            {AI_APIS.map((a) => (
+              <button
+                key={a}
+                type="button"
+                role="radio"
+                aria-checked={aiApi === a}
+                className={aiApi === a ? 'on' : ''}
+                onClick={() => setAiApi(a)}
+                data-testid={`ai-api-${a}`}
+              >
+                {t(`ai.settings.apis.${a}`)}
+              </button>
+            ))}
+          </div>
+          <div className={s.desc}>{t('ai.settings.apiDesc')}</div>
         </div>
         <div className="field">
           <label htmlFor="ai-key">

@@ -168,10 +168,10 @@ func TestStreamErrors(t *testing.T) {
 func TestTest(t *testing.T) {
 	srv, _ := fakeOpenAI(t)
 	c := NewClient()
-	if _, err := c.Test(context.Background(), Provider{BaseURL: srv.URL + "/v1", Model: "m", APIKey: "sk-ok"}); err != nil {
-		t.Fatal(err)
+	if _, api, err := c.Test(context.Background(), Provider{BaseURL: srv.URL + "/v1", Model: "m", APIKey: "sk-ok"}); err != nil || api != APIChat {
+		t.Fatal(api, err)
 	}
-	_, err := c.Test(context.Background(), Provider{BaseURL: srv.URL + "/v1", Model: "m", APIKey: "sk-bad"})
+	_, _, err := c.Test(context.Background(), Provider{BaseURL: srv.URL + "/v1", Model: "m", APIKey: "sk-bad"})
 	if kindOf(t, err) != KindKey {
 		t.Fatal(err)
 	}
@@ -198,6 +198,7 @@ func TestNormalizeBaseURL(t *testing.T) {
 	for in, want := range map[string]string{
 		" https://api.openai.com/v1/ ":              "https://api.openai.com/v1",
 		"https://api.deepseek.com/chat/completions": "https://api.deepseek.com",
+		"https://api.xingchiapi.com/v1/responses":   "https://api.xingchiapi.com/v1",
 		"10.0.2.2:18181":                            "http://10.0.2.2:18181",
 		"localhost:11434/v1":                        "http://localhost:11434/v1",
 		"api.example.com/v1?x=1":                    "https://api.example.com/v1",
@@ -205,7 +206,7 @@ func TestNormalizeBaseURL(t *testing.T) {
 		"":                                          "",
 		"https://user:pass@example.com/v1":          "",
 		"10。0。2。2：18181":                            "http://10.0.2.2:18181",
-		"ｈｔｔｐｓ：／／api.example.com／v1": "https://api.example.com/v1",
+		"ｈｔｔｐｓ：／／api.example.com／v1":                "https://api.example.com/v1",
 	} {
 		if got := NormalizeBaseURL(in); got != want {
 			t.Errorf("%q: %q want %q", in, got, want)
@@ -231,5 +232,184 @@ func TestLimiter(t *testing.T) {
 	now = now.Add(time.Second) // one token per second
 	if !l.Allow("u") || l.Allow("u") {
 		t.Fatal("refill")
+	}
+}
+
+// chatDisabled is what a service that kept only the Responses API answers on
+// /v1/chat/completions (reported by a user, 2026-12).
+const chatDisabled = `{"error":{"message":"本站已停用 /v1/chat/completions 接口，请改用 /v1/responses（Responses API），或在客户端里把接口类型选为 Responses。","type":"invalid_request_error"}}`
+
+// fakeResponsesOnly serves only POST /v1/responses; chat completions answers
+// chatDisabled. Keys: sk-ok streams, sk-bad is 401, sk-quota is 429
+// insufficient_quota, sk-failed sends response.failed, sk-json answers
+// without streaming, sk-tiny streams no text (a reasoning model out of tokens).
+func fakeResponsesOnly(t *testing.T) (*httptest.Server, *atomic.Value) {
+	t.Helper()
+	var last atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/chat/completions" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(chatDisabled))
+			return
+		}
+		if r.URL.Path != "/v1/responses" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		last.Store(body)
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		switch key {
+		case "sk-bad":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"Incorrect API key provided"}}`))
+			return
+		case "sk-quota":
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"You exceeded your current quota","type":"insufficient_quota"}}`))
+			return
+		case "sk-json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"整段回答"}]}]}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl := w.(http.Flusher)
+		send := func(typ string, v map[string]any) {
+			v["type"] = typ
+			b, _ := json.Marshal(v)
+			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", typ, b)
+			fl.Flush()
+		}
+		send("response.created", map[string]any{"response": map[string]any{"status": "in_progress"}})
+		if key == "sk-failed" {
+			send("response.failed", map[string]any{"response": map[string]any{"error": map[string]any{"code": "rate_limit_exceeded", "message": "Rate limit reached"}}})
+			return
+		}
+		if key != "sk-tiny" {
+			for _, part := range []string{"这段", "话的", "意思"} {
+				send("response.output_text.delta", map[string]any{"delta": part})
+			}
+		}
+		send("response.completed", map[string]any{"response": map[string]any{"status": "completed"}})
+		send("response.output_text.delta", map[string]any{"delta": "after completed"})
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &last
+}
+
+func TestResponsesAPI(t *testing.T) {
+	srv, last := fakeResponsesOnly(t)
+	c := NewClient()
+	p := func(key, api string) Provider {
+		return Provider{BaseURL: srv.URL + "/v1", Model: "gpt-6.1-sol", APIKey: key, API: api}
+	}
+	msgs := []Message{{Role: "system", Content: "s"}, {Role: "user", Content: "q1"}, {Role: "assistant", Content: "a1"}, {Role: "user", Content: "q2"}}
+
+	// Asked directly.
+	var parts []string
+	got, api, err := c.StreamAPI(context.Background(), p("sk-ok", APIResponses), msgs, 0, func(s string) error {
+		parts = append(parts, s)
+		return nil
+	})
+	if err != nil || got != "这段话的意思" || api != APIResponses || len(parts) != 3 {
+		t.Fatalf("responses: %q %s %v %v", got, api, parts, err)
+	}
+	body := last.Load().(map[string]any)
+	if body["instructions"] != "s" || body["stream"] != true || body["model"] != "gpt-6.1-sol" || len(body["input"].([]any)) != 3 {
+		t.Fatalf("body %v", body)
+	}
+	if _, ok := body["messages"]; ok {
+		t.Fatal("messages sent to /responses")
+	}
+
+	// Auto: chat completions says it is switched off, so /responses answers.
+	got, api, err = c.StreamAPI(context.Background(), p("sk-ok", APIAuto), msgs, 0, nil)
+	if err != nil || got != "这段话的意思" || api != APIResponses {
+		t.Fatalf("auto: %q %s %v", got, api, err)
+	}
+	// Chat only: the error explains it.
+	_, _, err = c.StreamAPI(context.Background(), p("sk-ok", APIChat), msgs, 0, nil)
+	var e *Error
+	if !errors.As(err, &e) || e.Status != 400 || !strings.Contains(e.Message, "Responses") {
+		t.Fatalf("chat only: %v", err)
+	}
+
+	// Errors are classified the same on /responses, after the fallback too.
+	for key, want := range map[string]string{"sk-bad": KindKey, "sk-quota": KindQuota, "sk-failed": KindRate} {
+		for _, a := range []string{APIAuto, APIResponses} {
+			if _, _, err := c.StreamAPI(context.Background(), p(key, a), msgs, 0, nil); kindOf(t, err) != want {
+				t.Errorf("%s %s: %v want %s", key, a, err, want)
+			}
+		}
+	}
+	if got, _, err := c.StreamAPI(context.Background(), p("sk-json", APIAuto), msgs, 0, nil); err != nil || got != "整段回答" {
+		t.Fatalf("json: %q %v", got, err)
+	}
+	if got, _, err := c.StreamAPI(context.Background(), p("sk-tiny", APIResponses), msgs, 0, nil); err != nil || got != "" {
+		t.Fatalf("empty: %q %v", got, err)
+	}
+
+	// 测试连接 finds the protocol, with at least 16 output tokens, and an
+	// empty answer still proves the endpoint works.
+	if _, api, err := c.Test(context.Background(), p("sk-tiny", APIAuto)); err != nil || api != APIResponses {
+		t.Fatalf("test: %s %v", api, err)
+	}
+	if n := last.Load().(map[string]any)["max_output_tokens"]; n != float64(16) {
+		t.Fatalf("max_output_tokens %v", n)
+	}
+	if _, _, err := c.Test(context.Background(), p("sk-bad", APIAuto)); kindOf(t, err) != KindKey {
+		t.Fatal(err)
+	}
+}
+
+func TestAutoStaysOnChat(t *testing.T) {
+	srv, _ := fakeOpenAI(t) // chat completions only: /responses is 404
+	c := NewClient()
+	p := func(key, api string) Provider {
+		return Provider{BaseURL: srv.URL + "/v1", Model: "m", APIKey: key, API: api}
+	}
+	if got, api, err := c.StreamAPI(context.Background(), p("sk-ok", APIAuto), nil, 0, nil); err != nil || api != APIChat || got != "这段话的意思" {
+		t.Fatalf("auto: %q %s %v", got, api, err)
+	}
+	// A bad key is not a reason to try the other protocol.
+	if _, api, err := c.StreamAPI(context.Background(), p("sk-bad", APIAuto), nil, 0, nil); kindOf(t, err) != KindKey || api != APIChat {
+		t.Fatalf("bad: %s %v", api, err)
+	}
+	// Asking /responses of a chat-only service: no such endpoint.
+	if _, _, err := c.StreamAPI(context.Background(), p("sk-ok", APIResponses), nil, 0, nil); kindOf(t, err) != KindModel {
+		t.Fatal(err)
+	}
+	// Neither endpoint answers: the chat-completions error is reported.
+	none := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			_, _ = w.Write([]byte(`{"error":{"message":"The model m does not exist"}}`))
+		}
+	}))
+	t.Cleanup(none.Close)
+	_, _, err := c.StreamAPI(context.Background(), Provider{BaseURL: none.URL, Model: "m", APIKey: "k"}, nil, 0, nil)
+	var e *Error
+	if !errors.As(err, &e) || e.Kind != KindModel || !strings.Contains(e.Message, "does not exist") {
+		t.Fatalf("none: %v", err)
+	}
+}
+
+func TestWantsResponses(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		msg    string
+		want   bool
+	}{
+		{404, "", true}, {405, "", true}, {410, "", true},
+		{400, "本站已停用 /v1/chat/completions 接口，请改用 /v1/responses（Responses API）", true},
+		{403, "chat/completions is disabled for this key", true},
+		{401, "Incorrect API key", false}, {429, "Rate limit", false}, {500, "", false},
+	} {
+		if got := WantsResponses(c.status, c.msg); got != c.want {
+			t.Errorf("%d %q: %v", c.status, c.msg, got)
+		}
 	}
 }

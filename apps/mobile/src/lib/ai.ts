@@ -12,6 +12,8 @@ import {
   keyLast4,
   normalizeBaseUrl,
   streamChatCompletion,
+  toAiApi,
+  type AiApi,
   type AiErrorKind,
   type AiStyle,
   type ChatMessage,
@@ -27,6 +29,8 @@ const KEY = 'qj.ai.key'
 interface AiConfig {
   baseUrl: string
   model: string
+  /** 接口类型: chat completions, Responses, or auto (detected and then saved). */
+  api: AiApi
   /** Last four characters of the saved key ('' when none). */
   keyLast4: string
   style: AiStyle
@@ -35,7 +39,9 @@ interface AiConfig {
   setStyle(s: AiStyle): void
   setSelectionOnly(v: boolean): void
   /** Saves the endpoint; an empty apiKey keeps the saved one. */
-  save(p: { baseUrl: string; model: string; apiKey?: string }): Promise<void>
+  save(p: { baseUrl: string; model: string; apiKey?: string; api?: AiApi }): Promise<void>
+  /** Remembers the protocol auto mode found, if the endpoint is still the one asked. */
+  rememberApi(p: { baseUrl: string; model: string; api: 'chat' | 'responses' }): void
   clear(): Promise<void>
 }
 
@@ -44,23 +50,32 @@ export const useAiConfig = create<AiConfig>()(
     (set) => ({
       baseUrl: '',
       model: '',
+      api: 'auto',
       keyLast4: '',
       style: 'concise',
       selectionOnly: true,
       setStyle: (style) => set({ style }),
       setSelectionOnly: (selectionOnly) => set({ selectionOnly }),
-      async save({ baseUrl, model, apiKey }) {
+      async save({ baseUrl, model, apiKey, api }) {
         const key = apiKey?.trim()
         if (key) await SecureStore.setItemAsync(KEY, key)
         set((s) => ({
           baseUrl: normalizeBaseUrl(baseUrl),
           model: model.trim(),
+          api: toAiApi(api),
           keyLast4: key ? keyLast4(key) : s.keyLast4,
         }))
       },
+      rememberApi({ baseUrl, model, api }) {
+        set((s) =>
+          s.api === 'auto' && s.baseUrl === normalizeBaseUrl(baseUrl) && s.model === model.trim()
+            ? { api }
+            : {},
+        )
+      },
       async clear() {
         await SecureStore.deleteItemAsync(KEY)
-        set({ baseUrl: '', model: '', keyLast4: '' })
+        set({ baseUrl: '', model: '', api: 'auto', keyLast4: '' })
       },
     }),
     {
@@ -96,14 +111,30 @@ export async function askDirect(
   onDelta: (text: string) => void,
   signal: AbortSignal,
 ): Promise<string> {
-  const { baseUrl, model } = useAiConfig.getState()
+  const { baseUrl, model, api } = useAiConfig.getState()
   const apiKey = await savedKey()
   if (!baseUrl || !model || !apiKey) throw new AiError('not_configured')
-  return streamChatCompletion({ fetch: streamingFetch, baseUrl, apiKey, model, messages, onDelta, signal })
+  return streamChatCompletion({
+    fetch: streamingFetch,
+    baseUrl,
+    apiKey,
+    model,
+    api,
+    messages,
+    onDelta,
+    signal,
+    // Auto found that only the Responses API answers: ask it directly next time.
+    onApi: (used) => {
+      if (api === 'auto' && used === 'responses')
+        useAiConfig.getState().rememberApi({ baseUrl, model, api: used })
+    },
+  })
 }
 
 export interface TestResult {
   ok: boolean
+  /** The protocol that answered. */
+  api?: 'chat' | 'responses'
   kind?: AiErrorKind
   message?: string
   ms: number
@@ -114,12 +145,14 @@ export async function testConnection(p: {
   baseUrl: string
   model: string
   apiKey?: string
+  api?: AiApi
 }): Promise<TestResult> {
   const start = Date.now()
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), 30000)
   try {
     const apiKey = p.apiKey?.trim() || (await savedKey())
+    let used: 'chat' | 'responses' | undefined
     await streamChatCompletion({
       fetch: streamingFetch,
       baseUrl: p.baseUrl,
@@ -127,9 +160,13 @@ export async function testConnection(p: {
       model: p.model,
       messages: [{ role: 'user', content: 'Reply with: ok' }],
       maxTokens: 5,
+      api: p.api,
+      onApi: (a) => (used = a),
       signal: ctl.signal,
     })
-    return { ok: true, ms: Date.now() - start }
+    // Auto found what the saved endpoint speaks: remember it.
+    if (used && toAiApi(p.api) === 'auto') useAiConfig.getState().rememberApi({ ...p, api: used })
+    return { ok: true, api: used, ms: Date.now() - start }
   } catch (e) {
     const kind: AiErrorKind = ctl.signal.aborted ? 'timeout' : e instanceof AiError ? e.kind : 'unknown'
     return { ok: false, kind, message: e instanceof AiError ? e.message : String(e), ms: Date.now() - start }

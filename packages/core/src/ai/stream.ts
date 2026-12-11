@@ -1,6 +1,7 @@
 /**
  * Streaming for AI 助读 (F-AI-09), platform-free: a Server-Sent Events
- * decoder, the OpenAI chat-completions delta format, the error reasons the
+ * decoder, the OpenAI chat-completions and Responses stream formats, the
+ * error reasons the
  * UI explains, and a streaming client that takes the platform's fetch (the
  * Android app passes expo/fetch; tests pass a fake).
  */
@@ -181,7 +182,7 @@ const isLocal = (host: string) => {
 
 /**
  * Normalises the base URL a user typed (F-AI-06): trims it, drops a trailing
- * slash or a pasted "/chat/completions", and adds a scheme when there is none
+ * slash or a pasted "/chat/completions" or "/responses", and adds a scheme when there is none
  * (http:// for localhost, IP addresses and .local hosts such as a local
  * Ollama, https:// otherwise). Returns '' when it is not a usable URL.
  */
@@ -192,7 +193,7 @@ export function normalizeBaseUrl(input: string): string {
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `${isLocal(hostOf(s)) ? 'http' : 'https'}://${s}`
   if (!/^https?:\/\//i.test(s)) return ''
   s = s.replace(/[?#].*$/, '').replace(/\/+$/, '')
-  s = s.replace(/\/chat\/completions$/i, '').replace(/\/+$/, '')
+  s = s.replace(/\/(chat\/completions|responses)$/i, '').replace(/\/+$/, '')
   return hostOf(s) ? s : ''
 }
 
@@ -277,12 +278,133 @@ const aborted = (e: unknown, signal?: AbortSignal) =>
   signal?.aborted || (e instanceof Error && e.name === 'AbortError')
 
 /**
- * Streams a chat completion straight from an OpenAI-compatible endpoint
- * (the standalone Android app; the Web goes through the server's proxy).
- * Calls onDelta with each piece of text and returns the whole answer.
- * Throws AiError with the reason; an abort rethrows the AbortError.
+ * Which OpenAI-compatible protocol to speak: chat completions
+ * (POST /chat/completions), the Responses API (POST /responses), or 'auto':
+ * chat completions first, the Responses API when the endpoint says chat
+ * completions is gone (some services only keep /v1/responses).
  */
-export async function streamChatCompletion(p: {
+export type AiApi = 'auto' | 'chat' | 'responses'
+export const AI_APIS: AiApi[] = ['auto', 'chat', 'responses']
+export const AI_API_LABELS: Record<AiApi, string> = {
+  auto: '自动',
+  chat: 'Chat Completions',
+  responses: 'Responses',
+}
+/** A saved value as an AiApi ('auto' for anything unknown). */
+export const toAiApi = (v: unknown): AiApi => (AI_APIS.includes(v as AiApi) ? (v as AiApi) : 'auto')
+
+const DISABLED =
+  /停用|禁用|弃用|不支持|不再支持|已关闭|disabled|deprecated|unsupported|not supported|not allowed|not available|no longer/i
+
+/**
+ * Whether a failed chat-completions request means "use the Responses API":
+ * the endpoint is not there (404/405/410), or the error mentions the
+ * Responses API or says chat completions was switched off.
+ */
+export function wantsResponsesApi(status: number, message = ''): boolean {
+  if (status === 404 || status === 405 || status === 410) return true
+  if (/responses/i.test(message)) return true
+  return /chat\/completions/i.test(message) && DISABLED.test(message)
+}
+
+/** The kind of an error object sent inside a stream. */
+function streamErrorKind(text: string): AiErrorKind {
+  if (QUOTA.test(text)) return 'quota'
+  if (/rate/i.test(text)) return 'rate'
+  if (/model_not_found|model.*(not exist|not found|does not)/i.test(text)) return 'model'
+  return 'server'
+}
+
+/**
+ * Request body for POST /responses. System messages become `instructions`
+ * (supported by OpenAI and the relays that speak the Responses API); the
+ * conversation goes in `input` as {role, content} items. The API refuses
+ * max_output_tokens below 16.
+ */
+export function responsesBody(
+  model: string,
+  messages: ChatMessage[],
+  maxTokens?: number,
+): Record<string, unknown> {
+  const system = messages.filter((m) => m.role === 'system').map((m) => m.content)
+  const input = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: m.content }))
+  return {
+    model: model.trim(),
+    ...(system.length ? { instructions: system.join('\n\n') } : {}),
+    input,
+    stream: true,
+    ...(maxTokens ? { max_output_tokens: Math.max(16, maxTokens) } : {}),
+  }
+}
+
+type ResponsesError = { message?: string; code?: string | null; type?: string } | string | null | undefined
+
+const responsesFailure = (e: ResponsesError, fallback: string): AiError => {
+  const o = typeof e === 'string' ? { message: e } : (e ?? {})
+  const text = `${o.code ?? ''} ${o.type ?? ''} ${o.message ?? ''}`
+  return new AiError(streamErrorKind(text), o.message || fallback)
+}
+
+/**
+ * One Responses API stream event: its text (response.output_text.delta), or
+ * null when the response is finished (response.completed / incomplete).
+ * Other events give ''. Throws AiError for response.failed and error.
+ */
+export function responsesDelta(data: string, event = ''): string | null {
+  if (data.trim() === '[DONE]') return null
+  let j: {
+    type?: string
+    delta?: unknown
+    message?: string
+    code?: string
+    error?: ResponsesError
+    response?: { error?: ResponsesError; status?: string; incomplete_details?: { reason?: string } | null }
+  }
+  try {
+    j = JSON.parse(data) as typeof j
+  } catch {
+    throw new AiError('bad_response', data.slice(0, 200))
+  }
+  const type = j.type || event
+  switch (type) {
+    case 'response.output_text.delta':
+      return typeof j.delta === 'string' ? j.delta : ''
+    case 'response.completed':
+    case 'response.incomplete':
+    case 'response.done':
+      return null
+    case 'response.failed':
+      throw responsesFailure(j.response?.error ?? j.error, 'response.failed')
+    case 'error':
+      throw responsesFailure(j.error ?? { message: j.message, code: j.code }, 'error')
+  }
+  if (j.error) throw responsesFailure(j.error, 'error')
+  return ''
+}
+
+/** The answer text in a whole (non-streamed) Responses API response. */
+export function responsesText(body: string): string {
+  let j: {
+    output_text?: unknown
+    output?: { type?: string; content?: { type?: string; text?: unknown }[] }[]
+    error?: ResponsesError
+    status?: string
+  }
+  try {
+    j = JSON.parse(body) as typeof j
+  } catch {
+    throw new AiError('bad_response', body.slice(0, 200))
+  }
+  if (j.error) throw responsesFailure(j.error, 'error')
+  if (typeof j.output_text === 'string') return j.output_text
+  let out = ''
+  for (const item of j.output ?? [])
+    for (const c of item.content ?? [])
+      if (c.type === 'output_text' && typeof c.text === 'string') out += c.text
+  return out
+}
+
+interface StreamParams {
   fetch: FetchLike
   baseUrl: string
   apiKey: string
@@ -291,24 +413,34 @@ export async function streamChatCompletion(p: {
   onDelta?: (text: string) => void
   signal?: AbortSignal
   maxTokens?: number
-}): Promise<string> {
-  const url = normalizeBaseUrl(p.baseUrl)
-  if (!url || !p.apiKey.trim() || !p.model.trim()) throw new AiError('not_configured')
+}
+
+/** One request with one protocol. `emitted` tells whether any text was passed on. */
+async function streamOnce(
+  api: 'chat' | 'responses',
+  url: string,
+  p: StreamParams,
+  state: { emitted: boolean },
+): Promise<string> {
+  const body =
+    api === 'responses'
+      ? responsesBody(p.model, p.messages, p.maxTokens)
+      : {
+          model: p.model.trim(),
+          messages: p.messages,
+          stream: true,
+          ...(p.maxTokens ? { max_tokens: p.maxTokens } : {}),
+        }
   let res: StreamResponse
   try {
-    res = await p.fetch(`${url}/chat/completions`, {
+    res = await p.fetch(`${url}/${api === 'responses' ? 'responses' : 'chat/completions'}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
         Authorization: `Bearer ${p.apiKey.trim()}`,
       },
-      body: JSON.stringify({
-        model: p.model.trim(),
-        messages: p.messages,
-        stream: true,
-        ...(p.maxTokens ? { max_tokens: p.maxTokens } : {}),
-      }),
+      body: JSON.stringify(body),
       signal: p.signal,
     })
   } catch (e) {
@@ -316,24 +448,26 @@ export async function streamChatCompletion(p: {
     throw new AiError('network', e instanceof Error ? e.message : String(e))
   }
   if (!res.ok) {
-    const body = await res.text().catch(() => '')
-    throw new AiError(classifyHttpError(res.status, body), errorDetail(body), res.status)
+    const text = await res.text().catch(() => '')
+    throw new AiError(classifyHttpError(res.status, text), errorDetail(text), res.status)
   }
   let answer = ''
   const add = (d: string) => {
     if (!d) return
     answer += d
+    state.emitted = true
     p.onDelta?.(d)
   }
   try {
     if (!(res.headers.get('content-type') ?? '').includes('text/event-stream')) {
-      add(chatMessage(await res.text()))
+      const whole = await res.text()
+      add(api === 'responses' ? responsesText(whole) : chatMessage(whole))
       return answer
     }
     let done = false
     await readSSE(res, (e) => {
       if (done) return
-      const d = chatDelta(e.data)
+      const d = api === 'responses' ? responsesDelta(e.data, e.event) : chatDelta(e.data)
       if (d === null) done = true
       else add(d)
     })
@@ -342,6 +476,46 @@ export async function streamChatCompletion(p: {
     throw new AiError('network', e instanceof Error ? e.message : String(e))
   }
   return answer
+}
+
+/**
+ * Streams an answer straight from an OpenAI-compatible endpoint (the
+ * standalone Android app; the Web goes through the server's proxy) with
+ * chat completions or the Responses API. With api 'auto' (the default) it
+ * asks chat completions first and switches to the Responses API when the
+ * endpoint says chat completions is not there (wantsResponsesApi); onApi
+ * gets the protocol that answered, for the caller to remember. Calls
+ * onDelta with each piece of text and returns the whole answer. Throws
+ * AiError with the reason; an abort rethrows the AbortError.
+ */
+export async function streamChatCompletion(
+  p: StreamParams & { api?: AiApi; onApi?: (api: 'chat' | 'responses') => void },
+): Promise<string> {
+  const url = normalizeBaseUrl(p.baseUrl)
+  if (!url || !p.apiKey.trim() || !p.model.trim()) throw new AiError('not_configured')
+  const api = toAiApi(p.api)
+  const state = { emitted: false }
+  if (api !== 'auto') {
+    const answer = await streamOnce(api, url, p, state)
+    p.onApi?.(api)
+    return answer
+  }
+  try {
+    const answer = await streamOnce('chat', url, p, state)
+    p.onApi?.('chat')
+    return answer
+  } catch (e) {
+    if (!(e instanceof AiError) || state.emitted || !wantsResponsesApi(e.status, e.message)) throw e
+    try {
+      const answer = await streamOnce('responses', url, p, state)
+      p.onApi?.('responses')
+      return answer
+    } catch (e2) {
+      // No /responses either: the first answer explains it better.
+      if (e2 instanceof AiError && [404, 405, 410].includes(e2.status)) throw e
+      throw e2
+    }
+  }
 }
 
 /**

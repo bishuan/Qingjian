@@ -641,6 +641,11 @@ export interface components {
              * @example https://example.com/api/schemas/AISettings.json
              */
             readonly $schema?: string;
+            /**
+             * @description Protocol: auto (chat completions, then the Responses API when the endpoint says chat completions is gone), chat or responses
+             * @enum {string}
+             */
+            api: "auto" | "chat" | "responses";
             baseUrl: string;
             /** @description A base URL, model and key are saved */
             configured: boolean;
@@ -660,6 +665,11 @@ export interface components {
              * @example https://example.com/api/schemas/AISettingsInputBody.json
              */
             readonly $schema?: string;
+            /**
+             * @description Protocol (接口类型); empty is auto
+             * @enum {string}
+             */
+            api?: "auto" | "chat" | "responses";
             /** @description Empty keeps the saved key */
             apiKey?: string;
             /** @description OpenAI-compatible base URL, e.g. https://api.openai.com/v1 */
@@ -673,6 +683,11 @@ export interface components {
              * @example https://example.com/api/schemas/AITestInputBody.json
              */
             readonly $schema?: string;
+            /**
+             * @description Protocol; empty uses the saved one (auto when none)
+             * @enum {string}
+             */
+            api?: "auto" | "chat" | "responses";
             apiKey?: string;
             baseUrl?: string;
             model?: string;
@@ -684,6 +699,11 @@ export interface components {
              * @example https://example.com/api/schemas/AITestOutputBody.json
              */
             readonly $schema?: string;
+            /**
+             * @description The protocol that answered (auto mode tries chat completions, then the Responses API)
+             * @enum {string}
+             */
+            api?: "chat" | "responses";
             /**
              * @description Why it failed
              * @enum {string}

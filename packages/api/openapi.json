@@ -62,6 +62,15 @@
             "readOnly": true,
             "type": "string"
           },
+          "api": {
+            "description": "Protocol: auto (chat completions, then the Responses API when the endpoint says chat completions is gone), chat or responses",
+            "enum": [
+              "auto",
+              "chat",
+              "responses"
+            ],
+            "type": "string"
+          },
           "baseUrl": {
             "type": "string"
           },
@@ -86,7 +95,8 @@
           "configured",
           "baseUrl",
           "model",
-          "keyLast4"
+          "keyLast4",
+          "api"
         ],
         "type": "object"
       },
@@ -100,6 +110,15 @@
             ],
             "format": "uri",
             "readOnly": true,
+            "type": "string"
+          },
+          "api": {
+            "description": "Protocol (接口类型); empty is auto",
+            "enum": [
+              "auto",
+              "chat",
+              "responses"
+            ],
             "type": "string"
           },
           "apiKey": {
@@ -137,6 +156,15 @@
             "readOnly": true,
             "type": "string"
           },
+          "api": {
+            "description": "Protocol; empty uses the saved one (auto when none)",
+            "enum": [
+              "auto",
+              "chat",
+              "responses"
+            ],
+            "type": "string"
+          },
           "apiKey": {
             "maxLength": 512,
             "type": "string"
@@ -162,6 +190,14 @@
             ],
             "format": "uri",
             "readOnly": true,
+            "type": "string"
+          },
+          "api": {
+            "description": "The protocol that answered (auto mode tries chat completions, then the Responses API)",
+            "enum": [
+              "chat",
+              "responses"
+            ],
             "type": "string"
           },
           "kind": {

@@ -1,4 +1,4 @@
-import { AI_STYLES, maskKey, normalizeBaseUrl } from '@qingjian/core'
+import { AI_APIS, AI_STYLES, maskKey, normalizeBaseUrl, type AiApi } from '@qingjian/core'
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +22,7 @@ export default function AiSettingsScreen() {
   const cfg = useAiConfig()
   const [baseUrl, setBaseUrl] = useState(cfg.baseUrl)
   const [model, setModel] = useState(cfg.model)
+  const [api, setApi] = useState<AiApi>(cfg.api ?? 'auto')
   const [apiKey, setApiKey] = useState('')
   const [error, setError] = useState('')
   const [testing, setTesting] = useState(false)
@@ -31,14 +32,17 @@ export default function AiSettingsScreen() {
     setError('')
     if (!normalizeBaseUrl(baseUrl)) return setError(t('ai.settings.invalidUrl'))
     setTesting(true)
-    setResult(await testConnection({ baseUrl, model, apiKey }))
+    const r = await testConnection({ baseUrl, model, apiKey, api })
+    // 自动 found the protocol: keep it in the form, so 保存 saves it.
+    if (r.ok && r.api && api === 'auto') setApi(r.api)
+    setResult(r)
     setTesting(false)
   }
   const save = async () => {
     setError('')
     if (!normalizeBaseUrl(baseUrl)) return setError(t('ai.settings.invalidUrl'))
     if (!model.trim() || (!apiKey.trim() && !cfg.keyLast4)) return setError(t('ai.settings.required'))
-    await cfg.save({ baseUrl, model, apiKey })
+    await cfg.save({ baseUrl, model, apiKey, api })
     setBaseUrl(normalizeBaseUrl(baseUrl))
     setApiKey('')
     ToastAndroid.show(t('ai.settings.saved'), ToastAndroid.SHORT)
@@ -54,6 +58,7 @@ export default function AiSettingsScreen() {
           await cfg.clear()
           setBaseUrl('')
           setModel('')
+          setApi('auto')
           setApiKey('')
           setResult(null)
           ToastAndroid.show(t('ai.settings.cleared'), ToastAndroid.SHORT)
@@ -95,6 +100,16 @@ export default function AiSettingsScreen() {
         placeholder={t('ai.settings.modelPlaceholder')}
         keyboardType="visible-password"
       />
+      <View style={{ gap: 8 }}>
+        <Text style={[type.footnote, { color: p.text2 }]}>{t('ai.settings.api')}</Text>
+        <Segmented<AiApi>
+          testID="ai-api"
+          value={api}
+          onChange={(v) => setApi(v)}
+          options={AI_APIS.map((v) => ({ value: v, label: t(`ai.settings.apis.${v}`) }))}
+        />
+        <Text style={[type.caption, { color: p.text2 }]}>{t('ai.settings.apiDesc')}</Text>
+      </View>
       <Field
         testID="ai-key"
         label={
@@ -122,7 +137,9 @@ export default function AiSettingsScreen() {
           style={[type.footnote, { color: result.ok ? p.primaryText : p.dangerText }]}
         >
           {result.ok
-            ? t('ai.settings.testOk', { ms: result.ms })
+            ? result.api
+              ? t('ai.settings.testOkApi', { api: t(`ai.settings.apis.${result.api}`), ms: result.ms })
+              : t('ai.settings.testOk', { ms: result.ms })
             : t('ai.settings.testFailed', { reason: t(`ai.errors.${result.kind ?? 'unknown'}`) }) +
               (result.message && result.message !== result.kind ? ` · ${result.message}` : '')}
         </Text>

@@ -5,7 +5,7 @@
  * standalone Android app sends.
  */
 import type { AISettings, AITestResult } from '@qingjian/api'
-import type { ChatMessage } from '@qingjian/core'
+import type { AiApi, ChatMessage } from '@qingjian/core'
 import { AiError, readAiProxyStream } from '@qingjian/core'
 import { urls } from '@qingjian/api'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -21,7 +21,7 @@ export const useAiSettings = () =>
 export function useSaveAiSettings() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { baseUrl: string; model: string; apiKey?: string }) =>
+    mutationFn: (body: { baseUrl: string; model: string; apiKey?: string; api?: AiApi }) =>
       unwrap(api.PUT('/api/ai/settings', { body })),
     onSuccess: (s) => qc.setQueryData(aiKeys.settings, s),
   })
@@ -36,7 +36,7 @@ export function useDeleteAiSettings() {
 }
 
 /** 测试连接 with the form's values (empty ones fall back to the saved settings). */
-export const testAi = (body: { baseUrl?: string; model?: string; apiKey?: string }) =>
+export const testAi = (body: { baseUrl?: string; model?: string; apiKey?: string; api?: AiApi }) =>
   unwrap(api.POST('/api/ai/test', { body }))
 
 /**

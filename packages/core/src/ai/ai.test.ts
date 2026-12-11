@@ -11,7 +11,11 @@ import {
   maskKey,
   normalizeBaseUrl,
   readAiProxyStream,
+  responsesBody,
+  responsesDelta,
+  responsesText,
   streamChatCompletion,
+  wantsResponsesApi,
   utf8Decoder,
   type FetchLike,
   type StreamResponse,
@@ -129,6 +133,7 @@ describe('settings helpers', () => {
     expect(normalizeBaseUrl('ftp://x')).toBe('')
     expect(normalizeBaseUrl('')).toBe('')
     expect(chatCompletionsUrl('http://h:1/v1/')).toBe('http://h:1/v1/chat/completions')
+    expect(normalizeBaseUrl('https://api.example.com/v1/responses')).toBe('https://api.example.com/v1')
   })
   it('shows only the last four characters of a key', () => {
     expect(keyLast4(' sk-abcdef1234 ')).toBe('1234')
@@ -229,6 +234,161 @@ describe('streamChatCompletion', () => {
     await expect(streamChatCompletion({ ...base, fetch, signal: ac.signal })).rejects.toMatchObject({
       name: 'AbortError',
     })
+  })
+})
+
+describe('Responses API', () => {
+  const base = {
+    baseUrl: 'http://fake/v1',
+    apiKey: 'sk-1',
+    model: 'gpt-6.1-sol',
+    messages: [
+      { role: 'system' as const, content: '你是助读' },
+      { role: 'user' as const, content: 'q1' },
+      { role: 'assistant' as const, content: 'a1' },
+      { role: 'user' as const, content: 'q2' },
+    ],
+  }
+  const ev = (type: string, data: object = {}) =>
+    `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
+  const stream = [
+    ev('response.created', { response: { id: 'r' } }),
+    ev('response.output_text.delta', { delta: '解' }),
+    ev('response.output_text.delta', { delta: '释' }),
+    ev('response.output_text.done', { text: '解释' }),
+    ev('response.completed', { response: { status: 'completed' } }),
+    ev('response.output_text.delta', { delta: 'ignored' }),
+  ]
+  const DISABLED =
+    '本站已停用 /v1/chat/completions 接口，请改用 /v1/responses（Responses API），或在客户端里把接口类型选为 Responses。'
+
+  it('builds instructions + input and limits output tokens to at least 16', () => {
+    expect(responsesBody(' m ', base.messages, 5)).toEqual({
+      model: 'm',
+      instructions: '你是助读',
+      input: [
+        { role: 'user', content: 'q1' },
+        { role: 'assistant', content: 'a1' },
+        { role: 'user', content: 'q2' },
+      ],
+      stream: true,
+      max_output_tokens: 16,
+    })
+    expect(responsesBody('m', [{ role: 'user', content: 'q' }])).not.toHaveProperty('instructions')
+  })
+  it('parses stream events, finishes and failures', () => {
+    expect(responsesDelta('{"type":"response.output_text.delta","delta":"一"}')).toBe('一')
+    // the type may come only in the event line
+    expect(responsesDelta('{"delta":"二"}', 'response.output_text.delta')).toBe('二')
+    expect(responsesDelta('{"type":"response.in_progress"}')).toBe('')
+    expect(responsesDelta('{"type":"response.completed","response":{}}')).toBeNull()
+    expect(responsesDelta('[DONE]')).toBeNull()
+    expect(() =>
+      responsesDelta(
+        '{"type":"response.failed","response":{"error":{"code":"insufficient_quota","message":"余额不足"}}}',
+      ),
+    ).toThrow(expect.objectContaining({ kind: 'quota', message: '余额不足' }))
+    expect(() =>
+      responsesDelta('{"type":"error","code":"rate_limit_exceeded","message":"slow down"}'),
+    ).toThrow(expect.objectContaining({ kind: 'rate', message: 'slow down' }))
+    expect(() =>
+      responsesDelta('{"type":"error","error":{"code":"model_not_found","message":"no"}}'),
+    ).toThrow(expect.objectContaining({ kind: 'model' }))
+    expect(() => responsesDelta('not json')).toThrow(expect.objectContaining({ kind: 'bad_response' }))
+    expect(
+      responsesText(
+        '{"output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"整段"}]}]}',
+      ),
+    ).toBe('整段')
+    expect(responsesText('{"output_text":"快"}')).toBe('快')
+  })
+  it('knows when chat completions is gone', () => {
+    expect(wantsResponsesApi(404)).toBe(true)
+    expect(wantsResponsesApi(405)).toBe(true)
+    expect(wantsResponsesApi(410)).toBe(true)
+    expect(wantsResponsesApi(400, DISABLED)).toBe(true)
+    expect(wantsResponsesApi(403, 'chat/completions is disabled for this key')).toBe(true)
+    expect(wantsResponsesApi(401, 'bad key')).toBe(false)
+    expect(wantsResponsesApi(429, 'rate limit')).toBe(false)
+  })
+  it('streams from /responses when asked to', async () => {
+    let seen: { url: string; body: string } | undefined
+    const fetch: FetchLike = async (url, init) => {
+      seen = { url, body: init.body }
+      return response(stream)
+    }
+    const got: string[] = []
+    const apis: string[] = []
+    const answer = await streamChatCompletion({
+      ...base,
+      api: 'responses',
+      fetch,
+      onDelta: (d) => got.push(d),
+      onApi: (a) => apis.push(a),
+    })
+    expect(answer).toBe('解释')
+    expect(got).toEqual(['解', '释'])
+    expect(apis).toEqual(['responses'])
+    expect(seen!.url).toBe('http://fake/v1/responses')
+    expect(JSON.parse(seen!.body)).toMatchObject({
+      model: 'gpt-6.1-sol',
+      instructions: '你是助读',
+      stream: true,
+    })
+  })
+  it('auto: falls back to /responses when chat completions is switched off, and says so', async () => {
+    const urls: string[] = []
+    const fetch: FetchLike = async (url) => {
+      urls.push(url)
+      return url.endsWith('/chat/completions')
+        ? response([JSON.stringify({ error: { message: DISABLED } })], {
+            status: 400,
+            type: 'application/json',
+          })
+        : response(stream)
+    }
+    const apis: string[] = []
+    expect(await streamChatCompletion({ ...base, fetch, onApi: (a) => apis.push(a) })).toBe('解释')
+    expect(urls).toEqual(['http://fake/v1/chat/completions', 'http://fake/v1/responses'])
+    expect(apis).toEqual(['responses'])
+  })
+  it('auto: stays on chat completions when it answers, and keeps real errors', async () => {
+    const urls: string[] = []
+    const ok: FetchLike = async (url) => {
+      urls.push(url)
+      return response(sse(delta('好'), '[DONE]'))
+    }
+    const apis: string[] = []
+    expect(await streamChatCompletion({ ...base, fetch: ok, onApi: (a) => apis.push(a) })).toBe('好')
+    expect(urls).toEqual(['http://fake/v1/chat/completions'])
+    expect(apis).toEqual(['chat'])
+    // a bad key is not a reason to try another protocol
+    urls.length = 0
+    const bad: FetchLike = async (url) => {
+      urls.push(url)
+      return response(['{"error":{"message":"bad key"}}'], { status: 401, type: 'application/json' })
+    }
+    await expect(streamChatCompletion({ ...base, fetch: bad })).rejects.toMatchObject({ kind: 'key' })
+    expect(urls).toHaveLength(1)
+    // neither endpoint exists: the chat-completions error is the one reported
+    const none: FetchLike = async (url) =>
+      response(
+        [url.endsWith('/responses') ? 'not found' : '{"error":{"message":"model x does not exist"}}'],
+        {
+          status: 404,
+          type: 'application/json',
+        },
+      )
+    await expect(streamChatCompletion({ ...base, fetch: none })).rejects.toMatchObject({
+      kind: 'model',
+      message: 'model x does not exist',
+    })
+    // errors on /responses are classified the same way
+    const quota: FetchLike = async (url) =>
+      url.endsWith('/responses')
+        ? response(['{"error":{"type":"insufficient_quota"}}'], { status: 429, type: 'application/json' })
+        : response(['gone'], { status: 410 })
+    await expect(streamChatCompletion({ ...base, fetch: quota })).rejects.toMatchObject({ kind: 'quota' })
   })
 })
 

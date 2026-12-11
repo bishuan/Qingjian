@@ -246,10 +246,12 @@ qingjian/
 |---|---|---|
 | 配置存放 | 服务端 ai_providers，按用户 | 手机：地址 / 模型 / 偏好在 AsyncStorage，Key 在 expo-secure-store（系统密钥库） |
 | Key 可见性 | 只返回 key_last4；明文只在服务端内存里解密使用 | 只在本机显示 ••••后四位 |
-| 请求链路 | 浏览器 → `POST /api/ai/chat` → 服务端加 Key 转发 → 流式 SSE（`delta` / `done` / `error{kind}`） | 手机 → 用户填写的 `<base>/chat/completions`，expo/fetch 读流；没有可读流时整段读取 |
+| 请求链路 | 浏览器 → `POST /api/ai/chat` → 服务端加 Key 转发 → 流式 SSE（`delta` / `done` / `error{kind}`） | 手机 → 用户填写的 `<base>/chat/completions` 或 `<base>/responses`，expo/fetch 读流；没有可读流时整段读取 |
+| 接口类型 | ai_providers.api（迁移 00005） | AsyncStorage 里的 `api` |
 | 测试连接 | `POST /api/ai/test`（可用表单里未保存的值，`ok:false` 带原因） | 手机直接发一次 max_tokens=5 的请求 |
 | 限流 / 缓存 | 每用户令牌桶（突发 10，每分钟 20）；相同会话命中 ai_cache | 无（直连用户自己的接口） |
 
+- **接口类型**（v0.2.1 之后）：自动（默认）/ Chat Completions / Responses。Responses 发 `POST <base>/responses`，system 消息合并成 `instructions`，其余进 `input`，`max_output_tokens` 至少 16；读 `response.output_text.delta`，`response.completed` 结束，`response.failed` / `error` 按同样规则归类。自动：先走 chat/completions，若 404 / 405 / 410，或错误提到 responses / 已停用 chat/completions，且还没收到任何文字，就改走 /responses（若 /responses 也不存在，报 chat/completions 的原始错误）；测试连接成功会把实际用到的类型存下来，问答中探测到 Responses 也会记住。Go（`StreamAPI` / `WantsResponses`）与 TS（`streamChatCompletion` 的 `api` / `wantsResponsesApi`）规则一致。
 - **Key 安全（Web）**：AES-256-GCM（`internal/secret`），主密钥取 `QJ_SECRET_KEY`（32 字节 base64），否则首次启动在数据目录生成 `secret.key`（0600，O_EXCL 防并发覆盖）；密文绑定 user_id，拷到别人的行里也解不开。主密钥丢失只影响已存 Key：用户重新填写即可。桌面本地模式下的 Key 存系统钥匙串（M6）。
 - **错误原因**（F-AI-09）：401 / 403 → Key 无效；402，或 429 / 400 且正文提到 quota / billing / 余额 → 额度；其他 429 → 限流；404 → 模型或地址不对；5xx → 服务出错；连接失败 → 网络；首字节 60 秒、两段之间 60 秒没有数据 → 超时；流中途的 error 对象也按同样规则归类。Go（`internal/ai`）与 TS（`classifyHttpError`）规则一致，各自有测试。
 - **隐私**（F-AI-07）：「仅发送选中内容」默认开启，只发选中文字（≤ 4000 字）、书名和章节标题；关闭后「本章总结」「带读本章」会附上当前渲染章节的文字（≤ 12000 字，阅读引擎 `sectionText()`；App 经阅读页协议 `sectionText` 取回）。开启时「本章总结」会在面板里提示只基于选段。

@@ -13,6 +13,7 @@ type AIProvider struct {
 	Model     string
 	APIKeyEnc string
 	KeyLast4  string
+	API       string // auto, chat or responses (ai.APIAuto…)
 	UpdatedAt int64
 }
 
@@ -23,14 +24,26 @@ func (s *Store) AIProvider(ctx context.Context, userID string) (*AIProvider, err
 		return nil, notFound(err)
 	}
 	return &AIProvider{BaseURL: r.BaseUrl, Model: r.Model, APIKeyEnc: r.ApiKeyEnc, KeyLast4: r.KeyLast4,
-		UpdatedAt: r.UpdatedAt}, nil
+		API: r.Api, UpdatedAt: r.UpdatedAt}, nil
 }
 
 // SaveAIProvider creates or replaces the user's provider.
 func (s *Store) SaveAIProvider(ctx context.Context, userID string, p *AIProvider) error {
 	p.UpdatedAt = Now()
+	if p.API == "" {
+		p.API = "auto"
+	}
 	return s.wq.SaveAIProvider(ctx, sqlcdb.SaveAIProviderParams{ID: NewID(), UserID: userID, BaseUrl: p.BaseURL,
-		Model: p.Model, ApiKeyEnc: p.APIKeyEnc, KeyLast4: p.KeyLast4, UpdatedAt: p.UpdatedAt})
+		Model: p.Model, ApiKeyEnc: p.APIKeyEnc, KeyLast4: p.KeyLast4, Api: p.API, UpdatedAt: p.UpdatedAt})
+}
+
+// RememberAIProviderAPI records the protocol an auto-mode request found
+// (chat or responses) for the user's provider, if it is still the one with
+// this base URL and model and still on auto. It reports whether it changed.
+func (s *Store) RememberAIProviderAPI(ctx context.Context, userID, baseURL, model, api string) (bool, error) {
+	n, err := s.wq.SetAIProviderAPI(ctx, sqlcdb.SetAIProviderAPIParams{Api: api, UserID: userID, BaseUrl: baseURL,
+		Model: model})
+	return n > 0, err
 }
 
 // DeleteAIProvider forgets the user's provider (ErrNotFound when none).

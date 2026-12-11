@@ -39,6 +39,7 @@ type AISettings struct {
 	BaseURL    string `json:"baseUrl"`
 	Model      string `json:"model"`
 	KeyLast4   string `json:"keyLast4" doc:"Last four characters of the saved key, for ••••1234"`
+	API        string `json:"api" enum:"auto,chat,responses" doc:"Protocol: auto (chat completions, then the Responses API when the endpoint says chat completions is gone), chat or responses"`
 	UpdatedAt  int64  `json:"updatedAt,omitempty" doc:"Unix ms"`
 }
 
@@ -51,6 +52,7 @@ type AISettingsInput struct {
 		BaseURL string `json:"baseUrl" minLength:"1" maxLength:"512" doc:"OpenAI-compatible base URL, e.g. https://api.openai.com/v1"`
 		Model   string `json:"model" minLength:"1" maxLength:"128"`
 		APIKey  string `json:"apiKey,omitempty" maxLength:"512" doc:"Empty keeps the saved key"`
+		API     string `json:"api,omitempty" enum:"auto,chat,responses" doc:"Protocol (接口类型); empty is auto"`
 	}
 }
 
@@ -60,6 +62,7 @@ type AITestInput struct {
 		BaseURL string `json:"baseUrl,omitempty" maxLength:"512"`
 		Model   string `json:"model,omitempty" maxLength:"128"`
 		APIKey  string `json:"apiKey,omitempty" maxLength:"512"`
+		API     string `json:"api,omitempty" enum:"auto,chat,responses" doc:"Protocol; empty uses the saved one (auto when none)"`
 	}
 }
 
@@ -70,6 +73,7 @@ type AITestOutput struct {
 		Kind      string `json:"kind,omitempty" enum:"not_configured,key,quota,rate,network,timeout,model,server,bad_response,unknown" doc:"Why it failed"`
 		Message   string `json:"message,omitempty" doc:"Detail from the AI service"`
 		LatencyMs int64  `json:"latencyMs"`
+		API       string `json:"api,omitempty" enum:"chat,responses" doc:"The protocol that answered (auto mode tries chat completions, then the Responses API)"`
 	}
 }
 
@@ -91,7 +95,7 @@ func toAISettings(p *store.AIProvider) AISettings {
 		return AISettings{}
 	}
 	return AISettings{Configured: p.BaseURL != "" && p.Model != "" && p.APIKeyEnc != "", BaseURL: p.BaseURL,
-		Model: p.Model, KeyLast4: p.KeyLast4, UpdatedAt: p.UpdatedAt}
+		Model: p.Model, KeyLast4: p.KeyLast4, API: ai.NormalizeAPI(p.API), UpdatedAt: p.UpdatedAt}
 }
 
 func last4(key string) string {
@@ -146,7 +150,7 @@ func (h *handlers) registerAI(a huma.API) {
 				return nil, internal(h.d, err)
 			}
 			key := strings.TrimSpace(in.Body.APIKey)
-			p := &store.AIProvider{BaseURL: base, Model: strings.TrimSpace(in.Body.Model)}
+			p := &store.AIProvider{BaseURL: base, Model: strings.TrimSpace(in.Body.Model), API: ai.NormalizeAPI(in.Body.API)}
 			switch {
 			case key != "":
 				if p.APIKeyEnc, err = h.d.Secrets.Seal(key, u.ID); err != nil {
@@ -188,18 +192,23 @@ func (h *handlers) registerAI(a huma.API) {
 			if err != nil {
 				return nil, internal(h.d, err)
 			}
-			p := ai.Provider{BaseURL: in.Body.BaseURL, Model: in.Body.Model, APIKey: in.Body.APIKey}
+			p := ai.Provider{BaseURL: in.Body.BaseURL, Model: in.Body.Model, APIKey: in.Body.APIKey, API: in.Body.API}
 			if saved != nil {
 				p.BaseURL = defaultString(strings.TrimSpace(p.BaseURL), saved.BaseURL)
 				p.Model = defaultString(strings.TrimSpace(p.Model), saved.Model)
 				p.APIKey = defaultString(strings.TrimSpace(p.APIKey), key)
+				p.API = defaultString(p.API, saved.API)
 			}
-			took, err := h.d.AI.Test(ctx, p)
+			took, used, err := h.d.AI.Test(ctx, p)
 			out.Body.LatencyMs = took.Milliseconds()
 			var e *ai.Error
 			switch {
 			case err == nil:
-				out.Body.OK = true
+				out.Body.OK, out.Body.API = true, used
+				// Auto mode found what the saved endpoint speaks: remember it.
+				if ai.NormalizeAPI(p.API) == ai.APIAuto && saved != nil {
+					h.rememberAPI(ctx, u.ID, ai.NormalizeBaseURL(p.BaseURL), strings.TrimSpace(p.Model), used)
+				}
 			case errors.As(err, &e):
 				out.Body.Kind, out.Body.Message = e.Kind, e.Message
 			default:
@@ -278,9 +287,13 @@ func (h *handlers) streamChat(hc huma.Context, u *store.User, msgs []ai.Message)
 		_ = out.send("done", map[string]bool{"cached": true})
 		return
 	}
-	answer, err := h.d.AI.Stream(ctx, ai.Provider{BaseURL: p.BaseURL, Model: p.Model, APIKey: key}, msgs, 0,
-		func(s string) error { return out.send("delta", map[string]string{"text": s}) })
+	answer, used, err := h.d.AI.StreamAPI(ctx, ai.Provider{BaseURL: p.BaseURL, Model: p.Model, APIKey: key, API: p.API},
+		msgs, 0, func(s string) error { return out.send("delta", map[string]string{"text": s}) })
 	var e *ai.Error
+	// Auto mode found that only the Responses API answers: ask it directly next time.
+	if ai.NormalizeAPI(p.API) == ai.APIAuto && used == ai.APIResponses {
+		h.rememberAPI(context.WithoutCancel(ctx), u.ID, p.BaseURL, p.Model, used)
+	}
 	switch {
 	case err == nil:
 		if err := h.d.Store.PutAICache(context.WithoutCancel(ctx), cacheKey, answer); err != nil {
@@ -294,6 +307,17 @@ func (h *handlers) streamChat(hc huma.Context, u *store.User, msgs []ai.Message)
 	default:
 		h.d.Log.Warn("ai", "err", err)
 		fail(ai.KindNetwork, "")
+	}
+}
+
+// rememberAPI saves the protocol auto mode found for the user's saved
+// provider (only while it is still that base URL and model, still on auto).
+func (h *handlers) rememberAPI(ctx context.Context, userID, baseURL, model, api string) {
+	if api != ai.APIChat && api != ai.APIResponses {
+		return
+	}
+	if _, err := h.d.Store.RememberAIProviderAPI(ctx, userID, baseURL, model, api); err != nil {
+		h.d.Log.Warn("ai: remember protocol", "err", err)
 	}
 }
 

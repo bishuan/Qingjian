@@ -23,6 +23,7 @@ type AiProvider struct {
 	KeyLast4    string
 	VisionModel string
 	UpdatedAt   int64
+	Api         string
 }
 
 type Annotation struct {
