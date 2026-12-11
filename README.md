@@ -18,7 +18,7 @@
 
 青简把本地书库里的**小说、专业书和漫画**放进同一个书架：一条 `docker run` 跑在你的 NAS / VPS / 本机上，书籍和阅读记录只存在你自己的服务器里，默认不发出任何遥测。
 
-> 当前版本：**v0.1.2（M1 · 能读，2026-12-11 发布）**，含提前于 M4 推出的 **Android App 预览版**——独立运行、离线可用，服务器仅用于可选同步（见 [Android App](#android-app预览)）。**M2 · 读懂**已全部合入 `main`（Web 与 Android 同步）：划线、笔记、灵感、Markdown 导出和 **AI 助读**。听书、iOS 与桌面端见 [路线图](#路线图)。
+> 当前版本：**v0.2.0（M2 · 读懂，2026-12-11 发布）**：划线、笔记、灵感、Markdown 导出和 **AI 助读**，Web 与 Android 同步提供。含提前于 M4 推出的 **Android App 预览版**——独立运行、离线可用，服务器仅用于可选同步（见 [Android App](#android-app预览)）。听书、iOS 与桌面端见 [路线图](#路线图)。
 >
 > 每个版本更新了什么见 [更新日志](CHANGELOG.md) 和 [Releases](https://github.com/bishuan/Qingjian/releases)。
 
@@ -94,7 +94,7 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 App 是**独立的原生 Android 应用**（不是网页套壳），**不需要服务器**：装好就打开书架，从手机里导入书，书、阅读进度、划线、笔记和灵感都存在手机上，断网（飞行模式）也能完整使用。自建的青简服务端只是「设置 → 同步（可选）」里的一个选项。iOS 版本以后再做。
 
-1. **下载 APK**：在 [Releases](https://github.com/bishuan/Qingjian/releases/latest) 里下载 `qingjian-v0.1.2-android.apk`（不需要登录，旁边的 `.sha256` 用来校验）。想用最新开发版，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿的运行底部 Artifacts 里下载 `qingjian-android-apk`（需要登录 GitHub）。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
+1. **下载 APK**：在 [Releases](https://github.com/bishuan/Qingjian/releases/latest) 里下载 `qingjian-v0.2.0-android.apk`（不需要登录，旁边的 `.sha256` 用来校验）。想用最新开发版，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿的运行底部 Artifacts 里下载 `qingjian-android-apk`（需要登录 GitHub）。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
 2. **安装**：在手机上打开 APK，按提示允许「安装未知应用」。需要 Android 7.0 及以上（arm64 / armv7 / x86_64）。
 3. **导入书籍**：首次打开就是空书架，点「导入书籍」选择文件或整个文件夹（系统文件选择器，不需要存储权限）；也可以在文件管理器里用「打开方式 → 青简」。导入在手机上完成：EPUB、TXT（自动识别 UTF-8 / GBK / Big5 与章节，转为 EPUB）、PDF（内置 pdf.js，首页作封面）、MOBI / AZW3 / FB2、CBZ / ZIP 漫画（解压到本地，原生翻页 / 日漫 / 条漫）。**CBR（RAR）和 CB7（7z）漫画暂不支持在手机上导入**，会给出明确提示；可以先在电脑上转成 CBZ。
 4. **阅读与笔记**：阅读页与 Web 同一个引擎，打包在 APK 里离线加载；长按选字划线、写笔记、记灵感，或点「问 AI」，笔记 / 灵感各有一个 Tab，可分享 Markdown。
@@ -168,8 +168,8 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 
 | 里程碑 | 内容 |
 |---|---|
-| **M1 · 能读**（v0.1.1 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
-| **M2 · 读懂**（已合入 main） | 划线、笔记、灵感、导出 Markdown；AI 助读（OpenAI 兼容接口）；Web 与 Android App 同步提供 |
+| **M1 · 能读**（v0.1.0–v0.1.2 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
+| **M2 · 读懂**（v0.2.0 已发布） | 划线、笔记、灵感、导出 Markdown；AI 助读（OpenAI 兼容接口）；Web 与 Android App 同步提供 |
 | M3 · 能听 | 系统语音与云端音色、句子高亮 |
 | M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App 已提前推出：独立离线的书架、阅读、漫画、笔记，服务端同步可选；手机上的 CBR / CB7、本地书与服务端书自动关联待做；iOS 待定） |
 | M5 · 进阶 | 漫画 AI 翻译、框选问 AI、术语标注 |

@@ -4,6 +4,20 @@
 
 ## [未发布]
 
+## [v0.2.0] - 2026-12-11
+
+**M2 · 读懂 完成。** 青简从「能读」进入「读懂」：读的时候能划线、写批注、记灵感，读完能导出成 Markdown；读不懂的地方，直接问 AI。这一版 Web 和 Android 两端功能一致，Android App 仍然独立离线运行，除了可选的同步，只有 AI 助读需要联网。
+
+M2 包含的全部能力：
+- **划线、笔记、灵感、导出**（v0.1.2 已先行发布）：选中文字即可划线、写批注、记灵感，按书导出 Markdown，参与服务器同步。
+- **AI 助读**（本版新增）：选中一段问 AI，或在书架一键「让 AI 带读本章」；回答流式显示，可存为笔记或记为灵感。
+- **隐私默认保守**：AI 默认「仅发送选中内容」——只发选中的文字、书名和章节标题，不上传整本书；Key 只显示后四位。
+
+### 升级须知
+- 服务端首次启动会自动执行新的数据库迁移（AI 设置与缓存），无需手动操作。
+- 服务端会在数据目录生成 `secret.key` 用来加密 AI Key（也可以用环境变量 `QJ_SECRET_KEY` 指定）。**备份数据目录时请一起备份它**，丢了就要重新填写 AI Key。
+- Android 直接覆盖安装即可，书、进度和笔记都保留。APK 仍用调试密钥签名。
+
 ### 新增
 - **AI 助读**（Web 与 Android）：选中文字点「问 AI」，或用阅读页的「AI 助读」按钮 / ⌘J（Web）、阅读菜单（Android）；书架「继续阅读」卡片上的「让 AI 带读本章」（Web 与 Android）直接带你读当前章节。
   - 面板引用原文，快捷指令：解释这段、举个例子、术语表、本章总结、考考我；可以继续追问，多轮对话围绕选段、书名和章节。
@@ -13,6 +27,19 @@
 - **AI 设置**：填写任意 OpenAI 兼容接口（OpenAI、DeepSeek、通义、本地 Ollama 等）的地址、API Key 和模型，可「测试连接」；Key 只显示后四位。「仅发送选中内容」默认开启，只发送选中文字、书名和章节标题。AI 是除同步外唯一需要联网的功能。
   - Web：请求经你的青简服务器转发，Key 用 AES-256-GCM 加密保存（新增可选环境变量 `QJ_SECRET_KEY`，默认在数据目录生成 `secret.key`，请一起备份）；按用户限流，相同问题命中缓存不重复计费。
   - Android：手机直接请求你填写的接口，Key 存在系统密钥库，**不需要青简服务器**。
+
+### 修复
+- 中文输入法把接口地址打成全角（如 `１０。０。２。２：１８１８１`）时自动转成半角，Web、服务端和 Android 都生效。
+- Web 窄屏下 AI 面板的讲解风格切换不再把「提问引导」挤成两行。
+
+### 测试与工程
+- Web E2E（Playwright）和 Android E2E（Maestro）都对着一个流式的假 OpenAI 服务器走完 AI 助读全流程，并检查请求日志：「问 AI」和「带读本章」都只发送了选区、书名和章节标题。
+- 提示词、快捷指令、流式解析和错误分类抽到 `packages/core`，两端共用；技术方案升到 v1.5（提示词改在客户端组装）。
+
+### 已知问题
+- 手机上暂不能导入 CBR/CB7，请先在电脑上转成 CBZ。
+- 手机本地导入的书暂不与服务端同一本书自动关联，它们的划线只保存在手机上（灵感照常同步）。
+- APK 仍用调试密钥签名；以后改为正式签名时需要先卸载再安装。
 
 ## [v0.1.2] - 2026-12-11
 
@@ -70,7 +97,8 @@
 - 多架构 Docker 镜像 `ghcr.io/bishuan/qingjian`，docker compose 一键部署（含 Kiri 说明）；Linux、macOS、Windows 二进制。
 - 许可证 GPL-3.0。
 
-[未发布]: https://github.com/bishuan/Qingjian/compare/v0.1.2...main
+[未发布]: https://github.com/bishuan/Qingjian/compare/v0.2.0...main
+[v0.2.0]: https://github.com/bishuan/Qingjian/compare/v0.1.2...v0.2.0
 [v0.1.2]: https://github.com/bishuan/Qingjian/compare/v0.1.1...v0.1.2
 [v0.1.1]: https://github.com/bishuan/Qingjian/compare/v0.1.0...v0.1.1
 [v0.1.0]: https://github.com/bishuan/Qingjian/commits/v0.1.0

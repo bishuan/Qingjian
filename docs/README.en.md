@@ -18,7 +18,7 @@
 
 Qingjian puts the **novels, technical books and comics** in your own folders on one shelf. One `docker run` on your NAS, VPS or laptop; books and reading data stay on your server, and nothing is sent anywhere by default.
 
-> Current release: **v0.1.2 (M1 — "Read", released 2026-12-11)**, including an **Android app preview** shipped ahead of M4 — standalone and offline, with a server only for optional sync (see [Android app](#android-app-preview)). **M2 — "Understand"** is complete on `main` (Web and Android together): highlights, notes, ideas, Markdown export and **AI reading help**. Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
+> Current release: **v0.2.0 (M2 — "Understand", released 2026-12-11)**: highlights, notes, ideas, Markdown export and **AI reading help**, on the Web and Android together. Includes an **Android app preview** shipped ahead of M4 — standalone and offline, with a server only for optional sync (see [Android app](#android-app-preview)). Text-to-speech, iOS and desktop come later — see the [roadmap](#roadmap). The interface is in Chinese by default with an English translation.
 >
 > What changed in each version: [CHANGELOG](../CHANGELOG.md) (Chinese) and [Releases](https://github.com/bishuan/Qingjian/releases).
 
@@ -94,7 +94,7 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 A **standalone native Android app** (not a web wrapper) that **needs no server**: it opens on your shelf, imports books from the phone, and keeps books, reading progress, highlights, notes and ideas on the phone — it works fully offline (airplane mode included). Your self-hosted Qingjian server is just an option under Settings → Sync (optional). iOS comes later.
 
-1. **Download the APK**: get `qingjian-v0.1.2-android.apk` from [Releases](https://github.com/bishuan/Qingjian/releases/latest) (no login needed; check it against the `.sha256` beside it). For the latest development build, download `qingjian-android-apk` under Artifacts of the latest green [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) run (requires a GitHub login). The APK is currently signed with a debug key; when it switches to a release key you'll need to uninstall before installing.
+1. **Download the APK**: get `qingjian-v0.2.0-android.apk` from [Releases](https://github.com/bishuan/Qingjian/releases/latest) (no login needed; check it against the `.sha256` beside it). For the latest development build, download `qingjian-android-apk` under Artifacts of the latest green [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) run (requires a GitHub login). The APK is currently signed with a debug key; when it switches to a release key you'll need to uninstall before installing.
 2. **Install**: open the APK on the phone and allow installing unknown apps. Android 7.0+ (arm64 / armv7 / x86_64).
 3. **Import books**: the first launch shows an empty shelf; tap Import to pick files or a whole folder (the system picker — no storage permission needed), or use "Open with → 青简" in a file manager. Import happens on the phone: EPUB, TXT (UTF-8 / GBK / Big5 and chapters detected, converted to EPUB), PDF (bundled pdf.js; the first page becomes the cover), MOBI / AZW3 / FB2, CBZ / ZIP comics (extracted locally; native paging / manga / webtoon). **CBR (RAR) and CB7 (7z) comics can't be imported on the phone yet** — the app says so clearly; convert them to CBZ first.
 4. **Reading and notes**: the reader is the same engine as the Web, bundled in the APK and loaded offline; long-press to highlight, write a note, capture an idea or ask AI; Notes and Ideas have their own tabs and share as Markdown.
@@ -168,8 +168,8 @@ See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) to contribute.
 
 | Milestone | Scope |
 |---|---|
-| **M1 · Read** (v0.1.1, released) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
-| **M2 · Understand** (on main) | Highlights, notes, ideas, Markdown export; AI reading help (OpenAI-compatible) — on the Web and the Android app |
+| **M1 · Read** (v0.1.0–v0.1.2, released) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
+| **M2 · Understand** (v0.2.0, released) | Highlights, notes, ideas, Markdown export; AI reading help (OpenAI-compatible) — on the Web and the Android app |
 | M3 · Listen | System and cloud voices, sentence highlighting |
 | M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (the Android app shipped early: a standalone offline shelf, reader, comics and notes, with optional server sync; CBR / CB7 on the phone and linking phone imports to server books still to do; iOS undecided) |
 | M5 · Beyond | AI comic translation, ask-AI on a panel, term annotations |
