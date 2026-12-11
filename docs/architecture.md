@@ -66,7 +66,7 @@ date: 2026-12-11
 | 样式 | CSS 变量（来自 tokens.json）+ CSS Modules | 与 DRD 的 Token 一一对应 |
 | App | Expo（当前稳定 SDK）+ Expo Router + expo-sqlite + expo-image + FlashList | 原生列表与图片性能 |
 | App 阅读区 | react-native-webview 承载随 App 打包的单文件阅读页（原计划 Expo DOM 组件，改动原因见 6.4） | Web 与 App 用同一个阅读引擎和同一组 foliate-js 补丁 |
-| App 音频 | react-native-track-player | 后台播放、锁屏控制 |
+| App 音频 | 自写 Expo 模块 `modules/qingjian-tts`（AudioTrack / TextToSpeech + MediaSession + 前台服务）；内置离线 TTS 引擎 sherpa-onnx | 听书、后台播放、锁屏控制 |
 | 桌面 | Wails v3（系统 WebView）+ 复用 Web 前端 | 体积小，复用 Web |
 | 阅读引擎 | foliate-js（git submodule 锁定版本） | 支持 EPUB / MOBI / AZW3 / FB2 / CBZ / PDF |
 | 客户端本地库 | Web：IndexedDB（Dexie）；App：expo-sqlite；桌面：内嵌服务端的 SQLite | 离线可用 |
@@ -130,7 +130,7 @@ qingjian/
 
 - 书架、笔记、灵感、设置、漫画、播放器为原生页面；小说阅读区承载共享阅读引擎，与原生层只交换翻页命令和异步的进度 / 目录 / 菜单事件，以及选中文字、点按划线事件和划线 / 闪烁命令（M2）。
 - 书在手机上导入（或从可选的同步服务端下载）到 App 沙盒，离线阅读；本地库为 expo-sqlite，表结构与服务端同步模型一致。
-- TTS：系统语音用 expo-speech；云端音色由服务端合成音频，交给 track-player 播放（支持后台和锁屏）。
+- TTS：系统语音（Android `TextToSpeech`）与内置离线引擎 sherpa-onnx（音色包按需下载），由自写的 Expo 模块 `modules/qingjian-tts` 播放，支持后台和锁屏；云端音色留到第二阶段（见第 10 章）。
 - 分发：GitHub Releases 提供 Android APK；iOS 先走 TestFlight，是否上架另行决定（T-02）。
 
 **Android App（2026-12，提前于 M4）**——已在 `apps/mobile` 交付。它是**独立应用**：不需要服务端，打开即书架，书从手机导入，所有数据在手机上，断网可用；服务端只是可选的同步对象。
@@ -148,9 +148,9 @@ qingjian/
 | 同步（可选） | 「设置 → 同步（可选）」：输入地址（规范化后探测 `/api/health`、`/api/setup`），登录或创建管理员，令牌存 expo-secure-store；浏览服务端书库并把书下载进本地库（记下服务端书 id）；「立即同步」按 `updated_at` 后写者胜合并：已关联书的进度与划线 / 笔记，全部灵感（来源书 id 双向映射）；阅读时长只留在手机上。允许明文 HTTP（局域网自托管） |
 | 设置 | 本机书库统计、今日 / 本周阅读时长与连续天数、同步（可选）、外观（跟随系统 / 浅 / 深）、语言（zh-CN / en）、版本 |
 | 构建与分发 | 不用 EAS：CI 中 `expo prebuild` + Gradle `assembleRelease`，每次推送 main 上传 APK 工件，`v*` tag 附到 Release；有发布密钥 Secrets 时用发布签名，否则用 debug 签名 |
-| 测试 | Vitest（本地库仓储、同步计划与合并、地址规范化与探测、进度映射、阅读页桥接、打包补丁）；Playwright `app-reader`（阅读页三种取书方式）；CI 在 API 34 模拟器上用 Maestro：`first-run.yaml`、`walkthrough.yaml`（导入）、`reader.yaml`（阅读与笔记）、`formats.yaml`（TXT/PDF/漫画/删除）、`relaunch.yaml`（重启与设置）在飞行模式下跑，各自从书架开始，一处失败不挡住其余（测试书用 adb 放进 `files/inbox` 并修正属主与 SELinux 上下文，键盘固定为拉丁键盘），然后联网跑 `sync.yaml`（连接 CI 里的服务端、创建管理员、同步、下载一本书），脚本再用 curl 确认灵感已到服务端；截图进工件，logcat 中出现任何 JS 错误或崩溃即失败 |
+| 测试 | Vitest（本地库仓储、同步计划与合并、地址规范化与探测、进度映射、阅读页桥接、打包补丁）；Playwright `app-reader`（阅读页三种取书方式）；CI 在 API 34 模拟器上用 Maestro：`first-run.yaml`、`walkthrough.yaml`（导入）、`reader.yaml`（阅读与笔记）、`formats.yaml`（TXT/PDF/漫画/删除）、`relaunch.yaml`（重启与设置）、`listen.yaml`（听书，替身引擎）在飞行模式下跑，各自从书架开始，一处失败不挡住其余（测试书用 adb 放进 `files/inbox` 并修正属主与 SELinux 上下文，键盘固定为拉丁键盘），然后联网跑 `sync.yaml`（连接 CI 里的服务端、创建管理员、同步、下载一本书），脚本再用 curl 确认灵感已到服务端；截图进工件，logcat 中出现任何 JS 错误或崩溃即失败 |
 
-为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。AI 助读见第 9 章：配置与 Key 都在手机上，请求直接发往用户的接口。暂不包含：手机上的 CBR / CB7、本地导入的书与服务端同一本书的自动关联（服务端书目还没有内容哈希）、听书（M3）、iOS。
+为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。AI 助读见第 9 章：配置与 Key 都在手机上，请求直接发往用户的接口。暂不包含：手机上的 CBR / CB7、本地导入的书与服务端同一本书的自动关联（服务端书目还没有内容哈希）、云端音色（M3 第二阶段）、iOS。听书第一阶段已在 App 中实现，见第 10 章。
 
 ## 6.5 桌面端（Wails v3）
 
@@ -263,14 +263,29 @@ qingjian/
 
 # 10. TTS 方案
 
-| 来源 | 实现 |
-|---|---|
-| 系统语音（离线） | Web / 桌面：Web Speech API；App：expo-speech |
-| 云端音色 | 服务端 tts 模块对接 OpenAI 兼容 TTS、Azure 等服务商，或自托管模型；按句合成并缓存 |
+听书分两个阶段交付。**第一阶段（Android App，完全离线）已实现**；云端音色和 Web 听书留到第二阶段。
 
-- 分句来自 foliate-js 的 TTS 模块（输出 SSML 片段，带位置信息），播放时可以精确高亮当前句并自动翻页。
-- 预取：播放当前句时并行合成后 3 句，减少停顿。
-- App 后台播放：所有音频都交给 track-player 统一管理；系统语音在后台受限时，提示用户改用云端音色。
+| 来源 | 第一阶段（Android） | 第二阶段（规划） |
+|---|---|---|
+| 系统语音（离线） | Android `TextToSpeech`，默认音色，无需下载 | Web / 桌面：Web Speech API |
+| 内置离线引擎 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v2.0.4（Apache-2.0，官方 AAR，onnxruntime 静态链接版，构建时按固定 URL 下载并校验 SHA-256），只打 arm64-v8a 与 x86_64；32 位 ARM 手机用系统语音 | — |
+| 云端音色 | — | 服务端 tts 模块对接 OpenAI 兼容 TTS（再考虑 Azure 等）；按句合成并缓存，App 与 Web 共用 |
+
+**音色包**（按需下载，不进 APK）：都来自 k2-fsa/sherpa-onnx 的 `tts-models` 发布，大小、校验和与许可证按归档本身核对（2026-12）。
+
+| 档位 | 归档 | 下载 | 许可证 | 音色 |
+|---|---|---|---|---|
+| 标准（推荐） | `vits-melo-tts-zh_en` | 167,006,755 B | MIT（MeloTTS） | 中英女声，44.1 kHz |
+| 多音色 | `kokoro-int8-multi-lang-v1_1` | 147,052,523 B | Apache-2.0（Kokoro-82M v1.1-zh） | 温柔女声 sid 3（zf_001）、沉稳男声 sid 63（zm_014），24 kHz |
+| 轻量 | `vits-icefall-zh-aishell3` | 31,559,701 B | Apache-2.0（icefall VITS · AISHELL-3） | 女声 sid 0、男声 sid 10，8 kHz |
+
+- 下载：`files/tts/<id>` 下断点续传（`.part` + HTTP Range），校验 SHA-256 后用 commons-compress 解出 bzip2 / tar，跳过引擎用不到的文件（jieba 词典、espeak-ng 数据、`rule.far` 等）。下载地址默认是 GitHub，可在「设置 → 听书」填镜像：文件名接在末尾，或用 `{file}` 占位；输入先做 NFKC 规范化（中文输入法的全角字符、句号转半角），缺协议补 https。
+- 选音色：设置为「自动」时用已安装音色包里的第一个音色（推荐包优先），没有音色包就用系统语音；内置引擎加载或合成失败时自动切回系统语音并提示。
+- 分句：阅读页里用 foliate-js 的 TTS 模块按句切分（`Reader.ttsBatch()`，每句带 CFI 和全书进度），原生层通过 `ttsSegments` 按章分批取句，队列剩余不足 12 句时续取；正在读的句子用 `ttsMark` 在正文里高亮并翻到该页。
+- 播放（`modules/qingjian-tts`，Kotlin Expo 模块）：内置引擎把 PCM 写进 AudioTrack，当前句之外预合成后 3 句；系统语音走 `TextToSpeech`。MediaSession + 前台服务（`mediaPlayback`）负责后台、锁屏和通知控制；语速 0.8×–2.0×；定时 15 / 30 / 60 分钟或「本章结束」。
+- 界面：播放页（封面、整句卡片、本章进度波形、上一句 / 播放 / 下一句、语速、音色、定时）、App 底部迷你播放条、「设置 → 听书」（默认音色、语速、音色包下载 / 删除、下载地址）。听到的位置写回阅读进度。
+- 测试：Vitest 覆盖队列、续取、本章结束、定时、音色选择与镜像地址；JUnit 覆盖预合成与停止规则（CI 跑 `:qingjian-tts:testReleaseUnitTest`）；Maestro `listen.yaml` 在模拟器上用替身引擎（`files/tts/FAKE_ENGINE`，静音 PCM，走同一条 AudioTrack 路径）跑完书架「听书」→ 播放 → 正文高亮 → 下一句 → 迷你播放条 → 暂停，CI 不下载任何音色包。
+- 第二阶段：Web 听书（Web Speech API，复用 `Reader.ttsBatch()` / 高亮），服务端 OpenAI 兼容 TTS 代理与按句缓存，App 可选用云端音色。
 
 # 11. 部署
 
@@ -329,7 +344,7 @@ docker run -d -p 8080:8080 \
 |---|---|---|
 | M1 · 能读 | 书库扫描、元数据、文件服务、认证 | Web 书架与阅读、漫画三种模式、本地进度 |
 | M2 · 读懂（已交付） | 笔记 / 灵感 API、AI 代理（文本） | AI 助读、划线、笔记、灵感、导出（Web 与 Android） |
-| M3 · 能听 | TTS 代理与缓存 | 听书（Web）、句子高亮 |
+| M3 · 能听 | TTS 代理与缓存（第二阶段） | 第一阶段：Android 离线听书（系统语音 + sherpa-onnx 音色包）、句子高亮；第二阶段：Web 听书、云端音色 |
 | M4 · 多端 | 同步接口、SSE、OPDS | Expo App（含后台播放）、Wails 桌面端、离线与同步 |
 | M5 · 进阶 | 漫画翻译任务、OCR Worker | 气泡翻译、框选问 AI、术语标注、语音灵感 |
 
@@ -341,7 +356,7 @@ M1 完成后发布第一个公开预览版（v0.1），之后每个里程碑发�
 |---|---|---|
 | foliate-js 接口变动 | 阅读引擎需要跟着改 | submodule 锁版本 + 适配层 + 构建期补丁校验 + 回归测试书库 |
 | Expo DOM 组件性能与通信延迟 | App 阅读翻页卡顿 | 翻页逻辑全部放在页面内部完成，只异步上报进度；Android MVP 已采用手写 WebView + 随 App 打包的单文件阅读页（6.4） |
-| 后台 TTS 平台限制 | 锁屏后朗读中断 | 统一改为音频流交给 track-player 播放 |
+| 后台 TTS 平台限制 | 锁屏后朗读中断 | Android：MediaSession + mediaPlayback 前台服务，内置引擎自己写 AudioTrack |
 | 视觉模型识别气泡不稳定 | 翻译错位 | 提供 OCR Worker 路线；支持手动调整气泡 |
 | SQLite 并发写 | 多用户同时写入时阻塞 | WAL + 单写入协程；规模大时切换 PostgreSQL |
 | 三套 UI 工作量 | 进度慢 | Web 与桌面共用；共享包承担业务逻辑；App 只写界面层 |

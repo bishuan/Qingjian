@@ -143,6 +143,11 @@ jobs:
           store-password: ${{ secrets.QJ_KEYSTORE_PASSWORD }}
           key-alias: ${{ secrets.QJ_KEY_ALIAS }}
           key-password: ${{ secrets.QJ_KEY_PASSWORD }}
+      # 听书 native player (modules/qingjian-tts): sentence prefetch rules, on
+      # the JVM, in the project the APK was just built from.
+      - name: 听书 module unit tests (:qingjian-tts)
+        working-directory: apps/mobile/android
+        run: ./gradlew :qingjian-tts:testReleaseUnitTest --no-daemon --stacktrace
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:

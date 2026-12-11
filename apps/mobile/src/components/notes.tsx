@@ -150,6 +150,7 @@ export function SelectionToolbar({
   onCopy,
   onDelete,
   onAsk,
+  onRead,
 }: {
   color?: HighlightColor
   night: boolean
@@ -159,6 +160,8 @@ export function SelectionToolbar({
   onCopy(): void
   onDelete?: () => void
   onAsk?: () => void
+  /** 听书 from this sentence (朗读). */
+  onRead?: () => void
 }) {
   const { t } = useTranslation()
   // The toolbar follows the reading theme (glass-dark at night), not the app's.
@@ -182,6 +185,9 @@ export function SelectionToolbar({
         <ToolButton icon="bulb" label={t('sel.idea')} color={fg} onPress={onIdea} testID="sel-idea" />
         {onAsk ? (
           <ToolButton icon="sparkles" label={t('sel.ask')} color={ai} onPress={onAsk} testID="sel-ask" />
+        ) : null}
+        {onRead ? (
+          <ToolButton icon="headphones" label={t('tts.read')} color={fg} onPress={onRead} testID="sel-read" />
         ) : null}
         <ToolButton icon="copy" label={t('sel.copy')} color={fg} onPress={onCopy} testID="sel-copy" />
         {onDelete ? (

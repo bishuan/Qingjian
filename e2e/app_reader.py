@@ -92,6 +92,68 @@ def open_book(page, fmt, path, name, mode):
     return loaded
 
 
+def ask(page, cmd, reply, timeout=30_000):
+    """Sends a command and waits for the page's reply of type `reply` (matched on id when given)."""
+    before = page.evaluate('window.__qjOut.length')
+    page.evaluate('c => window.__qjCommand(c)', cmd)
+    want = {'type': reply, **({'id': cmd['id']} if 'id' in cmd else {})}
+    page.wait_for_function(
+        '([n, w]) => window.__qjOut.slice(n).some(m => Object.keys(w).every(k => m[k] === w[k]))',
+        arg=[before, want], timeout=timeout)
+    return next(m for m in page.evaluate('window.__qjOut')[before:]
+                if all(m.get(k) == v for k, v in want.items()))
+
+
+def check_tts(page, fmt):
+    """听书 in the reading page: sentences with CFIs from foliate's TTS module,
+    starting where asked; the sentence being read is highlighted and its page
+    turned to; the next section follows; PDFs have nothing to read."""
+    batch = ask(page, {'type': 'ttsSegments', 'id': 1, 'max': 50}, 'ttsSegments')['batch']
+    if fmt == 'pdf':
+        if batch is not None:
+            raise AssertionError('pdf: 听书 should find no text to read')
+        return 'no text (pdf)'
+    if not batch or not batch['segments']:
+        raise AssertionError(f'{fmt}: no sentences to read: {batch}')
+    segs = batch['segments']
+    for s in segs:
+        if not s['cfi'].startswith('epubcfi(') or not s['text'].strip() or not 0 <= s['fraction'] <= 1:
+            raise AssertionError(f'{fmt}: bad sentence {s}')
+    if len(segs) < 4:
+        raise AssertionError(f'{fmt}: only {len(segs)} sentences in the first batch')
+    # From a CFI (a selection): starts at that sentence.
+    sec = batch['section']
+    at = ask(page, {'type': 'ttsSegments', 'id': 2, 'section': sec, 'from': segs[3]['cfi'], 'max': 5},
+             'ttsSegments')['batch']
+    if not at or at['segments'][0]['cfi'] != segs[3]['cfi'] or at['after'] != batch['after'] + 3:
+        raise AssertionError(f'{fmt}: from a CFI did not start at that sentence: {at}')
+    # Highlight the first sentence, then one further on: its page is turned to.
+    for s in (segs[0], segs[-1]):
+        m = ask(page, {'type': 'ttsMark', 'cfi': s['cfi']}, 'ttsMarked')
+        if not m['shown']:
+            raise AssertionError(f'{fmt}: the sentence being read is not on screen: {s}')
+    # The overlay sits next to the section's iframe, in foliate's closed shadow root.
+    drawn = 0
+    for frame in page.frames[1:]:
+        try:
+            drawn += frame.evaluate('''() => window.frameElement?.parentElement
+                ?.querySelectorAll('g[data-qj-kind="speaking"]').length ?? 0''')
+        except Exception:  # noqa: BLE001 — a frame without access (none here)
+            pass
+    if not drawn:
+        raise AssertionError(f'{fmt}: no highlight drawn for the sentence being read')
+    ask(page, {'type': 'ttsMark', 'cfi': None}, 'ttsMarked')
+    # Paging through the section, then the next one.
+    more = ask(page, {'type': 'ttsSegments', 'id': 3, 'section': sec, 'after': batch['after'] + 2, 'max': 3},
+               'ttsSegments')['batch']
+    if not more or more['segments'][0]['cfi'] != segs[2]['cfi']:
+        raise AssertionError(f'{fmt}: paging through a section: {more}')
+    nxt = ask(page, {'type': 'ttsSegments', 'id': 4, 'section': sec + 1, 'max': 5}, 'ttsSegments')['batch']
+    if fmt == 'epub' and (not nxt or nxt['section'] <= sec or not nxt['segments']):
+        raise AssertionError(f'{fmt}: no sentences in the following section: {nxt}')
+    return f'{len(segs)}+ sentences in section {sec} ({batch["chapter"] or "-"}), next {nxt and nxt["section"]}'
+
+
 def main():
     a = parse_args('app-reader')
     if not os.path.exists(PAGE):
@@ -115,11 +177,12 @@ def main():
                 page.on('pageerror', lambda e, pe=page_errors: pe.append(str(e)))
                 try:
                     loaded = open_book(page, fmt, path, name, mode)
+                    tts = check_tts(page, fmt)
                     if page_errors:
                         raise AssertionError(f'page errors: {page_errors}')
                     shot = os.path.join(a.out, f'{a.prefix}app-reader-{fmt}-{mode}.png')
                     page.screenshot(path=shot)
-                    print(f'ok   {fmt:4} {mode:6} {loaded["bytes"]} bytes via {loaded["via"]}, {loaded["frames"]} frames → {shot}')
+                    print(f'ok   {fmt:4} {mode:6} {loaded["bytes"]} bytes via {loaded["via"]}, {loaded["frames"]} frames; 听书 {tts} → {shot}')
                 except Exception as e:  # noqa: BLE001 — report every format, then fail
                     failures.append(f'{fmt}/{mode}: {e}')
                     print(f'FAIL {fmt:4} {mode:6} {e}', file=sys.stderr)

@@ -11,7 +11,13 @@ export interface FoliateTOCItem {
 export interface FoliateBook {
   metadata?: { title?: unknown; author?: unknown; language?: string | string[] }
   toc?: FoliateTOCItem[]
-  sections: { id?: string | number; linear?: string; size?: number }[]
+  sections: {
+    id?: string | number
+    linear?: string
+    size?: number
+    /** A fresh, unrendered copy of the section (not for PDFs). */
+    createDocument?(): Promise<Document>
+  }[]
   dir?: string
   transformTarget?: EventTarget
   rendition?: { layout?: string; spread?: string }
@@ -50,6 +56,9 @@ export interface FoliateView extends HTMLElement {
   close(): void
   getCFI?(index: number, range: Range): string
   resolveCFI?(cfi: string): { index: number; anchor?: unknown }
+  resolveNavigation?(
+    target: string,
+  ): { index: number; anchor?: unknown } | Promise<{ index: number } | null> | null
   addAnnotation?(annotation: { value: string }, remove?: boolean): Promise<unknown>
   deleteAnnotation?(annotation: { value: string }): Promise<unknown>
 }

@@ -1,0 +1,322 @@
+/**
+ * The 听书 session (PRD §4.5): the book being listened to, its queue of
+ * sentences (fetched from the reading page a chapter at a time), where the
+ * native player is, the voice, speed and sleep timer. The native module
+ * plays; this keeps the queue fed and tells the screens what is going on.
+ *
+ * The reading page is the only thing that can split the book into
+ * sentences, so a reader screen showing the book registers itself as the
+ * session's `provider`. Each request asks for the rest of a section or the
+ * next one ahead of time, so playback in the background and on the lock
+ * screen never waits for the page.
+ */
+import { localDay } from '@qingjian/core'
+import type { TTSBatch, TTSRequest } from '@qingjian/reader'
+import { create } from 'zustand'
+import { QingjianTts, type PlayerState } from '../../../modules/qingjian-tts'
+import type { ProgressBody } from '../progress'
+import { useSettings } from '../settings'
+import { availableVoices, nativeVoice, resolveVoice, SYSTEM_VOICE, type Voice } from './catalog'
+import { installedPacks, refreshPacks, usePacks } from './packs'
+import { chapterEnd, nextRequest, sentencesOf, sleepDeadline, type Sentence, type SleepChoice } from './queue'
+
+export interface ListeningBook {
+  id: string
+  title: string
+  /** file:// URI of the cover, if any. */
+  cover: string | null
+}
+
+/** A reader screen able to split the book into sentences. */
+export interface SentenceProvider {
+  bookId: string
+  request(r: TTSRequest): Promise<TTSBatch | null>
+}
+
+/** Messages for the user (shown as toasts by the TtsNotices component). */
+export type Notice = 'fellBack' | 'systemVoice' | 'noText' | 'unavailable' | 'bookEnd' | 'sleepDone'
+
+interface Tts {
+  book: ListeningBook | null
+  items: Sentence[]
+  index: number
+  state: PlayerState
+  voice: Voice
+  speed: number
+  sleep: SleepChoice
+  /** When a minutes timer runs out (epoch ms). */
+  sleepAt: number
+  /** The last section in the queue has no more sentences. */
+  lastDone: boolean
+  bookDone: boolean
+  notice: { key: Notice; seq: number } | null
+  /** A screen covers the bottom of the App (the reader's menu): no mini player. */
+  miniHidden: boolean
+}
+
+const IDLE = {
+  book: null,
+  items: [] as Sentence[],
+  index: 0,
+  state: 'idle' as PlayerState,
+  sleep: 'off' as SleepChoice,
+  sleepAt: 0,
+  lastDone: false,
+  bookDone: false,
+}
+
+export const useTts = create<Tts>()(() => ({
+  ...IDLE,
+  voice: SYSTEM_VOICE,
+  speed: 1,
+  notice: null,
+  miniHidden: false,
+}))
+
+export const setMiniHidden = (miniHidden: boolean) => useTts.setState({ miniHidden })
+
+const native = QingjianTts
+let provider: SentenceProvider | null = null
+let fetching = false
+let noticeSeq = 0
+let saveProgress: ((bookId: string, body: ProgressBody) => void) | null = null
+let lastSaved = { section: -1, at: 0 }
+
+const notify = (key: Notice) => useTts.setState({ notice: { key, seq: ++noticeSeq } })
+
+/** Where listening progress is written (the root layout passes the library). */
+export function setProgressSink(fn: typeof saveProgress): void {
+  saveProgress = fn
+}
+
+/** A reader screen offers to split its book into sentences. */
+export function registerProvider(p: SentenceProvider): () => void {
+  provider = p
+  if (useTts.getState().book?.id === p.bookId) void feed()
+  return () => {
+    if (provider === p) provider = null
+  }
+}
+
+/** Whether listening is available at all (the native module is linked). */
+export const ttsAvailable = (): boolean => !!native
+
+/** The voice to use now: the setting, if it can read on this phone. */
+export function currentVoice(): Voice {
+  if (native) refreshPacks()
+  const { engine } = usePacks.getState()
+  return resolveVoice(useSettings.getState().tts.voice, installedPacks(), engine)
+}
+
+/**
+ * Starts listening to a book from a position: the sentence holding `from`
+ * (a selection), else the page on screen. False when the book has no text
+ * to read (a PDF) or the player is missing.
+ */
+export async function startListening(
+  book: ListeningBook,
+  p: SentenceProvider,
+  from?: string | null,
+): Promise<boolean> {
+  if (!native) {
+    notify('unavailable')
+    return false
+  }
+  registerProvider(p)
+  const batch = await p.request({ from: from ?? undefined, max: 80 })
+  if (!batch || !batch.segments.length) {
+    notify('noText')
+    return false
+  }
+  refreshPacks()
+  const items = sentencesOf(batch)
+  const voice = currentVoice()
+  const speed = useSettings.getState().tts.speed
+  useTts.setState({
+    ...IDLE,
+    book,
+    items,
+    voice,
+    speed,
+    state: 'loading',
+    lastDone: batch.done,
+  })
+  lastSaved = { section: -1, at: 0 }
+  native.start(
+    items.map((s) => s.text),
+    0,
+    { voice: nativeVoice(voice), speed, title: book.title, chapter: items[0]!.chapter, cover: book.cover },
+  )
+  void feed()
+  return true
+}
+
+/** Asks the reading page for more sentences when the queue runs low. */
+async function feed(): Promise<void> {
+  const s = useTts.getState()
+  const p = provider
+  if (fetching || !s.book || !p || p.bookId !== s.book.id) return
+  const req = nextRequest(s.items, s.index, s.lastDone, s.bookDone)
+  if (!req) return
+  fetching = true
+  try {
+    const batch = await p.request({ section: req.section, after: req.after, max: 120 })
+    const now = useTts.getState()
+    if (now.book?.id !== s.book.id) return
+    if (!batch || !batch.segments.length) {
+      useTts.setState({ bookDone: true })
+      if (now.state === 'ended') notify('bookEnd')
+      return
+    }
+    const more = sentencesOf(batch)
+    useTts.setState({ items: [...now.items, ...more], lastDone: batch.done })
+    native?.append(more.map((x) => x.text))
+    updateChapterStop()
+  } catch (e) {
+    console.warn(`[tts] sentences: ${e instanceof Error ? e.message : String(e)}`)
+  } finally {
+    fetching = false
+  }
+  // A short section may not be enough: keep going until the queue is comfortable.
+  const after = useTts.getState()
+  if (after.book && nextRequest(after.items, after.index, after.lastDone, after.bookDone)) void feed()
+}
+
+function updateChapterStop(): void {
+  const s = useTts.getState()
+  if (s.sleep !== 'chapter') return
+  native?.setStopAfter(chapterEnd(s.items, s.index, s.lastDone))
+}
+
+/** Listening moves the reading position along (PRD: progress follows what was heard). */
+function saveHeard(force = false): void {
+  const s = useTts.getState()
+  const cur = s.items[s.index]
+  if (!s.book || !cur || !saveProgress) return
+  const now = Date.now()
+  if (!force && cur.section === lastSaved.section && now - lastSaved.at < 15_000) return
+  lastSaved = { section: cur.section, at: now }
+  saveProgress(s.book.id, {
+    locator: cur.cfi,
+    percent: cur.fraction,
+    chapter: cur.chapter,
+    deviceId: useSettings.getState().deviceId,
+    readSeconds: 0,
+    day: localDay(new Date(now)),
+    updatedAt: now,
+  })
+}
+
+// ---- controls ----
+
+export function play(): void {
+  const s = useTts.getState()
+  if (s.state === 'ended' && s.index >= s.items.length - 1 && s.bookDone) return
+  native?.play()
+}
+
+export function pause(): void {
+  native?.pause()
+  saveHeard(true)
+}
+
+export function toggle(): void {
+  const st = useTts.getState().state
+  if (st === 'playing' || st === 'loading') pause()
+  else play()
+}
+
+export function seek(index: number): void {
+  const s = useTts.getState()
+  if (index < 0 || index >= s.items.length) return
+  native?.seek(index)
+}
+
+export const next = () => seek(useTts.getState().index + 1)
+export const prev = () => seek(useTts.getState().index - 1)
+
+export function setSpeed(speed: number): void {
+  useTts.setState({ speed })
+  useSettings.getState().setTts({ speed })
+  native?.setSpeed(speed)
+}
+
+/** Reads on with another voice (and keeps it as the choice unless `keep` is false). */
+export function setVoice(v: Voice, keep = true): void {
+  useTts.setState({ voice: v })
+  if (keep) useSettings.getState().setTts({ voice: v.id })
+  native?.setVoice(nativeVoice(v))
+}
+
+/** The voices to choose from now. */
+export function voices(): Voice[] {
+  const { engine } = usePacks.getState()
+  return availableVoices(installedPacks(), engine)
+}
+
+export function setSleep(choice: SleepChoice): void {
+  const at = sleepDeadline(choice, Date.now())
+  useTts.setState({ sleep: choice, sleepAt: at })
+  native?.setSleep(at)
+  native?.setStopAfter(-1)
+  updateChapterStop()
+}
+
+/** Ends the session (the player's close button, or the notification's). */
+export function stopListening(): void {
+  saveHeard(true)
+  native?.stop()
+  useTts.setState({ ...IDLE })
+}
+
+// ---- native events ----
+
+if (native) {
+  native.addListener('onSentence', ({ index }) => {
+    const s = useTts.getState()
+    if (!s.book || index < 0 || index >= s.items.length) return
+    const chapterChanged = s.items[s.index]?.chapter !== s.items[index]!.chapter
+    useTts.setState({ index })
+    if (chapterChanged) native.setMeta(s.book.title, s.items[index]!.chapter)
+    saveHeard()
+    updateChapterStop()
+    void feed()
+  })
+  native.addListener('onState', ({ state }) => {
+    if (state === 'idle') {
+      if (useTts.getState().book) {
+        saveHeard(true)
+        useTts.setState({ ...IDLE })
+      }
+      return
+    }
+    useTts.setState({ state })
+  })
+  native.addListener('onQueueEnd', () => {
+    const s = useTts.getState()
+    saveHeard(true)
+    if (s.bookDone) notify('bookEnd')
+    else void feed()
+  })
+  native.addListener('onSleep', () => {
+    useTts.setState({ sleep: 'off', sleepAt: 0 })
+    saveHeard(true)
+    notify('sleepDone')
+  })
+  native.addListener('onError', (e) => {
+    console.warn(`[tts] ${e.code}: ${e.message}${e.fellBack ? ' (now the system voice)' : ''}`)
+    if (e.fellBack) {
+      useTts.setState({ voice: SYSTEM_VOICE })
+      notify('fellBack')
+    } else {
+      notify('systemVoice')
+    }
+  })
+  // A pack deleted while its voice reads: back to the system voice.
+  usePacks.subscribe((p, prev) => {
+    if (p.version === prev.version) return
+    const s = useTts.getState()
+    if (!s.book || !s.voice.pack || installedPacks(p).has(s.voice.pack)) return
+    setVoice(SYSTEM_VOICE, false)
+  })
+}

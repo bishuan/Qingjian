@@ -12,8 +12,11 @@
 // Must run before foliate-js evaluates (older Android WebViews).
 import '@qingjian/reader/polyfills'
 import 'foliate-js/view.js'
+import { TTS } from 'foliate-js/tts.js'
+import { textWalker } from 'foliate-js/text-walker.js'
+import { collapse, compare } from 'foliate-js/epubcfi.js'
 import { txtToEPUB } from '@qingjian/core/formats'
-import { Reader, THEMES, providePDFJS, type ReaderTheme } from '@qingjian/reader'
+import { Reader, THEMES, providePDFJS, provideTTS, type ReaderTheme, type TTSModules } from '@qingjian/reader'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 // Defines globalThis.pdfjsWorker: pdf.js then runs its worker on this thread
 // (no module worker has to be loaded from a file:// page).
@@ -37,6 +40,8 @@ declare global {
 }
 
 providePDFJS(FOLIATE_BASE, pdfjsLib, `${textCSS}\n${annotationCSS}`)
+// 听书: foliate's sentence splitting is bundled in (no module is fetched from file://).
+provideTTS({ TTS, textWalker, compare, collapse } as TTSModules)
 
 const post = (msg: FromReader) => window.ReactNativeWebView?.postMessage(JSON.stringify(msg))
 const fail = (e: unknown) =>
@@ -200,6 +205,24 @@ window.__qjCommand = (cmd) => {
       return r.clearSelection()
     case 'sectionText':
       return post({ type: 'sectionText', id: cmd.id, text: r.sectionText(cmd.max) })
+    case 'ttsSegments': {
+      const { id, section, from, after, max } = cmd
+      void r.ttsBatch({ section, from, after, max }).then(
+        (batch) => post({ type: 'ttsSegments', id, batch }),
+        (e: unknown) => {
+          // Not a page error: the App falls back to "nothing to read".
+          console.warn('ttsSegments', e)
+          post({ type: 'ttsSegments', id, batch: null })
+        },
+      )
+      return
+    }
+    case 'ttsMark':
+      void r.speak(cmd.cfi).then(
+        (shown) => post({ type: 'ttsMarked', cfi: cmd.cfi, shown }),
+        () => post({ type: 'ttsMarked', cfi: cmd.cfi, shown: false }),
+      )
+      return
   }
 }
 

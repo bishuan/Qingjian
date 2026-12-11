@@ -1,0 +1,3 @@
+# The sherpa-onnx AAR, fetched and checked by android/build.gradle.
+android/maven/
+android/build/

@@ -98,7 +98,16 @@ A **standalone native Android app** (not a web wrapper) that **needs no server**
 2. **Install**: open the APK on the phone and allow installing unknown apps. Android 7.0+ (arm64 / armv7 / x86_64).
 3. **Import books**: the first launch shows an empty shelf; tap Import to pick files or a whole folder (the system picker — no storage permission needed), or use "Open with → 青简" in a file manager. Import happens on the phone: EPUB, TXT (UTF-8 / GBK / Big5 and chapters detected, converted to EPUB), PDF (bundled pdf.js; the first page becomes the cover), MOBI / AZW3 / FB2, CBZ / ZIP comics (extracted locally; native paging / manga / webtoon). **CBR (RAR) and CB7 (7z) comics can't be imported on the phone yet** — the app says so clearly; convert them to CBZ first.
 4. **Reading and notes**: the reader is the same engine as the Web, bundled in the APK and loaded offline; long-press to highlight, write a note, capture an idea or ask AI; Notes and Ideas have their own tabs and share as Markdown.
-   **AI reading help**: enter an OpenAI-compatible base URL, model and API key in Settings → AI reading help (the key stays in the system keystore and only its last four characters are shown); the app calls that endpoint straight from the phone, through no server. It is the only feature besides sync that goes online. Settings shows the library on the phone, reading time, theme and language; long-press a cover for details or to remove a book.
+   **Listening (听书)**: tap Listen on the Continue reading card on the shelf or in the reader menu, or Read aloud on a selection; the player has previous / next sentence, speed, voice and a sleep timer (including "end of chapter"), the sentence being read is highlighted in the book with automatic page turns, a mini player stays at the bottom of the app, and it keeps reading in the background and on the lock screen. It uses the phone's **system voice** by default; for better voices, download a voice pack on demand under Settings → Listening, synthesized by the built-in offline engine [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) — fully offline once downloaded:
+
+   | Pack | Voices | Size | License |
+   |---|---|---|---|
+   | Standard (recommended) | MeloTTS Chinese/English female | 167 MB | MIT |
+   | Multi-voice | Kokoro int8 v1.1: gentle female, calm male | 147 MB | Apache-2.0 |
+   | Light | AISHELL-3 (icefall VITS) Chinese female / male | 31.6 MB | Apache-2.0 |
+
+   All packs come from k2-fsa/sherpa-onnx's [`tts-models`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) release and are not bundled in the APK; if GitHub is slow, enter a mirror on the same page (the file name is appended, or put `{file}` where it goes). The built-in engine runs on arm64 and x86_64; 32-bit phones use the system voice. Downloading a voice pack is the only thing besides sync and AI reading help that goes online.
+   **AI reading help**: enter an OpenAI-compatible base URL, model and API key in Settings → AI reading help (the key stays in the system keystore and only its last four characters are shown); the app calls that endpoint straight from the phone, through no server. It is the only feature besides sync and voice-pack downloads that goes online. Settings shows the library on the phone, reading time, theme and language; long-press a cover for details or to remove a book.
 5. **Sync (optional)**: under Settings → Sync (optional), enter your server's address (e.g. `http://192.168.1.10:8080`; plain HTTP is fine on a LAN, use an HTTPS reverse proxy on the internet) and sign in — a fresh server walks you through creating the admin. Then browse the server's library, download books onto the phone, and Sync now: books downloaded from the server sync progress and highlights / notes, and all ideas sync (last write wins). The token is kept in the Android keystore. Without a server, everything in the app still works.
 
 > Sync needs server v0.1.1 or newer (`ghcr.io/bishuan/qingjian:latest`). Books imported on the phone aren't linked to the same book on the server yet, so their highlights stay on the phone (ideas still sync).
@@ -170,7 +179,7 @@ See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) to contribute.
 |---|---|
 | **M1 · Read** (v0.1.0–v0.1.2, released) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
 | **M2 · Understand** (v0.2.0, released) | Highlights, notes, ideas, Markdown export; AI reading help (OpenAI-compatible) — on the Web and the Android app |
-| M3 · Listen | System and cloud voices, sentence highlighting |
+| M3 · Listen | Listening with sentence highlighting. Phase 1 (Android, in progress): system voice + on-demand voice packs for the built-in offline engine sherpa-onnx, background and lock-screen playback, mini player, sleep timer; phase 2: listening on the Web (Web Speech API) and a server-side OpenAI-compatible TTS proxy with caching (cloud voices) |
 | M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (the Android app shipped early: a standalone offline shelf, reader, comics and notes, with optional server sync; CBR / CB7 on the phone and linking phone imports to server books still to do; iOS undecided) |
 | M5 · Beyond | AI comic translation, ask-AI on a panel, term annotations |
 

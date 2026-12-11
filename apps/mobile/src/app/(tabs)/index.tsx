@@ -26,6 +26,7 @@ import type { LocalBook } from '../../lib/db/repo'
 import { pickFiles, pickFolder } from '../../lib/library/pick'
 import { shownPercent } from '../../lib/progress'
 import { useBooks, useDeleteBook } from '../../lib/queries'
+import { useTts } from '../../lib/tts/session'
 import { radius, type, usePalette } from '../../theme'
 
 const COLUMNS = 3
@@ -47,6 +48,8 @@ export default function ShelfScreen() {
   const [menu, setMenu] = useState<LocalBook | null>(null)
   const [chooser, setChooser] = useState(false)
   const del = useDeleteBook()
+  // The book being listened to (听书 opens its player instead of the reader).
+  const listening = useTts((s) => s.book?.id)
 
   const books = useMemo(() => data?.books ?? [], [data])
   const shown = useMemo(() => {
@@ -159,23 +162,45 @@ export default function ShelfScreen() {
                   {t('shelf.left', { percent: shownPercent(hero.progress?.percent, true) })}
                 </Text>
                 {hero.type === 'comic' ? null : (
-                  <Pressable
-                    testID="shelf-ai-guide"
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() =>
-                      router.push({ pathname: '/read/[id]', params: { id: hero.id, ai: 'guide' } })
-                    }
-                    style={({ pressed }) => [
-                      styles.guide,
-                      { borderColor: p.line, backgroundColor: pressed ? p.fill : 'transparent' },
-                    ]}
-                  >
-                    <Icon name="sparkles" size={14} color={p.primaryText} />
-                    <Text style={[type.caption, { color: p.primaryText, fontWeight: '600' }]}>
-                      {t('shelf.aiGuide')}
-                    </Text>
-                  </Pressable>
+                  <View style={styles.heroActions}>
+                    <Pressable
+                      testID="shelf-listen"
+                      accessibilityRole="button"
+                      accessibilityLabel={t('shelf.listen')}
+                      hitSlop={8}
+                      onPress={() =>
+                        listening === hero.id
+                          ? router.push('/listen')
+                          : router.push({ pathname: '/read/[id]', params: { id: hero.id, listen: '1' } })
+                      }
+                      style={({ pressed }) => [
+                        styles.guide,
+                        { borderColor: p.line, backgroundColor: pressed ? p.fill : 'transparent' },
+                      ]}
+                    >
+                      <Icon name="headphones" size={14} color={p.primaryText} />
+                      <Text style={[type.caption, { color: p.primaryText, fontWeight: '600' }]}>
+                        {t('shelf.listen')}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      testID="shelf-ai-guide"
+                      accessibilityRole="button"
+                      hitSlop={8}
+                      onPress={() =>
+                        router.push({ pathname: '/read/[id]', params: { id: hero.id, ai: 'guide' } })
+                      }
+                      style={({ pressed }) => [
+                        styles.guide,
+                        { borderColor: p.line, backgroundColor: pressed ? p.fill : 'transparent' },
+                      ]}
+                    >
+                      <Icon name="sparkles" size={14} color={p.primaryText} />
+                      <Text style={[type.caption, { color: p.primaryText, fontWeight: '600' }]}>
+                        {t('shelf.aiGuide')}
+                      </Text>
+                    </Pressable>
+                  </View>
                 )}
               </View>
             </View>
@@ -336,7 +361,14 @@ const styles = StyleSheet.create({
     borderRadius: radius.m,
   },
   hero: { flexDirection: 'row', gap: 14, padding: 14, alignItems: 'center' },
-  heroFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  heroFoot: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  heroActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   guide: {
     flexDirection: 'row',
     alignItems: 'center',

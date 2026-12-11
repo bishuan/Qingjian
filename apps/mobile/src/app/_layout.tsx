@@ -9,6 +9,7 @@ import { AppState, useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { initI18n, resolveLanguage } from '../lib/i18n'
 import { ImportDialog } from '../components/ImportDialog'
+import { TtsHost } from '../components/TtsHost'
 import { importInbox, useImports } from '../lib/library/importer'
 import { refreshLibrary } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -73,6 +74,7 @@ export default function RootLayout() {
             <StatusBar style={dark ? 'light' : 'dark'} />
             <Screens p={p} />
             <ImportDialog />
+            <TtsHost queryClient={queryClient} />
           </PaletteContext.Provider>
         </QueryClientProvider>
       </I18nextProvider>
@@ -101,6 +103,8 @@ function Screens({ p }: { p: Palette }) {
       <Stack.Screen name="sync/login" options={{ ...header, title: t('auth.login') }} />
       <Stack.Screen name="sync/library" options={{ ...header, title: t('mobile.serverLibrary') }} />
       <Stack.Screen name="ai" options={{ ...header, title: t('ai.settings.title') }} />
+      <Stack.Screen name="listen" options={{ animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="tts" options={{ ...header, title: t('tts.settings.title') }} />
     </Stack>
   )
 }

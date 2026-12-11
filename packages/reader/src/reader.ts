@@ -2,6 +2,17 @@ import { injectCSP, isHTMLType } from './csp'
 import { loadFoliate, type FoliateLocation, type FoliateTOCItem, type FoliateView } from './foliate'
 import { makePDFBook, openPDF, type PDFTint } from './pdf'
 import { DEFAULT_THEME, THEMES, themeCSS, type Flow, type ReaderTheme } from './theme'
+import {
+  MAX_SENTENCE,
+  loadTTS,
+  markNames,
+  segmentFractions,
+  speakable,
+  splitPoints,
+  startIndex,
+  type TTSBatch,
+  type TTSRequest,
+} from './tts'
 
 export interface TOCItem {
   label: string
@@ -131,6 +142,12 @@ export class Reader {
   #redrawFrame = 0
   /** Rendered section documents, by section index. */
   #docs = new Map<number, Document>()
+  /** The sentence being read aloud (听书), drawn on top of everything. */
+  #speaking: string | null = null
+  /** Sentences of recently read sections (听书 pages through them). */
+  #ttsSections = new Map<number, { text: string; cfi: string }[]>()
+  /** Section index of each TOC entry, worked out once (听书 chapter names). */
+  #tocSections: Promise<{ label: string; index: number }[]> | null = null
 
   constructor(container: HTMLElement, opts: ReaderOptions = {}) {
     this.element = container
@@ -455,6 +472,163 @@ export class Reader {
     return out.slice(0, max)
   }
 
+  // ---- 听书 (PRD §4.5) ----
+
+  /**
+   * Sentences to read aloud from one section, with their CFIs: by default
+   * from the sentence the page (or `from`) starts in, else from the start of
+   * `section` (skipping `after`). Empty sections are skipped; null at the end
+   * of the book, and for fixed-layout books (no text to read).
+   */
+  async ttsBatch(req: TTSRequest = {}): Promise<TTSBatch | null> {
+    const view = this.#view
+    if (!view || this.fixedLayout) return null
+    const sections = view.book.sections
+    const max = Math.max(1, req.max ?? 200)
+    let index = req.section ?? this.#raw?.index ?? view.lastLocation?.section?.current ?? 0
+    let after = Math.max(0, req.after ?? 0)
+    let from = req.section === undefined ? (req.from ?? this.#location?.cfi ?? null) : (req.from ?? null)
+    for (; index < sections.length; index++, after = 0, from = null) {
+      const all = await this.#sentences(index)
+      if (!all.length) continue
+      if (from) {
+        const { compare, collapse } = await loadTTS(this.#foliateBase)
+        const point = collapse(from)
+        after = startIndex(
+          all.map((s) => collapse(s.cfi)),
+          all.map((s) => collapse(s.cfi, true)),
+          point,
+          compare,
+        )
+      }
+      if (after >= all.length) continue
+      const sizes = sections.map((x) => (x.linear !== 'no' && (x.size ?? 0) > 0 ? x.size! : 0))
+      const fractions = segmentFractions(
+        all.map((s) => s.text.length),
+        sizes,
+        index,
+      )
+      const segments = all
+        .slice(after, after + max)
+        .map((s, i) => ({ text: s.text, cfi: s.cfi, fraction: fractions[after + i] ?? 0 }))
+      return {
+        section: index,
+        after,
+        segments,
+        done: after + segments.length >= all.length,
+        chapter: await this.#chapterOf(index),
+      }
+    }
+    return null
+  }
+
+  /** A section's sentences (cached for the last few sections). */
+  async #sentences(index: number): Promise<{ text: string; cfi: string }[]> {
+    const cached = this.#ttsSections.get(index)
+    if (cached) return cached
+    const view = this.#view
+    const section = view?.book.sections[index]
+    if (!view || !section || section.linear === 'no') return []
+    // The rendered document when the section is on screen (its CFIs are the
+    // ones highlights resolve against), else a fresh copy of it.
+    let doc: Document | null = this.#docs.get(index) ?? null
+    if (!doc?.defaultView) doc = (await section.createDocument?.()) ?? null
+    if (!doc?.body) return []
+    const { TTS, textWalker } = await loadTTS(this.#foliateBase)
+    // tts.js picks the sentence rules from the nearest lang attribute and has
+    // no fallback for a document without one (Intl.Segmenter(null) throws).
+    if (!doc.documentElement.lang && !doc.documentElement.getAttribute('xml:lang'))
+      doc.documentElement.setAttribute('lang', this.metadata.language || 'zh')
+    const marked: { range: Range | null } = { range: null }
+    const tts = new TTS(doc, textWalker, (r) => (marked.range = r), 'sentence')
+    const out: { text: string; cfi: string }[] = []
+    for (let ssml = tts.start(); ssml; ssml = tts.next()) {
+      for (const mark of markNames(ssml)) {
+        marked.range = null
+        tts.setMark(mark)
+        const r = marked.range as Range | null
+        if (!r) continue
+        for (const piece of splitRange(r)) {
+          const text = speakable(piece.toString())
+          if (!text) continue
+          try {
+            out.push({ text, cfi: view.getCFI?.(index, piece) ?? '' })
+          } catch {
+            // a range foliate cannot address: not read
+          }
+        }
+      }
+    }
+    const kept = out.filter((s) => s.cfi)
+    this.#ttsSections.set(index, kept)
+    while (this.#ttsSections.size > 3) this.#ttsSections.delete(this.#ttsSections.keys().next().value!)
+    return kept
+  }
+
+  /** The TOC label of a section (the last entry at or before it). */
+  async #chapterOf(index: number): Promise<string> {
+    const view = this.#view
+    if (!view) return ''
+    this.#tocSections ??= (async () => {
+      const out: { label: string; index: number }[] = []
+      for (const it of this.toc) {
+        try {
+          const r = await view.resolveNavigation?.(it.href)
+          if (typeof r?.index === 'number') out.push({ label: it.label, index: r.index })
+        } catch {
+          // an entry pointing nowhere
+        }
+      }
+      return out
+    })()
+    let label = ''
+    let best = -1
+    for (const t of await this.#tocSections) {
+      if (t.index <= index && t.index > best) {
+        best = t.index
+        label = t.label
+      }
+    }
+    return label
+  }
+
+  /**
+   * Highlights the sentence being read (null: none) and turns to its page
+   * when it is not on screen (F-TT-05). Resolves whether it is shown.
+   */
+  async speak(cfi: string | null): Promise<boolean> {
+    const view = this.#view
+    if (!view) return false
+    const old = this.#speaking
+    this.#speaking = cfi
+    if (old && old !== cfi) {
+      // Put a user highlight under the old sentence back, or clear it.
+      const p = this.#marks.has(old)
+        ? view.addAnnotation?.({ value: old })
+        : view.deleteAnnotation?.({ value: old })
+      await p?.catch(noop)
+    }
+    if (!cfi) return true
+    // Turn to where it starts. The paginator settles its scroll a frame or
+    // two after goTo, and right after a section opens its columns may not
+    // reach the end of the text yet (they grow as it lays out): try again
+    // for a moment.
+    const { collapse } = await loadTTS(this.#foliateBase)
+    for (let i = 0; i < 6 && !this.rectsOf([cfi]).length; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 150))
+      await view.goTo(collapse(cfi))
+      await nextFrames(2)
+      if (this.#speaking !== cfi) return false
+    }
+    await view.addAnnotation?.({ value: cfi })?.catch(noop)
+    return this.rectsOf([cfi]).length > 0
+  }
+
+  /** The sentence highlighted for 听书, if any. */
+  get speaking(): string | null {
+    return this.#speaking
+  }
+
   /** Clears the selection in every rendered section. */
   clearSelection(): void {
     clearTimeout(this.#selectTimer)
@@ -465,6 +639,9 @@ export class Reader {
     clearTimeout(this.#flashTimer)
     cancelAnimationFrame(this.#redrawFrame)
     this.#flash = null
+    this.#speaking = null
+    this.#ttsSections.clear()
+    this.#tocSections = null
     this.#docs.clear()
     clearTimeout(this.#selectTimer)
     this.#view?.close()
@@ -641,6 +818,7 @@ export class Reader {
       if (this.#view !== view) return
       const cfis = new Set(this.#marks.keys())
       if (this.#flash) cfis.add(this.#flash)
+      if (this.#speaking) cfis.add(this.#speaking)
       for (const cfi of cfis) {
         if (sectionOf(view, cfi) === index) void view.addAnnotation?.({ value: cfi })?.catch(noop)
       }
@@ -649,6 +827,10 @@ export class Reader {
 
   #onDraw({ draw, annotation }: DrawDetail): void {
     const cfi = annotation.value
+    if (this.#speaking === cfi) {
+      draw(drawSpeaking, { color: SPEAK_COLOR, cfi })
+      return
+    }
     if (this.#flash === cfi) {
       draw(drawFlash, { color: this.#marks.get(cfi)?.color ?? FLASH_COLOR, cfi })
       return
@@ -667,8 +849,16 @@ interface DrawDetail {
 }
 
 const noop = () => {}
+/** Resolves after `n` animation frames. */
+const nextFrames = (n: number): Promise<void> =>
+  new Promise((resolve) => {
+    const step = (left: number) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)))
+    step(n)
+  })
 const FLASH_MS = 1400
 const FLASH_COLOR = '#5A9E96'
+/** 听书: the sentence being read (青瓷, a soft full-line wash). */
+const SPEAK_COLOR = '#5A9E96'
 const SELECT_SETTLE_MS = 350
 const SVG = 'http://www.w3.org/2000/svg'
 
@@ -778,6 +968,75 @@ function drawFlash(rects: ArrayLike<DOMRectReadOnly>, opts: Record<string, unkno
   anim.setAttribute('fill', 'freeze')
   g.append(anim)
   return g
+}
+
+/** The sentence being read aloud: a soft wash over its line boxes. */
+export function drawSpeaking(
+  rects: ArrayLike<DOMRectReadOnly>,
+  opts: Record<string, unknown> = {},
+): SVGElement {
+  const g = annotationGroup('speaking', opts)
+  g.setAttribute('fill', String(opts.color ?? SPEAK_COLOR))
+  g.setAttribute('fill-opacity', '0.2')
+  for (const { left, top, width, height } of Array.from(rects)) {
+    if (!width || !height) continue
+    const el = document.createElementNS(SVG, 'rect')
+    el.setAttribute('x', String(left))
+    el.setAttribute('y', String(top))
+    el.setAttribute('width', String(width))
+    el.setAttribute('height', String(height))
+    el.setAttribute('rx', '3')
+    g.append(el)
+  }
+  return g
+}
+
+/**
+ * A sentence range cut at commas and the like into pieces of at most
+ * MAX_SENTENCE characters (one piece when it is short).
+ */
+function splitRange(range: Range): Range[] {
+  const text = range.toString()
+  const points = splitPoints(text, MAX_SENTENCE)
+  if (!points.length) return [range]
+  const doc = range.startContainer.ownerDocument ?? document
+  const root = range.commonAncestorContainer
+  const texts: Text[] = []
+  if (root.nodeType === 3) texts.push(root as Text)
+  else {
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode())
+      if (range.intersectsNode(n)) texts.push(n as Text)
+  }
+  // Text nodes inside the range with their offsets into range.toString().
+  const nodes: { node: Text; start: number; from: number; to: number }[] = []
+  let pos = 0
+  for (const t of texts) {
+    const from = t === range.startContainer ? range.startOffset : 0
+    const to = t === range.endContainer ? range.endOffset : t.length
+    if (to > from) {
+      nodes.push({ node: t, start: pos, from, to })
+      pos += to - from
+    }
+  }
+  if (pos !== text.length) return [range]
+  const at = (offset: number): [Text, number] => {
+    for (const x of nodes) if (offset <= x.start + (x.to - x.from)) return [x.node, x.from + offset - x.start]
+    const last = nodes[nodes.length - 1]!
+    return [last.node, last.to]
+  }
+  const out: Range[] = []
+  let start = 0
+  for (const end of [...points, text.length]) {
+    const r = doc.createRange()
+    const [sn, so] = at(start)
+    const [en, eo] = at(end)
+    r.setStart(sn, so)
+    r.setEnd(en, eo)
+    out.push(r)
+    start = end
+  }
+  return out
 }
 
 /**

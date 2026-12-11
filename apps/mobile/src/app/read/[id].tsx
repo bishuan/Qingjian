@@ -41,6 +41,13 @@ import { markOpened, useBook, useSaveProgress, useUpdateBook } from '../../lib/q
 import { READING_THEMES, readingColours, stepFontSize } from '../../lib/reading'
 import { useSettings } from '../../lib/settings'
 import {
+  registerProvider,
+  setMiniHidden,
+  startListening,
+  useTts,
+  type SentenceProvider,
+} from '../../lib/tts/session'
+import {
   CHUNK_BYTES,
   READER_URL,
   commandScript,
@@ -51,6 +58,7 @@ import {
   type Rect,
   type TextSelection,
   type ToReader,
+  type TTSBatch,
 } from '../../reader/protocol'
 import { radius, type } from '../../theme'
 
@@ -76,7 +84,12 @@ const ReaderWebView = WebView<object>
  * appearance, highlights and progress.
  */
 export default function ReaderScreen() {
-  const { id, at, ai: aiParam } = useLocalSearchParams<{ id: string; at?: string; ai?: string }>()
+  const {
+    id,
+    at,
+    ai: aiParam,
+    listen: listenParam,
+  } = useLocalSearchParams<{ id: string; at?: string; ai?: string; listen?: string }>()
   // Opened from a note or an idea: start at its passage and flash it (F-NT-04).
   const jump = useRef(passageParam(at)).current
   const { t } = useTranslation()
@@ -115,6 +128,11 @@ export default function ReaderScreen() {
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
   const aiSeq = useRef(0)
   const sectionWaiters = useRef(new Map<number, (text: string) => void>())
+  // 听书: sentence requests to the page, and whether this book is being listened to.
+  const ttsWaiters = useRef(new Map<number, (batch: TTSBatch | null) => void>())
+  const listening = useTts((s) => s.book?.id === id)
+  const speakingCfi = useTts((s) => (s.book?.id === id ? (s.items[s.index]?.cfi ?? null) : null))
+  const [marked, setMarked] = useState<string | null>(null)
   const [webTop, setWebTop] = useState(0)
   const [barSize, setBarSize] = useState({ width: 340, height: 96 })
   const screen = useWindowDimensions()
@@ -305,6 +323,15 @@ export default function ReaderScreen() {
         done?.(m.text)
         break
       }
+      case 'ttsSegments': {
+        const done = ttsWaiters.current.get(m.id)
+        ttsWaiters.current.delete(m.id)
+        done?.(m.batch)
+        break
+      }
+      case 'ttsMarked':
+        setMarked(m.shown ? m.cfi : null)
+        break
       case 'error':
         // Before the book shows: retry in safe mode, then surface it. After:
         // in the log (CI fails on any console.error), never swallowed.
@@ -453,6 +480,61 @@ export default function ReaderScreen() {
       { onSuccess: () => toast(t('ideas.saved')), onError: failed },
     )
 
+  // ---- 听书 (PRD §4.5) ----
+  /** The reading page splits the book into sentences for the listening session. */
+  const provider = useMemo(
+    (): SentenceProvider => ({
+      bookId: id,
+      request: (r) =>
+        new Promise<TTSBatch | null>((resolve) => {
+          const rid = ++aiSeq.current
+          ttsWaiters.current.set(rid, resolve)
+          send({ type: 'ttsSegments', id: rid, ...r })
+          setTimeout(() => {
+            if (ttsWaiters.current.delete(rid)) resolve(null)
+          }, 20000)
+        }),
+    }),
+    [id, send],
+  )
+  // While this book is being listened to and its page is up, the page feeds the session.
+  useEffect(() => {
+    if (state !== 'ready' || !listening) return
+    return registerProvider(provider)
+  }, [state, listening, provider])
+  // The sentence being read is highlighted and its page turned to (F-TT-05); it
+  // stays highlighted when coming back from the player (DRD §7.5.3).
+  useEffect(() => {
+    if (state !== 'ready') return
+    send({ type: 'ttsMark', cfi: speakingCfi })
+  }, [state, speakingCfi, send])
+  /** Starts listening here: from a selection (朗读), else from the page on screen. */
+  const listen = async (from?: string | null) => {
+    if (!book || state !== 'ready') return
+    setMenu(false)
+    if (sel || picked) {
+      send({ type: 'clearSelection' })
+      setSel(null)
+      setPicked(null)
+    }
+    const cover = book.cover ? docUri(book.cover) : null
+    if (await startListening({ id, title: book.title, cover }, provider, from)) router.push('/listen')
+  }
+  // 听书 from the shelf (?listen=1): start from where the book was left once it shows.
+  const listened = useRef(false)
+  useEffect(() => {
+    if (listenParam !== '1' || state !== 'ready' || !loc || listened.current) return
+    listened.current = true
+    if (listening) router.push('/listen')
+    else void listen()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listenParam, state, loc])
+  // The mini player stays out of the way of the menu, panels and the selection toolbar.
+  useEffect(() => {
+    setMiniHidden(menu || !!panel || !!sel || !!picked)
+  }, [menu, panel, sel, picked])
+  useEffect(() => () => setMiniHidden(false), [])
+
   const toolbarRect = sel?.rect ?? picked?.rect
   const bar = toolbarRect
     ? toolbarPosition(toolbarRect, webTop, screen, barSize, { top: insets.top, bottom: insets.bottom })
@@ -490,10 +572,18 @@ export default function ReaderScreen() {
     >
       <StatusBar style={night ? 'light' : 'dark'} />
       {/* Immersive header: chapter in rd-sub, 12px (DRD §7.3.1). */}
-      <View style={[styles.immersive, { paddingTop: insets.top + 4 }]}>
-        <Text style={[styles.small, { color: colours.sub }]} numberOfLines={1}>
+      <View style={[styles.immersive, styles.head, { paddingTop: insets.top + 4 }]}>
+        <Text style={[styles.small, { color: colours.sub, flex: 1 }]} numberOfLines={1}>
           {loc?.chapter || book?.title || ''}
         </Text>
+        {listening && marked && marked === speakingCfi ? (
+          <View style={styles.speaking} testID="reader-tts-marked">
+            <Icon name="headphones" size={12} color={night ? '#7CC2B8' : '#2F6E67'} />
+            <Text style={[styles.small, { color: night ? '#7CC2B8' : '#2F6E67' }]}>
+              {t('tts.states.playing')}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <View style={{ flex: 1 }} onLayout={(e) => setWebTop(e.nativeEvent.layout.y)}>
         {config ? (
@@ -562,6 +652,9 @@ export default function ReaderScreen() {
             onCopy={copy}
             onDelete={picked ? removePicked : undefined}
             onAsk={() => openAi()}
+            onRead={
+              sel ? () => void listen(sel.cfi) : picked ? () => void listen(picked.note.locator) : undefined
+            }
           />
         </View>
       ) : null}
@@ -634,6 +727,15 @@ export default function ReaderScreen() {
                 onPress={() => openAi()}
                 testID="reader-ai"
               />
+              {book?.format === 'pdf' ? null : (
+                <Tool
+                  icon="headphones"
+                  label={t('tts.listen')}
+                  color={chrome.text}
+                  onPress={() => (listening ? router.push('/listen') : void listen())}
+                  testID="reader-listen"
+                />
+              )}
               <Tool
                 icon="type"
                 label={t('mobile.appearance')}
@@ -873,7 +975,9 @@ const styles = StyleSheet.create({
   bottom: { bottom: 0, paddingTop: 10, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   tools: { flexDirection: 'row', justifyContent: 'space-around' },
-  tool: { minWidth: 54, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  tool: { minWidth: 46, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  speaking: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   tocItem: { paddingVertical: 12, paddingRight: 20 },
   dots: { flexDirection: 'row', justifyContent: 'space-between' },
   dotWrap: { alignItems: 'center', gap: 4 },

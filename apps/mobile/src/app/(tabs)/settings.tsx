@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
 import { Glass, Row, Segmented } from '../../components/ui'
 import { isConfigured, useAiConfig } from '../../lib/ai'
+import { PACK_VOICES } from '../../lib/tts/catalog'
 import { useBooks, useReadingStats } from '../../lib/queries'
 import { useSession } from '../../lib/session'
 import { useSettings, type Appearance, type LanguagePref } from '../../lib/settings'
@@ -26,6 +27,10 @@ export default function SettingsScreen() {
   const { data } = useBooks()
   const { data: stats } = useReadingStats()
   const ai = useAiConfig()
+  const ttsVoice = useSettings((s) => s.tts.voice)
+  const ttsVoiceLabel = t(
+    `tts.voices.${PACK_VOICES.find((v) => v.id === ttsVoice)?.label ?? (ttsVoice === 'system' ? 'system' : 'auto')}`,
+  )
   const books = data?.books ?? []
   const size = books.reduce((n, b) => n + b.size, 0)
 
@@ -90,6 +95,16 @@ export default function SettingsScreen() {
         <Text style={[type.caption, { color: p.text3, marginHorizontal: 16 }]}>
           {t('ai.settings.network')}
         </Text>
+
+        <Group title={t('tts.settings.title')}>
+          <Row
+            title={t('tts.settings.row')}
+            value={ttsVoiceLabel}
+            onPress={() => router.push('/tts')}
+            testID="settings-tts"
+            last
+          />
+        </Group>
 
         <Group title={t('mobile.display')}>
           <View style={styles.pad}>

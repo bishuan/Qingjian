@@ -1,5 +1,13 @@
 import './polyfills'
-export { Reader, drawMarker, markerRects, normalizeQuote, pageFraction, startFraction } from './reader'
+export {
+  Reader,
+  drawMarker,
+  drawSpeaking,
+  markerRects,
+  normalizeQuote,
+  pageFraction,
+  startFraction,
+} from './reader'
 export type {
   HighlightMark,
   Location,
@@ -28,3 +36,16 @@ export {
   type ThemeName,
 } from './theme'
 export { BOOK_CSP, injectCSP, isHTMLType } from './csp'
+export {
+  MAX_SENTENCE,
+  markNames,
+  provideTTS,
+  segmentFractions,
+  speakable,
+  splitPoints,
+  startIndex,
+  type TTSBatch,
+  type TTSModules,
+  type TTSRequest,
+  type TTSSegment,
+} from './tts'

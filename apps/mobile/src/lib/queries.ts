@@ -42,9 +42,10 @@ export class MissingBookError extends Error {
   }
 }
 
-export function useBook(id: string) {
+export function useBook(id: string, enabled = true) {
   return useQuery({
     queryKey: keys.book(id),
+    enabled: enabled && !!id,
     queryFn: async (): Promise<LocalBook> => {
       const b = lib().book(id)
       if (!b) throw new MissingBookError(id)

@@ -1,0 +1,89 @@
+// 听书: the built-in offline TTS engine (sherpa-onnx, Apache-2.0) and the
+// player around it. See apps/mobile/modules/qingjian-tts/index.ts.
+import java.security.MessageDigest
+
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.github.bishuan.qingjian'
+version = '1.0.0'
+
+// sherpa-onnx's official Android AAR from its GitHub release, pinned and
+// checked. The onnxruntime-static build: one JNI library per ABI. It is kept
+// in a local Maven repository (maven/, git-ignored) that the App's
+// repositories include (plugins/with-tts.js). QJ_SHERPA_AAR_URL points at a
+// mirror of the same file; the checksum still has to match.
+def sherpa = [
+  version: '2.0.4',
+  name   : 'sherpa-onnx-static-link-onnxruntime',
+  sha256 : '0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087',
+]
+def sherpaDir = new File(projectDir, "maven/com/k2fsa/${sherpa.name}/${sherpa.version}")
+def sherpaAar = new File(sherpaDir, "${sherpa.name}-${sherpa.version}.aar")
+def sha256Of = { File f ->
+  def md = MessageDigest.getInstance('SHA-256')
+  f.withInputStream { input ->
+    byte[] buf = new byte[1 << 16]
+    int n
+    while ((n = input.read(buf)) > 0) md.update(buf, 0, n)
+  }
+  md.digest().encodeHex().toString()
+}
+if (!sherpaAar.isFile() || sha256Of(sherpaAar) != sherpa.sha256) {
+  sherpaDir.mkdirs()
+  def url = System.getenv('QJ_SHERPA_AAR_URL') ?:
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpa.version}/${sherpa.name}-${sherpa.version}.aar"
+  logger.lifecycle("qingjian-tts: downloading ${url}")
+  def tmp = new File(sherpaDir, "${sherpaAar.name}.tmp")
+  def attempt = 0
+  while (true) {
+    try {
+      def conn = new URL(url).openConnection()
+      conn.connectTimeout = 30000
+      conn.readTimeout = 60000
+      conn.inputStream.withStream { input -> tmp.withOutputStream { out -> out << input } }
+      break
+    } catch (IOException e) {
+      if (++attempt >= 3) throw e
+      logger.warn("qingjian-tts: download failed (${e}), retrying")
+      sleep(3000 * attempt)
+    }
+  }
+  def got = sha256Of(tmp)
+  if (got != sherpa.sha256) {
+    tmp.delete()
+    throw new GradleException("qingjian-tts: ${url} has sha256 ${got}, expected ${sherpa.sha256}")
+  }
+  sherpaAar.delete()
+  tmp.renameTo(sherpaAar)
+}
+new File(sherpaDir, "${sherpa.name}-${sherpa.version}.pom").text = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.k2fsa</groupId>
+  <artifactId>${sherpa.name}</artifactId>
+  <version>${sherpa.version}</version>
+  <packaging>aar</packaging>
+</project>
+"""
+
+android {
+  namespace 'io.github.bishuan.qingjian.tts'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+  testOptions {
+    unitTests.returnDefaultValues = true
+  }
+}
+
+dependencies {
+  implementation "com.k2fsa:${sherpa.name}:${sherpa.version}@aar"
+  // bzip2 + tar for the voice packs (Apache-2.0).
+  implementation 'org.apache.commons:commons-compress:1.28.0'
+  testImplementation 'junit:junit:4.13.2'
+}

@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- 听书 keeps reading in the background and on the lock screen (PRD F-TT-07). -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- Voice packs are downloaded on demand. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application>
+    <service
+      android:name="io.github.bishuan.qingjian.tts.TtsService"
+      android:exported="false"
+      android:foregroundServiceType="mediaPlayback" />
+  </application>
+</manifest>

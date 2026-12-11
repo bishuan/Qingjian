@@ -3,6 +3,7 @@
 const { withAppBuildGradle } = require('expo/config-plugins')
 const pkg = require('./package.json')
 const withAndroidAssets = require('./plugins/with-android-assets')
+const withTts = require('./plugins/with-tts')
 
 const BRAND = '../../assets/brand'
 
@@ -105,12 +106,17 @@ const config = {
           // The optional sync server usually lives on plain HTTP in the LAN.
           usesCleartextTraffic: true,
           buildArchs: ['armeabi-v7a', 'arm64-v8a', 'x86_64'],
+          // Native libraries compressed in the APK (smaller download, extracted
+          // on install): the built-in TTS engine is ~26–30 MB per ABI unpacked.
+          useLegacyPackaging: true,
         },
       },
     ],
     withReleaseSigning,
     // The offline reading page and pdf.js data (scripts/generate.mjs).
     withAndroidAssets,
+    // 听书: the sherpa-onnx AAR repository and ABIs (modules/qingjian-tts).
+    withTts,
   ],
   experiments: { typedRoutes: false },
 }

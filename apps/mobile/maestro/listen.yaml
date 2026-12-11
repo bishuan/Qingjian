@@ -1,0 +1,134 @@
+# Android E2E, part 6 — airplane mode: 听书 from the shelf, the player, the
+# sentence highlighted in the book, next sentence, the mini player, pause.
+# No voice pack is downloaded: scripts/android-e2e.sh creates
+# files/tts/FAKE_ENGINE, which makes the player read every sentence with a
+# silent stand-in engine (Engines.kt FakeEngine) through the same audio path.
+appId: io.github.bishuan.qingjian
+---
+# Starts from wherever the previous flow left the App: back to the shelf,
+# all books.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: tab-shelf
+    timeout: 30000
+- tapOn:
+    id: tab-shelf
+- scrollUntilVisible:
+    element:
+      id: filter-all
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: filter-all
+# Open the novel once so it is the book to continue (the hero card with 听书).
+- tapOn:
+    id: filter-novel
+- tapOn:
+    id: book-呐喊（选）
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- tapOn:
+    point: 50%,50%
+- extendedWaitUntil:
+    visible:
+      id: reader-back
+    timeout: 10000
+- tapOn:
+    id: reader-back
+- scrollUntilVisible:
+    element:
+      id: shelf-listen
+    direction: UP
+    timeout: 20000
+- takeScreenshot: 60-shelf-listen
+# 听书: the book opens where it was left and the player comes up, reading.
+- tapOn:
+    id: shelf-listen
+- extendedWaitUntil:
+    visible:
+      id: listen
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 正在朗读
+    timeout: 30000
+- assertVisible:
+    id: listen-title
+    text: ".*呐喊.*"
+- assertVisible:
+    id: listen-sentence
+    text: ".+"
+- extendedWaitUntil:
+    visible:
+      id: listen-position
+      text: "[0-9]+ / [0-9]+"
+    timeout: 10000
+- takeScreenshot: 61-listen-playing
+# 下一句: the position moves past the first sentence.
+- tapOn:
+    id: listen-next
+- extendedWaitUntil:
+    visible:
+      id: listen-position
+      text: "([2-9]|[1-9][0-9]+) / [0-9]+"
+    timeout: 10000
+- assertVisible:
+    id: listen-state
+    text: 正在朗读
+- takeScreenshot: 62-listen-next
+# Back to the book: the sentence being read is highlighted there (the page
+# reports it shown) and the mini player sits above the footer.
+- tapOn:
+    id: listen-reader
+- extendedWaitUntil:
+    visible:
+      id: reader-tts-marked
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: tts-mini
+    timeout: 10000
+- assertVisible:
+    id: tts-mini-text
+    text: ".+"
+- takeScreenshot: 63-reader-listening
+# The mini player also shows on the shelf (the reader menu hides it while open).
+- tapOn:
+    point: 50%,40%
+- extendedWaitUntil:
+    visible:
+      id: reader-back
+    timeout: 10000
+- tapOn:
+    id: reader-back
+- extendedWaitUntil:
+    visible:
+      id: tts-mini
+    timeout: 15000
+- takeScreenshot: 64-shelf-mini-player
+# 暂停 from the mini player; the player says so.
+- tapOn:
+    id: tts-mini-toggle
+- tapOn:
+    id: tts-mini
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 已暂停
+    timeout: 15000
+- takeScreenshot: 65-listen-paused
+# 关闭听书: the session ends, no mini player left behind.
+- tapOn:
+    id: listen-stop
+- extendedWaitUntil:
+    notVisible:
+      id: tts-mini
+    timeout: 15000
+- tapOn:
+    id: tab-shelf

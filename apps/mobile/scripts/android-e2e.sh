@@ -7,13 +7,17 @@
 #                                empty shelf, import offers the system picker,
 #                                sync is optional in Settings
 #   2. (adb) the fixture books are pushed into the App's private import inbox
-#   3. airplane mode, four flows on the same install, each starting from the
+#   3. airplane mode, five flows on the same install, each starting from the
 #      shelf so a failure in one still lets the others report:
 #      maestro/walkthrough.yaml  on-device import (RAR refused), the shelf
 #      maestro/reader.yaml       novel reader, resume, highlight + note + idea,
 #                                notes and ideas tabs
 #      maestro/formats.yaml      TXT, PDF, comics, details and delete
 #      maestro/relaunch.yaml     kill and relaunch keeps everything; settings
+#      maestro/listen.yaml       听书 from the shelf: player, highlight in the
+#                                book, next sentence, mini player, pause (no
+#                                voice pack is downloaded: files/tts/FAKE_ENGINE
+#                                makes the player use a silent stand-in engine)
 #   4. maestro/ai.yaml           network back on: AI 助读 straight from the
 #                                phone to a fake OpenAI-compatible server on
 #                                the host (scripts/fake-openai.mjs, 10.0.2.2),
@@ -115,6 +119,10 @@ push_inbox() {
   local data="/data/data/$PKG" owner ctx
   adb shell am force-stop "$PKG"
   adb shell mkdir -p "$data/files/inbox"
+  # 听书 (maestro/listen.yaml) without any voice pack: the player reads every
+  # sentence with a silent stand-in engine (Engines.kt FakeEngine) instead.
+  adb shell mkdir -p "$data/files/tts"
+  adb shell touch "$data/files/tts/FAKE_ENGINE"
   local books=(
     "$ROOT/examples/library/小说/呐喊（选）.epub"
     "$ROOT/examples/library/小说/《背影》朱自清.txt"
@@ -210,6 +218,7 @@ run_flow walkthrough
 run_flow reader
 run_flow formats
 run_flow relaunch
+run_flow listen
 
 # 4: the optional sync, with the network back.
 airplane off
