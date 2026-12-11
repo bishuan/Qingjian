@@ -41,6 +41,13 @@ env:
 - tapOn:
     id: ai-model
 - inputText: ${AI_MODEL}
+# The 接口类型 row pushed the key field under the keyboard (CI run 48774855549).
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: ai-key
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: ai-key
 - inputText: ${AI_KEY}

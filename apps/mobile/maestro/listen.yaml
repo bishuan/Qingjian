@@ -84,6 +84,11 @@ appId: io.github.bishuan.qingjian
 - takeScreenshot: 62-listen-next
 # Back to the book: the sentence being read is highlighted there (the page
 # reports it shown) and the mini player sits above the footer.
+- scrollUntilVisible:
+    element:
+      id: listen-reader
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: listen-reader
 - extendedWaitUntil:
@@ -124,6 +129,11 @@ appId: io.github.bishuan.qingjian
     timeout: 15000
 - takeScreenshot: 65-listen-paused
 # 关闭听书: the session ends, no mini player left behind.
+- scrollUntilVisible:
+    element:
+      id: listen-stop
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: listen-stop
 - extendedWaitUntil:
