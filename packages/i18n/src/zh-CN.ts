@@ -349,6 +349,7 @@ export const zhCN = {
     syncLast: '上次同步：{{time}}',
     syncNever: '还没有同步过',
     syncResult: '已上传 {{up}} 项，下载 {{down}} 项',
+    syncLinked: '，按文件内容关联了 {{count}} 本手机上导入的书',
     syncFailed: '同步失败：{{detail}}',
     syncScope: '阅读进度和划线只同步从服务器下载的书；灵感全部同步。',
     serverLibrary: '服务器书库',

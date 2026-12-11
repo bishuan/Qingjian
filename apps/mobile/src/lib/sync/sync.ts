@@ -2,8 +2,11 @@
  * Optional sync with a self-hosted Qingjian server (F-ST-04). The phone's
  * library stays the source of truth; a sync run merges, last writer wins:
  *
- * - reading progress and highlights / notes of the books that came from
- *   this server (local books carry the server's book id);
+ * - reading progress and highlights / notes of the books on both sides:
+ *   books downloaded from this server carry its book id, and books imported
+ *   on the phone are linked to the server's copy of the same file by content
+ *   hash (SHA-256 of the original file, as the server's scanner and upload
+ *   compute it) before anything else;
  * - all ideas (an idea's source book is mapped between the two ids when the
  *   book is on both sides).
  *
@@ -28,13 +31,51 @@ export interface SyncServer {
   ideas(): Promise<Idea[]>
   saveIdea(i: IdeaInput & { id: string }): Promise<void>
   deleteIdea(id: string): Promise<void>
+  /**
+   * The server's book id for each of these content hashes it has (an older
+   * server without POST /api/books/match answers an empty map).
+   */
+  matchBooks(hashes: string[]): Promise<Map<string, string>>
 }
+
+/** Hashes per match request (the server takes up to 500). */
+export const MATCH_BATCH = 200
 
 export interface SyncResult {
   up: number
   down: number
   /** Linked books the server no longer has. */
   missing: number
+  /** Books imported on the phone that were linked to the same file on the server in this run. */
+  linked: number
+}
+
+/**
+ * Links phone-imported books (no server id yet) to the server's book with the
+ * same content hash. Books already linked, even to another server, are left
+ * alone: their notes carry sync state for that link.
+ */
+export async function linkByHash(lib: Library, server: SyncServer, serverUrl: string): Promise<number> {
+  const taken = new Set(
+    lib
+      .books()
+      .filter((b) => b.serverId && b.serverUrl === serverUrl)
+      .map((b) => b.serverId!),
+  )
+  const unlinked = lib.books().filter((b) => !b.serverId && /^[0-9a-f]{64}$/i.test(b.hash))
+  let linked = 0
+  for (let i = 0; i < unlinked.length; i += MATCH_BATCH) {
+    const batch = unlinked.slice(i, i + MATCH_BATCH)
+    const found = await server.matchBooks(batch.map((b) => b.hash.toLowerCase()))
+    for (const b of batch) {
+      const sid = found.get(b.hash.toLowerCase())
+      if (!sid || taken.has(sid)) continue
+      lib.updateBook(b.id, { serverId: sid, serverUrl })
+      taken.add(sid)
+      linked++
+    }
+  }
+  return linked
 }
 
 export async function runSync(
@@ -43,7 +84,8 @@ export async function runSync(
   serverUrl: string,
   deviceId: string,
 ): Promise<SyncResult> {
-  const res: SyncResult = { up: 0, down: 0, missing: 0 }
+  const res: SyncResult = { up: 0, down: 0, missing: 0, linked: 0 }
+  res.linked = await linkByHash(lib, server, serverUrl)
   const linked = lib.books().filter((b) => b.serverId && b.serverUrl === serverUrl)
   const toServer = new Map(linked.map((b) => [b.id, b.serverId!]))
   const toLocal = new Map(linked.map((b) => [b.serverId!, b.id]))

@@ -59,6 +59,13 @@ class FakeServer implements SyncServer {
   async deleteIdea(id: string) {
     this.ideaRows.delete(id)
   }
+  /** Content hash → book id, as the scanner / upload stored them. */
+  hashes = new Map<string, string>()
+  matchCalls: string[][] = []
+  async matchBooks(hashes: string[]) {
+    this.matchCalls.push(hashes)
+    return new Map(hashes.filter((h) => this.hashes.has(h)).map((h) => [h, this.hashes.get(h)!]))
+  }
 }
 
 const newBook = (p: Partial<NewBook>): NewBook => ({
@@ -125,7 +132,7 @@ describe('runSync', () => {
     await server.saveIdea({ id: 'i2', kind: 'text', body: 'from web', updatedAt: 950 })
 
     const first = await runSync(lib, server, URL, 'phone')
-    expect(first).toEqual({ up: 3, down: 2, missing: 0 })
+    expect(first).toEqual({ up: 3, down: 2, missing: 0, linked: 0 })
     expect(server.progressBy.get('s1')?.locator).toBe('cfi-phone')
     expect(server.ideaRows.get('i1')).toMatchObject({ bookId: 's1', locator: 'cfi1' })
     expect(
@@ -142,7 +149,7 @@ describe('runSync', () => {
     ).toEqual(['from phone', 'from web'])
 
     // Nothing changed: nothing moves.
-    expect(await runSync(lib, server, URL, 'phone')).toEqual({ up: 0, down: 0, missing: 0 })
+    expect(await runSync(lib, server, URL, 'phone')).toEqual({ up: 0, down: 0, missing: 0, linked: 0 })
 
     // The web reads further and deletes n1; the phone edits n2 later than anyone.
     server.progressBy.set('s1', {
@@ -158,7 +165,7 @@ describe('runSync', () => {
     lib.deleteIdea('i2')
 
     const third = await runSync(lib, server, URL, 'phone')
-    expect(third).toEqual({ up: 2, down: 2, missing: 0 })
+    expect(third).toEqual({ up: 2, down: 2, missing: 0, linked: 0 })
     expect(lib.progress(linked.id)?.locator).toBe('cfi-web')
     expect(lib.annotations({ bookId: linked.id }).map((a) => a.id)).toEqual(['n2'])
     expect(server.notes.get('n2')?.body).toBe('phone wins')
@@ -171,6 +178,76 @@ describe('runSync', () => {
     server.books.clear()
     const { lib } = phone(1000)
     lib.addBook(newBook({ hash: 'a', serverId: 's1', serverUrl: URL }))
-    expect(await runSync(lib, server, URL, 'p')).toEqual({ up: 0, down: 0, missing: 1 })
+    expect(await runSync(lib, server, URL, 'p')).toEqual({ up: 0, down: 0, missing: 1, linked: 0 })
+  })
+
+  it('links a book imported on the phone to the same file on the server by content hash', async () => {
+    const server = new FakeServer()
+    const H = 'ab'.repeat(32)
+    server.books.add('s7')
+    server.hashes.set(H, 's7')
+    const { lib } = phone(1000)
+    // Imported on the phone (hash in upper case from an older import), with a highlight and progress.
+    const local = lib.addBook(newBook({ hash: H.toUpperCase() }))
+    const other = lib.addBook(newBook({ hash: 'cd'.repeat(32) })) // not on the server
+    const elsewhere = lib.addBook(
+      newBook({ hash: 'ef'.repeat(32), serverId: 'x1', serverUrl: 'http://old:8080' }),
+    )
+    server.hashes.set('ef'.repeat(32), 's8')
+    lib.saveAnnotation(local.id, {
+      id: 'h1',
+      kind: 'highlight',
+      color: 'amber',
+      locator: 'cfi9',
+      updatedAt: 1000,
+    })
+    lib.saveProgress(local.id, {
+      locator: 'cfi9',
+      percent: 0.4,
+      chapter: '三',
+      deviceId: 'p',
+      readSeconds: 5,
+      day: '2026-12-12',
+      updatedAt: 1000,
+    })
+    // The web already highlighted something in the same book.
+    await server.saveAnnotation('s7', {
+      id: 'w1',
+      kind: 'note',
+      color: 'teal',
+      locator: 'cfi2',
+      body: 'web',
+      updatedAt: 900,
+    })
+
+    const res = await runSync(lib, server, URL, 'phone')
+    expect(res).toEqual({ up: 2, down: 1, missing: 0, linked: 1 })
+    expect(lib.book(local.id)).toMatchObject({ serverId: 's7', serverUrl: URL })
+    expect(lib.book(other.id)?.serverId).toBeNull()
+    // Linked to another server: its notes carry that link's sync state, so it is not relinked.
+    expect(lib.book(elsewhere.id)?.serverId).toBe('x1')
+    expect(server.matchCalls.flat().sort()).toEqual([H, 'cd'.repeat(32)].sort())
+    expect(server.notes.get('h1')).toMatchObject({ bookId: 's7', locator: 'cfi9' })
+    expect(server.progressBy.get('s7')?.locator).toBe('cfi9')
+    expect(
+      lib
+        .annotations({ bookId: local.id })
+        .map((a) => a.id)
+        .sort(),
+    ).toEqual(['h1', 'w1'])
+
+    // Linked once: the next run does not ask again for it.
+    server.matchCalls = []
+    expect(await runSync(lib, server, URL, 'phone')).toEqual({ up: 0, down: 0, missing: 0, linked: 0 })
+    expect(server.matchCalls.flat()).toEqual(['cd'.repeat(32)])
+  })
+
+  it('links nothing when the server has no match endpoint', async () => {
+    const server = new FakeServer()
+    server.matchBooks = async () => new Map()
+    const { lib } = phone(1000)
+    const b = lib.addBook(newBook({ hash: 'ab'.repeat(32) }))
+    expect(await runSync(lib, server, URL, 'p')).toEqual({ up: 0, down: 0, missing: 0, linked: 0 })
+    expect(lib.book(b.id)?.serverId).toBeNull()
   })
 })

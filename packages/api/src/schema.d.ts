@@ -377,6 +377,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/books/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find books by content hash
+         * @description Which of the given files are on the shelf, by the SHA-256 of their content (the hash the scanner and the upload compute over the original file). The Android app links books it imported itself to the same book here, so their highlights, notes and progress sync. Books whose file is missing are not matched.
+         */
+        post: operations["matchBooks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/books/upload": {
         parameters: {
             query?: never;
@@ -907,6 +927,21 @@ export interface components {
             readonly $schema?: string;
             bookmarks: components["schemas"]["Bookmark"][];
         };
+        BookMatch: {
+            bookId: string;
+            /** @description Lowercase hex SHA-256 of the book file, as asked */
+            hash: string;
+        };
+        BookMatchOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/BookMatchOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description One entry per known hash; unknown and malformed hashes are left out */
+            matches: components["schemas"]["BookMatch"][];
+        };
         BooksOutputBody: {
             /**
              * Format: uri
@@ -1138,6 +1173,16 @@ export interface components {
             /** @description Username */
             name: string;
             password: string;
+        };
+        MatchBooksRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/MatchBooksRequest.json
+             */
+            readonly $schema?: string;
+            /** @description Hex SHA-256 of book files (case-insensitive); a phone library sends them in batches */
+            hashes: string[];
         };
         MeOutputBody: {
             /**
@@ -2308,6 +2353,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProgressView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    matchBooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchBooksRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookMatchOutputBody"];
                 };
             };
             /** @description Error */

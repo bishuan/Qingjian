@@ -50,6 +50,16 @@ export function apiSyncServer(api: Client): SyncServer {
     async deleteIdea(id) {
       await unwrap(api.DELETE('/api/ideas/{id}', { params: { path: { id } } })).catch(ignore404)
     },
+    async matchBooks(hashes) {
+      try {
+        const { matches } = await unwrap(api.POST('/api/books/match', { body: { hashes } }))
+        return new Map(matches.map((m) => [m.hash, m.bookId]))
+      } catch (e) {
+        // A server older than v0.2.3 has no match endpoint: nothing is linked.
+        if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return new Map()
+        throw e
+      }
+    },
   }
 }
 

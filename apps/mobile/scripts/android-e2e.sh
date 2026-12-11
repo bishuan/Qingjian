@@ -25,7 +25,9 @@
 #   5. maestro/sync.yaml         network still on: connect the optional sync
 #                                server (a Qingjian server on the host, reached
 #                                as 10.0.2.2), sync the idea, download a book
-#   6. the server is asked (curl) whether the idea really arrived
+#   6. the server is asked (curl) whether the idea really arrived, and whether
+#      the highlights of 呐喊（选） (imported on the phone, the same file as in
+#      the server's library) reached the server's copy (linked by hash)
 #
 # Screenshots, Maestro reports and logcat go to $OUT; the run fails on any
 # flow failure and on any JavaScript error or crash in the log (nothing is
@@ -270,6 +272,24 @@ if curl -sf -o /dev/null "$SERVER/api/health"; then
     echo "::error::the idea written on the phone is not on the sync server"
     status=1
     failed+=("sync-check")
+  fi
+  # 6: 呐喊（选） was imported on the phone (the inbox), not downloaded: sync
+  # linked it to the server's copy by content hash, so the highlight and the
+  # note from reader.yaml are on the server under the server's book.
+  if [[ -n "$token" ]] && curl -sf -H "Authorization: Bearer $token" -o "$OUT/server-annotations.json" \
+    "$SERVER/api/annotations" && python3 - "$OUT/server-annotations.json" <<'PY'; then
+import json, sys
+notes = json.load(open(sys.argv[1], encoding='utf-8'))['annotations']
+mine = [a for a in notes if a.get('bookTitle') == '呐喊（选）']
+assert mine, f'no annotation of 呐喊（选） on the server: {[a.get("bookTitle") for a in notes]}'
+assert any(a['kind'] in ('highlight', 'note') for a in mine), [a['kind'] for a in mine]
+print(f'[android-e2e] {len(mine)} annotations of the phone-imported 呐喊（选） reached the server')
+PY
+    :
+  else
+    echo "::error::highlights of the book imported on the phone did not reach the server's copy"
+    status=1
+    failed+=("sync-hash-link")
   fi
 elif [[ "$SYNC" == required ]]; then
   echo "::error::the sync server ($SERVER) is not running"

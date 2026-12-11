@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bishuan/Qingjian/server/internal/files"
@@ -116,6 +117,33 @@ type BooksOutput struct {
 // BookOutput wraps one book.
 type BookOutput struct{ Body BookDetail }
 
+// BookMatch pairs a content hash with the book that has it.
+type BookMatch struct {
+	Hash   string `json:"hash" doc:"Lowercase hex SHA-256 of the book file, as asked"`
+	BookID string `json:"bookId"`
+}
+
+// BookMatchOutput lists the hashes that are on the shelf.
+type BookMatchOutput struct {
+	Body struct {
+		Matches []BookMatch `json:"matches" doc:"One entry per known hash; unknown and malformed hashes are left out"`
+	}
+}
+
+// normHash returns a lowercase 64-digit hex SHA-256, or "" for anything else.
+func normHash(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if len(s) != 64 {
+		return ""
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return ""
+		}
+	}
+	return s
+}
+
 func (h *handlers) loadBook(ctx context.Context, id string) (*store.Book, error) {
 	b, err := h.d.Store.BookByID(ctx, id)
 	if err != nil {
@@ -198,6 +226,40 @@ func (h *handlers) registerBooks(a huma.API) {
 				out.Body.Books = append(out.Body.Books, h.toBook(&bs[i]))
 			}
 			out.Body.Counts = counts
+			return out, nil
+		})
+
+	huma.Register(a, huma.Operation{OperationID: "matchBooks", Method: http.MethodPost, Path: "/api/books/match",
+		Summary: "Find books by content hash",
+		Description: "Which of the given files are on the shelf, by the SHA-256 of their content (the hash the scanner and the upload " +
+			"compute over the original file). The Android app links books it imported itself to the same book here, so their " +
+			"highlights, notes and progress sync. Books whose file is missing are not matched.",
+		Tags: tags, Security: secUser},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Hashes []string `json:"hashes" maxItems:"500" doc:"Hex SHA-256 of book files (case-insensitive); a phone library sends them in batches"`
+			}
+		}) (*BookMatchOutput, error) {
+			out := &BookMatchOutput{}
+			out.Body.Matches = []BookMatch{}
+			seen := map[string]bool{}
+			for _, raw := range in.Body.Hashes {
+				hash := normHash(raw)
+				if hash == "" || seen[hash] {
+					continue
+				}
+				seen[hash] = true
+				b, err := h.d.Store.BookByHash(ctx, hash)
+				if errors.Is(err, store.ErrNotFound) {
+					continue
+				}
+				if err != nil {
+					return nil, internal(h.d, err)
+				}
+				if !b.Missing {
+					out.Body.Matches = append(out.Body.Matches, BookMatch{Hash: hash, BookID: b.ID})
+				}
+			}
 			return out, nil
 		})
 

@@ -372,6 +372,7 @@ export const en: Messages = {
     syncLast: 'Last sync: {{time}}',
     syncNever: 'Not synced yet',
     syncResult: '{{up}} sent, {{down}} received',
+    syncLinked: '; {{count}} books imported on the phone matched by file content',
     syncFailed: 'Sync failed: {{detail}}',
     syncScope: 'Progress and highlights sync for books downloaded from the server; all ideas sync.',
     serverLibrary: 'Server library',

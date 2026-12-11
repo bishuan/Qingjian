@@ -64,7 +64,8 @@ export default function SyncScreen() {
     : error
       ? t('mobile.syncFailed', { detail: error })
       : result
-        ? t('mobile.syncResult', { up: result.up, down: result.down })
+        ? t('mobile.syncResult', { up: result.up, down: result.down }) +
+          (result.linked ? t('mobile.syncLinked', { count: result.linked }) : '')
         : last
           ? t('mobile.syncLast', { time: timeLabel(last, t) })
           : t('mobile.syncNever')

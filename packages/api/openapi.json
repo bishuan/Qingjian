@@ -702,6 +702,48 @@
         ],
         "type": "object"
       },
+      "BookMatch": {
+        "additionalProperties": false,
+        "properties": {
+          "bookId": {
+            "type": "string"
+          },
+          "hash": {
+            "description": "Lowercase hex SHA-256 of the book file, as asked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "bookId"
+        ],
+        "type": "object"
+      },
+      "BookMatchOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/BookMatchOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "matches": {
+            "description": "One entry per known hash; unknown and malformed hashes are left out",
+            "items": {
+              "$ref": "#/components/schemas/BookMatch"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "matches"
+        ],
+        "type": "object"
+      },
       "Bookmark": {
         "additionalProperties": false,
         "properties": {
@@ -1313,6 +1355,32 @@
         "required": [
           "name",
           "password"
+        ],
+        "type": "object"
+      },
+      "MatchBooksRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/MatchBooksRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "hashes": {
+            "description": "Hex SHA-256 of book files (case-insensitive); a phone library sends them in batches",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
+          }
+        },
+        "required": [
+          "hashes"
         ],
         "type": "object"
       },
@@ -2661,6 +2729,56 @@
           }
         ],
         "summary": "List the shelf",
+        "tags": [
+          "books"
+        ]
+      }
+    },
+    "/api/books/match": {
+      "post": {
+        "description": "Which of the given files are on the shelf, by the SHA-256 of their content (the hash the scanner and the upload compute over the original file). The Android app links books it imported itself to the same book here, so their highlights, notes and progress sync. Books whose file is missing are not matched.",
+        "operationId": "matchBooks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchBooksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookMatchOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Find books by content hash",
         "tags": [
           "books"
         ]
