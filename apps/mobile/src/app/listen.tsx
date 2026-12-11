@@ -1,5 +1,5 @@
 import { router } from 'expo-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -28,11 +28,19 @@ import {
   useTts,
   voices,
 } from '../lib/tts/session'
+import {
+  CARD_CHROME,
+  GAP,
+  TITLE_HEIGHT,
+  lineHeightOf,
+  playerLayout,
+  sentenceFontSize,
+} from '../lib/tts/layout'
 import { radius, type, usePalette } from '../theme'
 
 /**
  * 播放页 (PRD F-TT-02, DRD §7.5): the cover in the middle, the sentence being
- * read in a white card, a waveform for the chapter (played part in the
+ * read in a white card of one fixed height, a waveform for the chapter (played part in the
  * primary colour, breathing while the next sentence is prepared), previous /
  * play-pause / next, speed, voice and the sleep timer.
  */
@@ -65,6 +73,18 @@ export default function ListenScreen() {
   const sentence = items[index]
   const playing = state === 'playing' || state === 'loading'
   const progress = chapterProgress(items, index)
+  const [area, setArea] = useState({ width: 0, height: 0 })
+  const layout = playerLayout(area.height)
+  // The text box inside the card: the screen's padding and the card's own.
+  const fontSize = sentenceFontSize(
+    sentence?.text ?? '',
+    Math.max(0, area.width - 40 - 32),
+    layout.card - CARD_CHROME,
+  )
+  const sentenceScroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  useEffect(() => {
+    sentenceScroll.current?.scrollTo({ y: 0, animated: false })
+  }, [index])
   const timerText =
     sleep === 'chapter'
       ? t('tts.timerChapterOn')
@@ -89,14 +109,32 @@ export default function ListenScreen() {
         <Text style={[type.title2, { color: p.text1, flex: 1, textAlign: 'center' }]}>{t('tts.title')}</Text>
         <View style={styles.iconBtn} />
       </View>
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 24 }]}>
-        <View style={styles.cover}>
-          {local ? <Cover book={local} width={168} /> : <View style={{ height: 252 }} />}
-        </View>
-        <View style={{ alignItems: 'center', gap: 2 }}>
+      {/* The upper part takes whatever height the controls leave: the cover
+          shrinks (or goes) on a short screen, and the sentence card keeps one
+          height for every sentence, so nothing below it ever moves. */}
+      <View
+        style={styles.top}
+        onLayout={(e) => {
+          const { width, height } = e.nativeEvent.layout
+          setArea((a) =>
+            Math.abs(a.width - width) < 1 && Math.abs(a.height - height) < 1 ? a : { width, height },
+          )
+        }}
+        testID="listen-top"
+      >
+        {layout.cover ? (
+          <View style={styles.cover}>
+            {local ? (
+              <Cover book={local} width={layout.cover} />
+            ) : (
+              <View style={{ height: Math.round(layout.cover * 1.5) }} />
+            )}
+          </View>
+        ) : null}
+        <View style={styles.titles}>
           <Text
             style={[type.title2, { color: p.text1, textAlign: 'center' }]}
-            numberOfLines={2}
+            numberOfLines={1}
             testID="listen-title"
           >
             {book?.title ?? ''}
@@ -106,11 +144,29 @@ export default function ListenScreen() {
           </Text>
         </View>
 
-        {/* The sentence being read, whole, on a white card (DRD §7.5.1). */}
-        <View style={[styles.card, { backgroundColor: p.dark ? '#26272A' : '#FFFFFF', borderColor: p.line }]}>
-          <Text style={[styles.sentence, { color: p.text1 }]} testID="listen-sentence">
-            {sentence?.text ?? ''}
-          </Text>
+        {/* The sentence being read, whole, on a white card (DRD §7.5.1): a
+            long one gets smaller type, and scrolls inside the card if even
+            that is not enough. */}
+        <View
+          style={[
+            styles.card,
+            { height: layout.card, backgroundColor: p.dark ? '#26272A' : '#FFFFFF', borderColor: p.line },
+          ]}
+          testID="listen-card"
+        >
+          <ScrollView
+            ref={sentenceScroll}
+            style={{ flex: 1 }}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled
+          >
+            <Text
+              style={[styles.sentence, { color: p.text1, fontSize, lineHeight: lineHeightOf(fontSize) }]}
+              testID="listen-sentence"
+            >
+              {sentence?.text ?? ''}
+            </Text>
+          </ScrollView>
           <View style={styles.cardFoot}>
             <Text style={[type.caption, { color: p.text3 }]} testID="listen-state">
               {t(`tts.states.${state}`)}
@@ -120,7 +176,10 @@ export default function ListenScreen() {
             </Text>
           </View>
         </View>
+      </View>
 
+      {/* The controls keep their place at the bottom, above the gesture bar. */}
+      <View style={[styles.bottom, { paddingBottom: insets.bottom + 8 }]} testID="listen-controls">
         <Waveform seed={book?.id ?? ''} progress={progress} breathing={state === 'loading'} />
 
         <View style={styles.controls}>
@@ -153,33 +212,34 @@ export default function ListenScreen() {
           />
         </View>
 
-        <View style={{ gap: 8 }}>
+        <View style={styles.speedRow}>
           <Text style={[type.footnote, { color: p.text2 }]}>{t('tts.speed')}</Text>
-          <Segmented<string>
-            testID="listen-speed"
-            value={String(speed)}
-            onChange={(v) => setSpeed(Number(v))}
-            options={SPEEDS.map((s) => ({ value: String(s), label: speedLabel(s) }))}
-          />
+          <View style={{ flex: 1 }}>
+            <Segmented<string>
+              testID="listen-speed"
+              value={String(speed)}
+              onChange={(v) => setSpeed(Number(v))}
+              options={SPEEDS.map((s) => ({ value: String(s), label: speedLabel(s) }))}
+            />
+          </View>
         </View>
 
-        <Glass style={{ overflow: 'hidden' }}>
-          <SettingRow
+        <View style={styles.settings}>
+          <SettingTile
             icon="volume"
             title={t('tts.voice')}
             value={t(`tts.voices.${voice.label}`)}
             onPress={() => setSheet('voice')}
             testID="listen-voice"
           />
-          <SettingRow
+          <SettingTile
             icon="timer"
             title={t('tts.timer')}
             value={timerText}
             onPress={() => setSheet('timer')}
             testID="listen-timer"
-            last
           />
-        </Glass>
+        </View>
 
         <View style={styles.footer}>
           <Pressable testID="listen-reader" onPress={() => router.back()} hitSlop={8} style={styles.link}>
@@ -199,7 +259,7 @@ export default function ListenScreen() {
             <Text style={[type.callout, { color: p.text2 }]}>{t('tts.close')}</Text>
           </Pressable>
         </View>
-      </ScrollView>
+      </View>
 
       <Sheet
         visible={sheet === 'voice'}
@@ -296,39 +356,41 @@ function Control({
   )
 }
 
-function SettingRow({
+/** Voice or timer: a glass tile, title over its current value. */
+function SettingTile({
   icon,
   title,
   value,
   onPress,
   testID,
-  last,
 }: {
   icon: string
   title: string
   value: string
   onPress(): void
   testID: string
-  last?: boolean
 }) {
   const p = usePalette()
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        { borderBottomColor: p.line, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth },
-        pressed && { backgroundColor: p.fill },
-      ]}
-    >
-      <Icon name={icon} size={20} color={p.text2} />
-      <Text style={[type.body, { color: p.text1, flex: 1 }]}>{title}</Text>
-      <Text style={[type.callout, { color: p.text2 }]} numberOfLines={1} testID={`${testID}-value`}>
-        {value}
-      </Text>
-    </Pressable>
+    <Glass style={styles.tileGlass}>
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={`${title} ${value}`}
+        onPress={onPress}
+        style={({ pressed }) => [styles.tile, pressed && { backgroundColor: p.fill }]}
+      >
+        <Icon name={icon} size={20} color={p.text2} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[type.caption, { color: p.text2 }]} numberOfLines={1}>
+            {title}
+          </Text>
+          <Text style={[type.callout, { color: p.text1 }]} numberOfLines={1} testID={`${testID}-value`}>
+            {value}
+          </Text>
+        </View>
+      </Pressable>
+    </Glass>
   )
 }
 
@@ -424,23 +486,34 @@ function Waveform({ seed, progress, breathing }: { seed: string; progress: numbe
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  body: { paddingHorizontal: 20, gap: 18, paddingTop: 8 },
-  cover: { alignItems: 'center', paddingTop: 4 },
+  top: {
+    flex: 1,
+    minHeight: 0,
+    overflow: 'hidden',
+    paddingHorizontal: 20,
+    justifyContent: 'center',
+    gap: GAP,
+  },
+  cover: { alignItems: 'center' },
+  titles: { height: TITLE_HEIGHT, alignItems: 'center', justifyContent: 'center', gap: 2 },
   card: {
     borderRadius: radius.l,
     borderWidth: StyleSheet.hairlineWidth,
-    padding: 18,
-    gap: 10,
-    minHeight: 112,
+    padding: 16,
+    gap: 8,
   },
-  sentence: { fontSize: 18, lineHeight: 30, fontFamily: 'serif' },
-  cardFoot: { flexDirection: 'row', justifyContent: 'space-between' },
+  sentence: { fontFamily: 'serif' },
+  cardFoot: { flexDirection: 'row', justifyContent: 'space-between', height: 16, alignItems: 'center' },
+  bottom: { paddingHorizontal: 20, paddingTop: 8, gap: 12 },
+  speedRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  settings: { flexDirection: 'row', gap: 12 },
+  tileGlass: { flex: 1, overflow: 'hidden' },
+  tile: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 36 },
   ctl: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center' },
   play: { width: 68, height: 68, borderRadius: 34, alignItems: 'center', justifyContent: 'center' },
   wave: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 40 },
   waveBar: { width: 3, borderRadius: 2 },
-  row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
   choice: {
     minHeight: 52,
     flexDirection: 'row',
@@ -450,5 +523,5 @@ const styles = StyleSheet.create({
   },
   manage: { paddingVertical: 14, paddingHorizontal: 4 },
   footer: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 },
-  link: { minHeight: 44, justifyContent: 'center' },
+  link: { minHeight: 40, justifyContent: 'center' },
 })

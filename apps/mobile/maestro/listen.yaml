@@ -69,6 +69,22 @@ appId: io.github.bishuan.qingjian
       id: listen-position
       text: "[0-9]+ / [0-9]+"
     timeout: 10000
+# The controls sit at the bottom of the screen whatever the sentence: the
+# speed (1.0×), 下一句, voice, timer and the two links are all on screen
+# without scrolling (the page does not scroll at all).
+- assertVisible:
+    id: listen-speed-1
+- assertVisible: "1.0×"
+- assertVisible:
+    id: listen-next
+- assertVisible:
+    id: listen-voice
+- assertVisible:
+    id: listen-timer
+- assertVisible:
+    id: listen-reader
+- assertVisible:
+    id: listen-stop
 - takeScreenshot: 61-listen-playing
 # 下一句: the position moves past the first sentence.
 - tapOn:
@@ -81,14 +97,17 @@ appId: io.github.bishuan.qingjian
 - assertVisible:
     id: listen-state
     text: 正在朗读
+# A different sentence (often longer) moves nothing: the controls are
+# still all on screen.
+- assertVisible:
+    id: listen-speed-1
+- assertVisible:
+    id: listen-next
+- assertVisible:
+    id: listen-reader
 - takeScreenshot: 62-listen-next
 # Back to the book: the sentence being read is highlighted there (the page
 # reports it shown) and the mini player sits above the footer.
-- scrollUntilVisible:
-    element:
-      id: listen-reader
-    direction: DOWN
-    timeout: 10000
 - tapOn:
     id: listen-reader
 - extendedWaitUntil:
@@ -127,13 +146,12 @@ appId: io.github.bishuan.qingjian
       id: listen-state
       text: 已暂停
     timeout: 15000
+- assertVisible:
+    id: listen-speed-1
+- assertVisible:
+    id: listen-stop
 - takeScreenshot: 65-listen-paused
 # 关闭听书: the session ends, no mini player left behind.
-- scrollUntilVisible:
-    element:
-      id: listen-stop
-    direction: DOWN
-    timeout: 10000
 - tapOn:
     id: listen-stop
 - extendedWaitUntil:
