@@ -8,6 +8,7 @@ import { I18nextProvider, useTranslation } from 'react-i18next'
 import { AppState, useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { initI18n, resolveLanguage } from '../lib/i18n'
+import { ImportDialog } from '../components/ImportDialog'
 import { importInbox, useImports } from '../lib/library/importer'
 import { refreshLibrary } from '../lib/queries'
 import { useSession } from '../lib/session'
@@ -71,6 +72,7 @@ export default function RootLayout() {
           <PaletteContext.Provider value={p}>
             <StatusBar style={dark ? 'light' : 'dark'} />
             <Screens p={p} />
+            <ImportDialog />
           </PaletteContext.Provider>
         </QueryClientProvider>
       </I18nextProvider>

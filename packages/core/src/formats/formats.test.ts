@@ -244,6 +244,22 @@ describe('comics', () => {
     expect(err).toBeInstanceOf(BookImportError)
     expect(err.code).toBe('rar')
   })
+  it('refuses Office documents instead of taking their pictures for a comic', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const docx = zipSync({
+      '[Content_Types].xml': strToU8('<Types/>'),
+      'word/document.xml': strToU8('<w:document/>'),
+      'word/media/image1.png': png,
+    })
+    for (const name of ['荒屿-方案.docx', 'no-extension', 'renamed.zip']) {
+      const err = await parse(docx, name).catch((e) => e)
+      expect(err, name).toBeInstanceOf(BookImportError)
+      expect(err.code, name).toBe('document')
+    }
+    const notes = zipSync({ 'readme.md': strToU8('# hi') })
+    const err = await parse(notes, 'archive').catch((e) => e)
+    expect(err.code).toBe('unsupported')
+  })
   it('parses ComicInfo pages and manga direction', () => {
     const ci = parseComicInfo(
       '<ComicInfo><Series>S</Series><Manga>YesAndRightToLeft</Manga><Pages><Page Image="2" Type="FrontCover"/></Pages></ComicInfo>',

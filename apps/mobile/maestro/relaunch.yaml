@@ -37,7 +37,7 @@ env:
     id: shelf-continue-percent
     text: ".*[1-9][0-9]?%"
 - assertNotVisible:
-    id: import-panel
+    id: import-dialog
 - takeScreenshot: 37-relaunch-shelf
 # 继续阅读 is the most recent book with progress: the 日漫 left on page 2 of 3
 # (the webtoon above was only scrolled within its first page, so it stays at 0%).

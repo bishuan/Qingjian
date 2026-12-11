@@ -20,7 +20,7 @@ import { Ambient } from '../../components/Ambient'
 import { BookSheet } from '../../components/BookSheet'
 import { Cover } from '../../components/Cover'
 import { Icon } from '../../components/Icon'
-import { ImportPanel } from '../../components/ImportPanel'
+import { ImportPill } from '../../components/ImportDialog'
 import { Button, Chip, Glass } from '../../components/ui'
 import type { LocalBook } from '../../lib/db/repo'
 import { pickFiles, pickFolder } from '../../lib/library/pick'
@@ -114,7 +114,7 @@ export default function ShelfScreen() {
           <Icon name="plus" size={24} color={p.onPrimary} />
         </Pressable>
       </View>
-      <ImportPanel />
+      <ImportPill />
       {books.length ? (
         <Glass style={styles.search}>
           <Icon name="search" size={18} color={p.text2} />
@@ -253,7 +253,12 @@ export default function ShelfScreen() {
       <BookSheet book={menu} onClose={() => setMenu(null)} onRemove={confirmRemove} />
       <Modal visible={chooser} transparent animationType="fade" onRequestClose={() => setChooser(false)}>
         <Pressable style={styles.scrim} onPress={() => setChooser(false)} testID="import-chooser-scrim">
-          <Glass style={[styles.sheet, { marginBottom: insets.bottom + 12, backgroundColor: p.glassStrong }]}>
+          <View
+            style={[
+              styles.sheet,
+              { marginBottom: insets.bottom + 12, backgroundColor: p.surface, borderColor: p.line },
+            ]}
+          >
             <Text style={[type.footnote, { color: p.text2, textAlign: 'center', padding: 12 }]}>
               {t('mobile.importHint')}
             </Text>
@@ -269,7 +274,7 @@ export default function ShelfScreen() {
               label={t('mobile.importFolder')}
               onPress={() => void choose('folder')}
             />
-          </Glass>
+          </View>
         </Pressable>
       </Modal>
     </View>
@@ -345,8 +350,13 @@ const styles = StyleSheet.create({
   book: { paddingHorizontal: GAP / 2, paddingBottom: 20 },
   empty: { alignItems: 'center', gap: 14, paddingVertical: 56, paddingHorizontal: 24 },
   emptyIcon: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center' },
-  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,.35)', justifyContent: 'flex-end', paddingHorizontal: 12 },
-  sheet: { overflow: 'hidden', borderRadius: radius.xl },
+  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,.5)', justifyContent: 'flex-end', paddingHorizontal: 12 },
+  sheet: {
+    overflow: 'hidden',
+    borderRadius: radius.xl,
+    borderWidth: StyleSheet.hairlineWidth,
+    elevation: 12,
+  },
   sheetRow: {
     minHeight: 52,
     flexDirection: 'row',

@@ -52,16 +52,24 @@ interface ImportState {
   jobs: ImportJob[]
   /** Bumped whenever books were added (the shelf refreshes). */
   version: number
+  /** The import dialog was sent to the background ("后台导入" or back). */
+  minimized: boolean
   add(sources: ImportSource[]): void
+  /** Clears the finished files and closes the dialog. */
   dismiss(): void
+  minimize(): void
+  restore(): void
 }
 
 const sources = new Map<string, ImportSource>()
 let running = false
 
+export const isActive = (j: ImportJob) => j.status === 'queued' || j.status === 'working'
+
 export const useImports = create<ImportState>()((set, get) => ({
   jobs: [],
   version: 0,
+  minimized: false,
   add(list) {
     const jobs = list.map((s) => {
       const id = newId()
@@ -69,13 +77,48 @@ export const useImports = create<ImportState>()((set, get) => ({
       return { id, name: s.name, status: 'queued' as const }
     })
     if (!jobs.length) return
-    set({ jobs: [...get().jobs.filter((j) => j.status === 'queued' || j.status === 'working'), ...jobs] })
+    // A new batch starts a fresh count, unless one is still running.
+    const keep = get().jobs.some(isActive) ? get().jobs : []
+    set({ jobs: [...keep, ...jobs], minimized: false })
     void run()
   },
   dismiss() {
-    set({ jobs: get().jobs.filter((j) => j.status === 'queued' || j.status === 'working') })
+    set({ jobs: get().jobs.filter(isActive), minimized: false })
+  },
+  minimize() {
+    set({ minimized: true })
+  },
+  restore() {
+    set({ minimized: false })
   },
 }))
+
+/** Where a batch stands: counts, and 0..1 across all of its files. */
+export function summarize(jobs: ImportJob[]) {
+  let added = 0
+  let duplicate = 0
+  let failed = 0
+  let fraction = 0
+  for (const j of jobs) {
+    if (j.status === 'done') added++
+    else if (j.status === 'duplicate') duplicate++
+    else if (j.status === 'failed') failed++
+    if (!isActive(j)) fraction += 1
+    else if (j.status === 'working')
+      fraction += j.stage === 'pages' ? 0.2 + 0.7 * (j.progress ?? 0) : j.stage === 'save' ? 0.9 : 0.1
+  }
+  const finished = added + duplicate + failed
+  return {
+    total: jobs.length,
+    finished,
+    added,
+    duplicate,
+    failed,
+    busy: finished < jobs.length,
+    current: jobs.find((j) => j.status === 'working') ?? null,
+    fraction: jobs.length ? fraction / jobs.length : 0,
+  }
+}
 
 const update = (id: string, patch: Partial<ImportJob>) =>
   useImports.setState((s) => ({ jobs: s.jobs.map((j) => (j.id === id ? { ...j, ...patch } : j)) }))

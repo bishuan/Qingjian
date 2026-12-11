@@ -14,7 +14,15 @@ import { parseMOBI } from './mobi'
 import { readZipDirectory, type ReadAt } from './zip'
 
 /** Why an import was refused; the App turns the code into a message. */
-export type ImportErrorCode = 'unsupported' | 'rar' | '7z' | 'damaged' | 'empty' | 'tooLarge'
+export type ImportErrorCode = 'unsupported' | 'document' | 'rar' | '7z' | 'damaged' | 'empty' | 'tooLarge'
+
+/** Office documents: ZIPs (or older binaries) that are not books, whatever their pictures. */
+const DOCUMENT_EXT = /\.(docx?|xlsx?|pptx?|odt|ods|odp|rtf|wps|et|dps|pages|numbers|key)$/i
+
+/** An OOXML (Word / Excel / PowerPoint) or OpenDocument archive. */
+const isDocumentZip = (entries: { name: string }[]) =>
+  entries.some((e) => e.name === '[Content_Types].xml' || /^(word|xl|ppt)\//.test(e.name)) ||
+  (entries.some((e) => e.name === 'mimetype') && entries.some((e) => e.name === 'content.xml'))
 
 export class BookImportError extends Error {
   constructor(
@@ -37,11 +45,15 @@ const MAX_FB2 = 64 << 20
 
 export async function parseBook(read: ReadAt, size: number, fileName: string): Promise<ParsedBook> {
   if (size === 0) throw new BookImportError('empty', 'empty file')
+  if (DOCUMENT_EXT.test(fileName)) throw new BookImportError('document', `office document: ${fileName}`)
   const head = await read(0, Math.min(size, 128))
   let format: BookFormat | null = detectFormat(fileName, head)
   let zip = null
-  if (!format && head[0] === 0x50 && head[1] === 0x4b) {
+  // A ZIP with no telling name: an EPUB, a comic, or something else entirely.
+  const guessed = !format && head[0] === 0x50 && head[1] === 0x4b
+  if (guessed) {
     zip = await readZipDirectory(read, size).catch(() => null)
+    if (zip && isDocumentZip(zip)) throw new BookImportError('document', `office document: ${fileName}`)
     format = zip?.some((e) => e.name === 'META-INF/container.xml') ? 'epub' : 'cbz'
   }
   if (!format) throw new BookImportError('unsupported', `unsupported file: ${fileName}`)
@@ -71,7 +83,13 @@ export async function parseBook(read: ReadAt, size: number, fileName: string): P
         return { meta: finishMeta(emptyMeta('pdf'), fileName) }
       default: {
         if (!isComicFormat(format)) throw new BookImportError('unsupported', `unsupported file: ${fileName}`)
-        const plan = await planComic(read, zip ?? (await readZipDirectory(read, size)))
+        const entries = zip ?? (await readZipDirectory(read, size))
+        if (isDocumentZip(entries)) throw new BookImportError('document', `office document: ${fileName}`)
+        const plan = await planComic(read, entries).catch((e: unknown) => {
+          // A ZIP that was only guessed to be a comic and holds no pictures is not a book.
+          if (guessed) throw new BookImportError('unsupported', `not a book: ${fileName}`)
+          throw e
+        })
         finishMeta(plan.meta, fileName)
         return { meta: plan.meta, comic: plan }
       }

@@ -307,7 +307,6 @@ export const en: Messages = {
     importFolder: 'Import a folder',
     importHint: 'EPUB, TXT, PDF, MOBI, AZW3, FB2 and CBZ comics',
     folderEmpty: 'There are no books to import in this folder',
-    importTitle: 'Import',
     importQueued: 'Waiting',
     importStage: {
       copy: 'Copying',
@@ -316,10 +315,10 @@ export const en: Messages = {
       pages: 'Extracting pages {{percent}}%',
       save: 'Adding to the shelf',
     },
-    importDone: 'Added to the shelf',
-    importDuplicate: 'Already on the shelf',
     importErrors: {
       unsupported: 'This file type is not supported',
+      document:
+        'This is an Office document (Word, Excel…), not an e-book; save it as EPUB or TXT and import again',
       rar: 'RAR comics (CBR) cannot be opened on the phone yet; convert to CBZ and import again',
       '7z': '7z comics (CB7) cannot be opened on the phone yet; convert to CBZ and import again',
       damaged: 'The file is damaged and cannot be read',
@@ -327,7 +326,15 @@ export const en: Messages = {
       tooLarge: 'The file is too large',
       failed: 'Import failed',
     },
-    importClear: 'Clear',
+    importing: 'Importing',
+    importFinished: 'Import finished',
+    importCount: '{{done}} / {{total}}',
+    importBackground: 'Continue in background',
+    importResult: '{{added}} added, {{failed}} not imported',
+    importDuplicates: '{{count}} already on the shelf',
+    importToast: '{{count}} added to the shelf',
+    importToastMixed: '{{added}} added, {{duplicate}} already on the shelf',
+    importOk: 'OK',
     localDesc:
       'Books and notes are kept on this phone: no computer or server needed, and reading works offline.',
     details: 'Details',

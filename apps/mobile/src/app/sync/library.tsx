@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Cover } from '../../components/Cover'
-import { ImportPanel } from '../../components/ImportPanel'
 import { Button } from '../../components/ui'
 import { errorMessage, unwrap, useApi } from '../../lib/api'
 import { lib } from '../../lib/db/expo'
@@ -71,7 +70,6 @@ export default function ServerLibraryScreen() {
       ListHeaderComponent={
         <View style={{ gap: 12 }}>
           <Text style={[type.footnote, { color: p.text2 }]}>{t('mobile.serverLibraryDesc')}</Text>
-          <ImportPanel />
         </View>
       }
       ListEmptyComponent={

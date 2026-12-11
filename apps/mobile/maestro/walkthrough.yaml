@@ -17,26 +17,32 @@ env:
   NOTE: "42"
 ---
 - launchApp
-# The inbox import: per-file progress, then a summary with the refused RAR.
-# The import is fast on the emulator and the shelf can already be scrolled
-# when Maestro first looks (CI run 48569292557), so wait for a finished file
-# and then scroll back up to the panel's head.
+# The inbox import: a modal dialog with the batch's progress, then only the
+# files that were not imported (the RAR comic, with the reason).
 - extendedWaitUntil:
     visible:
-      id: import-job-done
+      id: import-dialog
     timeout: 60000
 - takeScreenshot: 06-importing
-- scrollUntilVisible:
-    element:
-      id: import-clear
-    direction: UP
+- extendedWaitUntil:
+    visible:
+      id: import-result
     timeout: 180000
 - assertVisible:
     id: import-error
     text: ".*RAR.*"
+- assertVisible:
+    id: import-error
+    text: ".*Office.*"
 - takeScreenshot: 07-import-done-rar-refused
 - tapOn:
-    id: import-clear
+    id: import-close
+- extendedWaitUntil:
+    notVisible:
+      id: import-dialog
+    timeout: 10000
+- assertNotVisible:
+    id: book-设定稿
 - extendedWaitUntil:
     visible:
       id: book-呐喊（选）

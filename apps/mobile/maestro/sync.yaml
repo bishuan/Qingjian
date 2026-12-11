@@ -84,6 +84,16 @@ appId: io.github.bishuan.qingjian
 - takeScreenshot: 46-sync-library
 - tapOn:
     id: "server-download-背影（扫描版）.*"
+# The download goes through the import dialog, which closes itself when the
+# book is on the shelf.
+- extendedWaitUntil:
+    visible:
+      id: import-dialog
+    timeout: 90000
+- extendedWaitUntil:
+    notVisible:
+      id: import-dialog
+    timeout: 90000
 - extendedWaitUntil:
     visible:
       id: "server-book-local-背影（扫描版）.*"

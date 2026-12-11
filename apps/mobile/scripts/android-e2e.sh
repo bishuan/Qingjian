@@ -126,6 +126,18 @@ push_inbox() {
     # Refused on the phone with a clear message (no RAR on the device yet).
     "$ROOT/e2e/fixtures/library/漫画/星海拾荒者 第7话.cbr"
   )
+  # A Word document with a picture inside: refused as an Office document, never
+  # taken for a comic (a phone user picked .docx files in the system picker).
+  python3 - "$OUT/设定稿.docx" <<'PY'
+import sys, zipfile
+png = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000'
+                    '1f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082')
+with zipfile.ZipFile(sys.argv[1], 'w') as z:
+    z.writestr('[Content_Types].xml', '<Types/>')
+    z.writestr('word/document.xml', '<w:document/>')
+    z.writestr('word/media/image1.png', png)
+PY
+  books+=("$OUT/设定稿.docx")
   local f
   for f in "${books[@]}"; do
     adb push "$f" "$data/files/inbox/" >/dev/null
