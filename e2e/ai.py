@@ -346,4 +346,32 @@ with run(a) as r:
     expect(panel).to_be_visible()
     expect(panel.get_by_test_id('ai-quote')).to_have_text(got['text'])
 
+    # 11. 接口类型 in the AI settings on a phone (390) and a desktop (1200):
+    #     the three options fit on one line each, inside the control, with the
+    #     full protocol name as tooltip and accessible name.
+    page.keyboard.press('Escape')
+    page.goto(a.base + '/settings?tab=ai')
+    seg = page.get_by_test_id('ai-api')
+    for width in (390, 1200):
+        page.set_viewport_size({'width': width, 'height': 844 if width == 390 else 800})
+        seg.scroll_into_view_if_needed()
+        expect(seg).to_be_visible()
+        outer = seg.bounding_box()
+        assert outer and outer['x'] >= 0 and outer['x'] + outer['width'] <= width, (width, outer)
+        for api, label, full in (('auto', '自动', '自动'), ('chat', 'Chat', 'Chat Completions'),
+                                 ('responses', 'Responses', 'Responses')):
+            btn = page.get_by_test_id(f'ai-api-{api}')
+            expect(btn).to_have_text(label)
+            expect(btn).to_have_attribute('title', full)
+            expect(btn).to_have_accessible_name(full)
+            fit = btn.evaluate('b => ({over: b.scrollWidth - b.clientWidth})')
+            b = btn.bounding_box()
+            assert fit['over'] <= 0, (width, api, fit)
+            assert b and b['x'] >= outer['x'] - 0.5 and b['x'] + b['width'] <= outer['x'] + outer['width'] + 0.5, \
+                (width, api, b, outer)
+            assert b['height'] <= outer['height'], (width, api, b, outer)
+        expect(page.get_by_test_id('ai-api-responses')).to_have_attribute('aria-checked', 'true')
+        shot(r, f'ai-settings-api-type-{width}')
+    page.set_viewport_size({'width': 1440, 'height': 900})
+
     report(r, allow=('status of 401',))  # /api/auth/me before the admin exists

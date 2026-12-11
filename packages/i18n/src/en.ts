@@ -588,6 +588,8 @@ export const en: Messages = {
       apiDesc:
         'Auto: Chat Completions first, Responses when the provider switched it off; a successful test remembers which.',
       apis: { auto: 'Auto', chat: 'Chat Completions', responses: 'Responses' },
+      /** Short labels for the narrow segmented control (the full name is its tooltip). */
+      apisShort: { auto: 'Auto', chat: 'Chat', responses: 'Responses' },
       apiKey: 'API key',
       keySaved: 'Saved {{masked}}',
       keyKeep: 'Leave empty to keep the saved key',

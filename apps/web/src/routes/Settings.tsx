@@ -561,7 +561,12 @@ function AiSettings() {
         </div>
         <div className="field">
           <label id="ai-api-label">{t('ai.settings.api')}</label>
-          <div className="segc" role="radiogroup" aria-labelledby="ai-api-label" data-testid="ai-api">
+          <div
+            className={`segc ${s.apiSeg}`}
+            role="radiogroup"
+            aria-labelledby="ai-api-label"
+            data-testid="ai-api"
+          >
             {AI_APIS.map((a) => (
               <button
                 key={a}
@@ -570,9 +575,11 @@ function AiSettings() {
                 aria-checked={aiApi === a}
                 className={aiApi === a ? 'on' : ''}
                 onClick={() => setAiApi(a)}
+                title={t(`ai.settings.apis.${a}`)}
+                aria-label={t(`ai.settings.apis.${a}`)}
                 data-testid={`ai-api-${a}`}
               >
-                {t(`ai.settings.apis.${a}`)}
+                {t(`ai.settings.apisShort.${a}`)}
               </button>
             ))}
           </div>

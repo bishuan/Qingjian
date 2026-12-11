@@ -556,6 +556,8 @@ export const zhCN = {
       api: '接口类型',
       apiDesc: '自动：先用 Chat Completions，服务商停用时改用 Responses，测试成功后记住。',
       apis: { auto: '自动', chat: 'Chat Completions', responses: 'Responses' },
+      /** Short labels for the narrow segmented control (the full name is its tooltip). */
+      apisShort: { auto: '自动', chat: 'Chat', responses: 'Responses' },
       apiKey: 'API Key',
       keySaved: '已保存 {{masked}}',
       keyKeep: '留空则保留已保存的 Key',

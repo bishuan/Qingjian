@@ -225,3 +225,46 @@
 .aiTest.err {
   color: var(--danger-text);
 }
+
+/* 接口类型: three options at phone width. Short labels (the full protocol
+   name is the tooltip), never wrapped inside a button; doubled class beats
+   the global .segc button rules. */
+.apiSeg.apiSeg button {
+  min-width: 0;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+/* Phone width (the AI settings are reached from the reader on a phone): the
+   categories become one scrolling row above the form, the form takes the
+   whole width. */
+@media (max-width: 720px) {
+  .head {
+    padding: 0 16px;
+  }
+  .wrap {
+    flex-direction: column;
+  }
+  .cats {
+    width: auto;
+    align-self: stretch;
+    flex-direction: row;
+    overflow-x: auto;
+    margin: 0 16px 8px;
+    scrollbar-width: none;
+  }
+  .cat {
+    flex: none;
+  }
+  .content {
+    padding: 8px 16px 32px;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .prev {
+    width: auto;
+  }
+  .addForm {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
