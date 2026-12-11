@@ -12,6 +12,10 @@
   - 内置离线语音引擎 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（Apache-2.0），音色包**按需下载**、不打进 APK：标准（MeloTTS 中英女声，167 MB，MIT，推荐）、多音色（Kokoro int8 v1.1，含温柔女声、沉稳男声，147 MB，Apache-2.0）、轻量（AISHELL-3 中文男女声，31.6 MB，Apache-2.0），均来自 k2-fsa/sherpa-onnx 的 `tts-models` 发布。下载可断点续传、校验 SHA-256；「设置 → 听书」里可以填镜像地址（全角输入会自动转成半角）。
   - 没有下载音色包时用手机自带的系统语音；内置引擎出错会自动切回系统语音。
 
+### 修复
+- AI 助读支持只开放 Responses 接口（/v1/responses）的服务商：Web 和 Android 的 AI 设置新增「接口类型」（自动 / Chat Completions / Responses）。默认「自动」先用 Chat Completions，服务商提示已停用时自动改用 Responses 并记住；「测试连接」成功时会显示用的是哪种接口。之前这类服务商会报「本站已停用 /v1/chat/completions 接口」，无法使用。
+- Android 选中文字后，工具栏在靠右或靠下的段落上被屏幕右边截断，「问 AI」、「复制」和部分颜色点不到。现在工具栏始终完整显示在屏幕内：以选区为中心、优先放在选区上方（不挡选区手柄），屏幕窄时按钮自动收窄；Web 在手机宽度下也改为动作一行、颜色一行，不再溢出。
+
 ## [v0.2.1] - 2026-12-11
 
 Android 导入体验修订版：导入改成弹窗，修复 Office 文档被误当漫画导入。服务端和 Web 无功能变化。

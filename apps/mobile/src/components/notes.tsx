@@ -2,8 +2,17 @@ import type { Annotation, HighlightColor, Idea } from '@qingjian/api'
 import { HIGHLIGHT_COLORS, sourceLabel } from '@qingjian/core'
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native'
 import { HIGHLIGHT_HEX, timeLabel } from '../lib/notes'
+import { toolbarMetrics } from '../lib/passages'
 import { palette, radius, type, usePalette } from '../theme'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
@@ -137,13 +146,16 @@ export function IdeaCard({
 }
 
 /**
- * The selection toolbar (F-RD-04, DRD §6): 划线 / 笔记 / 灵感 / 复制 (and 删除
- * for a tapped highlight) above a row of highlight colours. 问 AI arrives
- * with AI 助读: it shows only when onAsk is given.
+ * The selection toolbar (F-RD-04, DRD §6): 划线 / 笔记 / 灵感 / 问 AI / 朗读 /
+ * 复制 (and 删除 for a tapped highlight) above a row of highlight colours; 问
+ * AI and 朗读 show only when their handlers are given. It is never wider
+ * than screenWidth minus the margins: the buttons narrow first, then the
+ * actions wrap to two rows.
  */
 export function SelectionToolbar({
   color,
   night,
+  screenWidth,
   onHighlight,
   onNote,
   onIdea,
@@ -151,9 +163,14 @@ export function SelectionToolbar({
   onDelete,
   onAsk,
   onRead,
+  onLayout,
 }: {
   color?: HighlightColor
   night: boolean
+  /** The screen's width in dp. */
+  screenWidth: number
+  /** Reports the toolbar's size (it is placed from it). */
+  onLayout?: (e: LayoutChangeEvent) => void
   onHighlight(c: HighlightColor): void
   onNote(): void
   onIdea(): void
@@ -168,30 +185,73 @@ export function SelectionToolbar({
   const tp = palette(night)
   const fg = tp.text1
   const ai = tp.aiText
+  const tools = 4 + (onAsk ? 1 : 0) + (onRead ? 1 : 0) + (onDelete ? 1 : 0)
+  const m = toolbarMetrics(tools, HIGHLIGHT_COLORS.length, screenWidth)
   return (
     <View
       testID="selection-toolbar"
-      style={[styles.toolbar, { backgroundColor: tp.glassStrong, borderColor: tp.glassBorder }]}
+      onLayout={onLayout}
+      style={[
+        styles.toolbar,
+        { maxWidth: m.maxWidth, backgroundColor: tp.glassStrong, borderColor: tp.glassBorder },
+      ]}
     >
       <View style={styles.toolRow}>
         <ToolButton
+          width={m.tool}
           icon="highlighter"
           label={t('sel.highlight')}
           color={color ? tp.primaryText : fg}
           onPress={() => onHighlight(color ?? 'teal')}
           testID="sel-highlight"
         />
-        <ToolButton icon="note" label={t('sel.note')} color={fg} onPress={onNote} testID="sel-note" />
-        <ToolButton icon="bulb" label={t('sel.idea')} color={fg} onPress={onIdea} testID="sel-idea" />
+        <ToolButton
+          width={m.tool}
+          icon="note"
+          label={t('sel.note')}
+          color={fg}
+          onPress={onNote}
+          testID="sel-note"
+        />
+        <ToolButton
+          width={m.tool}
+          icon="bulb"
+          label={t('sel.idea')}
+          color={fg}
+          onPress={onIdea}
+          testID="sel-idea"
+        />
         {onAsk ? (
-          <ToolButton icon="sparkles" label={t('sel.ask')} color={ai} onPress={onAsk} testID="sel-ask" />
+          <ToolButton
+            width={m.tool}
+            icon="sparkles"
+            label={t('sel.ask')}
+            color={ai}
+            onPress={onAsk}
+            testID="sel-ask"
+          />
         ) : null}
         {onRead ? (
-          <ToolButton icon="headphones" label={t('tts.read')} color={fg} onPress={onRead} testID="sel-read" />
+          <ToolButton
+            width={m.tool}
+            icon="headphones"
+            label={t('tts.read')}
+            color={fg}
+            onPress={onRead}
+            testID="sel-read"
+          />
         ) : null}
-        <ToolButton icon="copy" label={t('sel.copy')} color={fg} onPress={onCopy} testID="sel-copy" />
+        <ToolButton
+          width={m.tool}
+          icon="copy"
+          label={t('sel.copy')}
+          color={fg}
+          onPress={onCopy}
+          testID="sel-copy"
+        />
         {onDelete ? (
           <ToolButton
+            width={m.tool}
             icon="trash"
             label={t('notes.delete')}
             color={fg}
@@ -209,7 +269,7 @@ export function SelectionToolbar({
             accessibilityLabel={t(`colors.${c}`)}
             accessibilityState={{ selected: color === c }}
             onPress={() => onHighlight(c)}
-            style={styles.swatchHit}
+            style={[styles.swatchHit, { width: m.swatch }]}
           >
             <View
               style={[
@@ -225,14 +285,21 @@ export function SelectionToolbar({
   )
 }
 
-function ToolButton(props: { icon: string; label: string; color: string; onPress(): void; testID: string }) {
+function ToolButton(props: {
+  icon: string
+  label: string
+  color: string
+  onPress(): void
+  testID: string
+  width: number
+}) {
   return (
     <Pressable
       testID={props.testID}
       accessibilityRole="button"
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      style={({ pressed }) => [styles.tool, pressed && { opacity: 0.6 }]}
+      style={({ pressed }) => [styles.tool, { width: props.width }, pressed && { opacity: 0.6 }]}
     >
       <Icon name={props.icon} size={22} color={props.color} />
       <Text style={{ color: props.color, fontSize: 11, lineHeight: 14 }}>{props.label}</Text>
@@ -440,7 +507,7 @@ const styles = StyleSheet.create({
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   tag: { height: 22, borderRadius: 11, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' },
   toolbar: {
-    position: 'absolute',
+    alignSelf: 'flex-start',
     borderRadius: radius.l,
     borderWidth: StyleSheet.hairlineWidth * 2,
     paddingHorizontal: 6,
@@ -452,9 +519,9 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 12 },
     elevation: 8,
   },
-  toolRow: { flexDirection: 'row' },
+  toolRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   tool: { width: 56, height: 52, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  swatches: { flexDirection: 'row', justifyContent: 'center', gap: 4 },
+  swatches: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   swatchHit: { width: 44, height: 32, alignItems: 'center', justifyContent: 'center' },
   swatch: { width: 20, height: 20, borderRadius: 10 },
   swatchOn: { width: 24, height: 24, borderRadius: 12, borderWidth: 3 },

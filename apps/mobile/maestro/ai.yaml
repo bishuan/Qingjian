@@ -3,7 +3,8 @@
 # emulator reaches it as 10.0.2.2) and passes AI_SERVER (host:port). The App
 # talks to it directly: no Qingjian server is involved.
 # Settings → AI 助读: the network note, base URL / model / key, 测试连接, save →
-# the novel → long press → 问 AI → 解释这段 streams an answer → 存为笔记 → the
+# the novel → long press → 问 AI → 解释这段 streams an answer → 存为笔记 → a
+# long press at the bottom right keeps the whole toolbar on screen → the
 # note is in 笔记 under AI 讲解 → 书架「带读本章」opens the book with the
 # chapter guide streaming.
 # Typed text: digits, dots and a colon only (see reader.yaml on the IME).
@@ -124,6 +125,52 @@ env:
 - takeScreenshot: 52-ai-answer
 - tapOn:
     id: ai-save-note
+- tapOn:
+    id: ai-close
+- extendedWaitUntil:
+    notVisible:
+      id: ai-sheet
+    timeout: 10000
+# A passage at the bottom right: the whole selection toolbar stays on screen
+# (v0.2.1 pushed 问 AI and two colours off the right edge).
+- longPressOn:
+    point: 85%,80%
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: selection-toolbar
+    commands:
+      - longPressOn:
+          point: 80%,74%
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        id: selection-toolbar
+    commands:
+      - longPressOn:
+          point: 75%,68%
+      - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: selection-toolbar
+    timeout: 15000
+- assertVisible:
+    id: sel-ask
+- assertVisible:
+    id: sel-copy
+- assertVisible:
+    id: sel-color-rose
+- takeScreenshot: 52b-selection-toolbar-bottom-right
+- tapOn:
+    id: sel-ask
+- extendedWaitUntil:
+    visible:
+      id: ai-sheet
+    timeout: 10000
+- assertVisible:
+    id: ai-quote
 - tapOn:
     id: ai-close
 - extendedWaitUntil:

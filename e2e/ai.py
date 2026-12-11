@@ -13,7 +13,13 @@ running (scripts/e2e.sh ai starts both):
   AI 讲解 filter: the note with its AI badge → shelf 让 AI 带读本章 opens the
   panel and reads the chapter with you. The fake server's request log shows
   only the selection, the book and the chapter were sent (F-AI-07).
-  Screenshots at 1440×900 (and 1200×800 for the reader).
+  Then a service that switched chat completions off (the fake under
+  /responses-only): 接口类型 Chat Completions fails with its message, 自动
+  finds the Responses API and 测试连接 says so, and the answer streams from
+  /v1/responses. Last, on a 390×844 phone screen, a passage at the bottom
+  right: the whole selection toolbar (every action and colour) stays on
+  screen and 问 AI opens the panel.
+  Screenshots at 1440×900 (and 1200×800 for the reader, 390×844 for the phone).
 
 Usage: python3 e2e/ai.py --base URL --ai-base http://127.0.0.1:18181/v1 --ai-log FILE [--out DIR]
 """
@@ -50,6 +56,39 @@ SELECT = """([skip, length]) => {
   sel.removeAllRanges()
   sel.addRange(range)
   return range.toString()
+}"""
+
+
+# Selects `length` characters ending at the right edge of the lowest line on
+# the page that reaches the right part of the screen (a passage at the
+# bottom right, where the toolbar is most likely to overflow).
+SELECT_BOTTOM_RIGHT = """(length) => {
+  const fr = window.frameElement.getBoundingClientRect()
+  const W = window.parent.innerWidth, H = window.parent.innerHeight
+  const range = document.createRange()
+  let best = null
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent
+    for (let i = length; i <= text.length; i++) {
+      if (!text[i - 1].trim()) continue
+      range.setStart(node, i - 1)
+      range.setEnd(node, i)
+      const r = range.getBoundingClientRect()
+      const x = fr.left + r.right, y = fr.top + r.bottom
+      if (!r.width || x > W - 8 || y > H - 60 || fr.left + r.left < 0) continue
+      if (x < W * 0.7) continue
+      if (!best || y > best.y + 2 || (Math.abs(y - best.y) <= 2 && x > best.x)) best = { node, end: i, x, y }
+    }
+  }
+  if (!best) return null
+  range.setStart(best.node, best.end - length)
+  range.setEnd(best.node, best.end)
+  const sel = getSelection()
+  sel.removeAllRanges()
+  sel.addRange(range)
+  const r = range.getBoundingClientRect()
+  return { text: range.toString(), right: fr.left + r.right, bottom: fr.top + r.bottom }
 }"""
 
 
@@ -233,5 +272,78 @@ with run(a) as r:
     expect(panel.get_by_test_id('ai-answer').last).to_have_attribute('data-status', 'done', timeout=30_000)
     expect(panel.get_by_test_id('ai-answer').last).to_contain_text('带读')
     shot(r, 'ai-guide')
+
+    # 9. A service that kept only the Responses API (chat completions answers
+    #    "本站已停用 /v1/chat/completions 接口……"): 接口类型.
+    page.keyboard.press('Escape')
+    page.goto(a.base + '/settings?tab=ai')
+    form = page.get_by_test_id('ai-settings')
+    expect(form).to_be_visible()
+    responses_base = a.ai_base.replace('/v1', '/responses-only/v1')
+    page.get_by_test_id('ai-base-url').fill(responses_base)
+    page.get_by_test_id('ai-model').fill('gpt-6.1-sol')
+    expect(page.get_by_test_id('ai-api')).to_be_visible()
+    page.get_by_test_id('ai-api-chat').click()
+    expect(page.get_by_test_id('ai-api-chat')).to_have_attribute('aria-checked', 'true')
+    page.get_by_test_id('ai-test').click()
+    expect(page.get_by_test_id('ai-test-failed')).to_contain_text('已停用 /v1/chat/completions')
+    page.get_by_test_id('ai-api-auto').click()
+    page.get_by_test_id('ai-test').click()
+    expect(page.get_by_test_id('ai-test-ok')).to_contain_text('连接成功 · Responses')
+    # 自动 found the protocol: the form now says Responses and saves it.
+    expect(page.get_by_test_id('ai-api-responses')).to_have_attribute('aria-checked', 'true')
+    tried = [q['api'] for q in requests()[-3:]]
+    assert tried == ['chat', 'chat', 'responses'], tried
+    with page.expect_response(lambda x: x.url.endswith('/api/ai/settings') and x.request.method == 'PUT') as resp:
+        page.get_by_test_id('ai-save').click()
+    saved = resp.value.json()
+    assert saved['api'] == 'responses' and saved['model'] == 'gpt-6.1-sol', saved
+    expect(page.locator('.toast')).to_have_count(0)
+    page.get_by_test_id('ai-api').scroll_into_view_if_needed()
+    shot(r, 'ai-settings-api-type')
+
+    # The answer streams from /v1/responses.
+    page.go_back()
+    page.wait_for_url('**/read/**')
+    reader_ready(page)
+    quote = select(page, 2)
+    bar.get_by_test_id('sel-ask').click()
+    expect(panel.get_by_test_id('ai-quote')).to_have_text(quote)
+    panel.get_by_test_id('ai-cmd-explain').click()
+    answer = panel.get_by_test_id('ai-answer').last
+    expect(answer).to_have_attribute('data-status', 'streaming')
+    shot(r, 'ai-responses-streaming')
+    expect(answer).to_have_attribute('data-status', 'done', timeout=30_000)
+    expect(answer).to_contain_text('AI 讲解 20261211 · 讲解')
+    sent = requests()[-1]
+    assert sent['api'] == 'responses' and sent['model'] == 'gpt-6.1-sol' and sent['stream'] is True, sent
+    assert quote in sent['instructions'] and 'messages' not in sent, sent
+    assert [m['role'] for m in sent['input']] == ['user'], sent['input']
+    page.keyboard.press('Escape')
+    expect(panel).to_be_hidden()
+
+    # 10. A phone (390×844): a passage at the bottom right keeps the whole
+    #     selection toolbar on screen; 问 AI opens the panel.
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.reload()
+    reader_ready(page)
+    got = frame_with(page, 'p').evaluate(SELECT_BOTTOM_RIGHT, 6)
+    assert got and got['right'] > 390 * 0.7, got
+    expect(bar).to_be_visible()
+    page.wait_for_timeout(200)  # the toolbar settles after measuring itself
+    box = bar.bounding_box()
+    assert box and box['x'] >= 0 and box['y'] >= 0 and box['x'] + box['width'] <= 390 \
+        and box['y'] + box['height'] <= 844, (box, got)
+    for tid in ('sel-highlight', 'sel-note', 'sel-idea', 'sel-ask', 'sel-copy', 'sel-color-teal', 'sel-color-amber',
+                'sel-color-blue', 'sel-color-rose'):
+        el = bar.get_by_test_id(tid)
+        expect(el).to_be_visible()
+        b = el.bounding_box()
+        assert b and b['x'] >= 0 and b['x'] + b['width'] <= 390 and b['y'] + b['height'] <= 844, (tid, b)
+    expect(bar.get_by_test_id('sel-ask')).to_be_enabled()
+    shot(r, 'selection-toolbar-390')
+    bar.get_by_test_id('sel-ask').click()
+    expect(panel).to_be_visible()
+    expect(panel.get_by_test_id('ai-quote')).to_have_text(got['text'])
 
     report(r, allow=('status of 401',))  # /api/auth/me before the admin exists

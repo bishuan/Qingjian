@@ -34,7 +34,7 @@ import {
   useSaveIdea,
   useUpdateAnnotation,
 } from '../../lib/notes'
-import { passageParam, toolbarPosition } from '../../lib/passages'
+import { TOOLBAR_MARGIN, passageParam, toolbarPosition } from '../../lib/passages'
 import { docFile, docUri, ensureDir, fileReader, COVERS_DIR } from '../../lib/library/files'
 import { bookProgress, readSeconds, shownPercent } from '../../lib/progress'
 import { markOpened, useBook, useSaveProgress, useUpdateBook } from '../../lib/queries'
@@ -635,16 +635,26 @@ export default function ReaderScreen() {
       </View>
 
       {bar && (sel || picked) && !panel ? (
+        // The holder is as wide as the toolbar may be, so the toolbar never
+        // shrinks or wraps for lack of room at the right edge; only the
+        // toolbar itself takes touches, and its own size places it.
         <View
-          style={{ position: 'absolute', left: bar.left, top: bar.top }}
-          onLayout={(e) => {
-            const { width, height } = e.nativeEvent.layout
-            if (Math.abs(width - barSize.width) > 1 || Math.abs(height - barSize.height) > 1)
-              setBarSize({ width, height })
+          pointerEvents="box-none"
+          style={{
+            position: 'absolute',
+            left: bar.left,
+            top: bar.top,
+            width: screen.width - 2 * TOOLBAR_MARGIN,
           }}
         >
           <SelectionToolbar
             night={night}
+            screenWidth={screen.width}
+            onLayout={(e) => {
+              const { width, height } = e.nativeEvent.layout
+              if (Math.abs(width - barSize.width) > 1 || Math.abs(height - barSize.height) > 1)
+                setBarSize({ width, height })
+            }}
             color={picked?.note.color}
             onHighlight={highlight}
             onNote={() => openSheet('note')}

@@ -22,9 +22,13 @@ export interface SelectionActions {
   onAsk?: () => void
 }
 
+/** Width the toolbar needs on one row (six 56 px buttons and the colours). */
+const WIDE = 480
+
 /**
  * The selection toolbar (DRD §6): glass-strong, 56×52 buttons, a pointer to
- * the passage, kept inside the reading area. Shown for a new selection and
+ * the passage, kept inside the reading area 12 px from its edges; on a
+ * narrow screen the colours go on a second row and the buttons narrow. Shown for a new selection and
  * for a highlight that was clicked (then with its colour marked and 删除).
  */
 export function SelectionBar({
@@ -43,21 +47,27 @@ export function SelectionBar({
   const { t } = useTranslation()
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 420, h: 60 })
+  const margin = 12
+  const maxWidth = Math.max(0, bounds.width - 2 * margin)
+  // A narrow screen (a phone): the actions on one row, the colours on another.
+  const stacked = maxWidth < WIDE
   useLayoutEffect(() => {
     const el = ref.current
     if (el) setSize({ w: el.offsetWidth, h: el.offsetHeight })
-  }, [color, act.onDelete, act.onAsk])
+  }, [color, act.onDelete, act.onAsk, stacked, maxWidth])
   const gap = 12
-  const above = rect.y - size.h - gap > 8
-  const top = above ? rect.y - size.h - gap : Math.min(rect.y + rect.height + gap, bounds.height - size.h - 8)
+  const above = rect.y - size.h - gap >= margin
+  const top = above
+    ? rect.y - size.h - gap
+    : Math.max(margin, Math.min(rect.y + rect.height + gap, bounds.height - size.h - margin))
   const center = rect.x + rect.width / 2
-  const left = Math.max(8, Math.min(center - size.w / 2, bounds.width - size.w - 8))
+  const left = Math.max(margin, Math.min(center - size.w / 2, bounds.width - size.w - margin))
   const arrow = Math.max(16, Math.min(center - left, size.w - 16))
   return (
     <div
       ref={ref}
-      className={`${s.selbar} ${night ? s.selbarDark : ''} ${above ? s.above : s.below}`}
-      style={{ left, top, ['--arrow' as string]: `${arrow}px` }}
+      className={`${s.selbar} ${night ? s.selbarDark : ''} ${above ? s.above : s.below} ${stacked ? s.stacked : ''}`}
+      style={{ left, top, maxWidth, ['--arrow' as string]: `${arrow}px` }}
       role="toolbar"
       aria-label={t('sel.toolbar')}
       data-testid="selection-bar"
