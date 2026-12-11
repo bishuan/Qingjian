@@ -48,7 +48,7 @@ export function removePath(rel: string): void {
 
 /**
  * Random access to a file through one handle (reads are queued: a handle
- * has a single position).
+ * has a single position). close() may be called more than once.
  */
 export function fileReader(file: File): { read: ReadAt; size: number; close(): void } {
   const handle = file.open()
@@ -64,5 +64,11 @@ export function fileReader(file: File): { read: ReadAt; size: number; close(): v
     queue = p.catch(() => undefined)
     return p
   }
-  return { read, size, close: () => handle.close() }
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    handle.close()
+  }
+  return { read, size, close }
 }

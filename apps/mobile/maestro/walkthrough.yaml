@@ -2,7 +2,8 @@
 # mode, no server anywhere). scripts/android-e2e.sh has put the fixture books
 # (examples/library, e2e/fixtures/library) into the App's private import inbox
 # with adb; the App imports them on start, on the device: EPUB, TXT, PDF and
-# CBZ comics are added, the RAR comic is refused with a clear message.
+# CBZ, CBR (RAR) and CB7 (7z) comics are added (RAR / 7z repacked on the
+# phone), a Word document is refused with a clear message.
 # Then: shelf → novel reader (page turn, contents, appearance) → resume →
 # highlight + note + idea → 笔记 / 灵感 tabs → TXT → PDF → comics
 # (翻页 / 日漫 / 条漫) → details and delete → kill and relaunch: progress is
@@ -18,7 +19,7 @@ env:
 ---
 - launchApp
 # The inbox import: a modal dialog with the batch's progress, then only the
-# files that were not imported (the RAR comic, with the reason).
+# files that were not imported (only the Word document, with the reason).
 - extendedWaitUntil:
     visible:
       id: import-dialog
@@ -30,11 +31,12 @@ env:
     timeout: 180000
 - assertVisible:
     id: import-error
-    text: ".*RAR.*"
-- assertVisible:
-    id: import-error
     text: ".*Office.*"
-- takeScreenshot: 07-import-done-rar-refused
+# The RAR and 7z comics are not among the failures.
+- assertNotVisible:
+    id: import-error
+    text: ".*(RAR|7z|CBR|CB7).*"
+- takeScreenshot: 07-import-done
 - tapOn:
     id: import-close
 - extendedWaitUntil:

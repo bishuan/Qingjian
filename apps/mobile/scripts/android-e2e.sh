@@ -9,7 +9,8 @@
 #   2. (adb) the fixture books are pushed into the App's private import inbox
 #   3. airplane mode, five flows on the same install, each starting from the
 #      shelf so a failure in one still lets the others report:
-#      maestro/walkthrough.yaml  on-device import (RAR refused), the shelf
+#      maestro/walkthrough.yaml  on-device import (CBR / CB7 repacked, a Word
+#                                document refused), the shelf
 #      maestro/reader.yaml       novel reader, resume, highlight + note + idea,
 #                                notes and ideas tabs
 #      maestro/formats.yaml      TXT, PDF, comics, details and delete
@@ -133,9 +134,12 @@ push_inbox() {
     "$ROOT/examples/library/漫画/雨停之前 第12话.cbz"
     "$ROOT/e2e/fixtures/library/文档/Alice (excerpt).pdf"
     "$ROOT/e2e/fixtures/library/文档/背影（扫描版）.pdf"
-    # Refused on the phone with a clear message (no RAR on the device yet).
+    # RAR 5 and 7z (LZMA2, solid) comics: repacked as ZIP on the phone
+    # (modules/qingjian-archive) and read like a CBZ.
     "$ROOT/e2e/fixtures/library/漫画/星海拾荒者 第7话.cbr"
+    "$OUT/七号样张.cb7"
   )
+  cp "$ROOT/server/internal/archive/testdata/solid.cb7" "$OUT/七号样张.cb7"
   # A Word document with a picture inside: refused as an Office document, never
   # taken for a comic (a phone user picked .docx files in the system picker).
   python3 - "$OUT/设定稿.docx" <<'PY'

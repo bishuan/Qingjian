@@ -1,4 +1,4 @@
-# Android E2E, part 4 — airplane mode: TXT, PDF, comics (翻页 / 日漫 / 条漫), details and delete.
+# Android E2E, part 4 — airplane mode: TXT, PDF, comics (翻页 / 日漫 / 条漫, CBR and CB7), details and delete.
 # Typed text is digits only; scripts/android-e2e.sh leaves the Latin keyboard
 # as the only IME (a pinyin IME turned Latin letters into Chinese in CI job
 # 149157870457).
@@ -126,6 +126,39 @@ env:
     direction: UP
 - waitForAnimationToEnd
 - takeScreenshot: 32-comic-webtoon-scrolled
+- pressKey: back
+# CBR (RAR 5) and CB7 (7z, LZMA2, solid) comics imported on the phone: their
+# pages were repacked offline and open like any other comic. Both stay on
+# their first page (0%), so 继续阅读 is still the 日漫 for relaunch.yaml.
+- scrollUntilVisible:
+    element:
+      id: book-星海拾荒者（RAR）
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: book-星海拾荒者（RAR）
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+      text: ".*1 / 2"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 32b-comic-cbr
+- pressKey: back
+- scrollUntilVisible:
+    element:
+      id: book-七号样张
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: book-七号样张
+- extendedWaitUntil:
+    visible:
+      id: comic-page-label
+      text: ".*1 / [2-9]"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 32c-comic-cb7
 - pressKey: back
 
 # Long press: details, then delete the book (and its files) from the phone.

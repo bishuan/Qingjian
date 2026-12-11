@@ -14,7 +14,8 @@ import { parseMOBI } from './mobi'
 import { readZipDirectory, type ReadAt } from './zip'
 
 /** Why an import was refused; the App turns the code into a message. */
-export type ImportErrorCode = 'unsupported' | 'document' | 'rar' | '7z' | 'damaged' | 'empty' | 'tooLarge'
+export type ImportErrorCode =
+  'unsupported' | 'document' | 'rar' | '7z' | 'encrypted' | 'damaged' | 'empty' | 'tooLarge'
 
 /** Office documents: ZIPs (or older binaries) that are not books, whatever their pictures. */
 const DOCUMENT_EXT = /\.(docx?|xlsx?|pptx?|odt|ods|odp|rtf|wps|et|dps|pages|numbers|key)$/i
@@ -57,8 +58,10 @@ export async function parseBook(read: ReadAt, size: number, fileName: string): P
     format = zip?.some((e) => e.name === 'META-INF/container.xml') ? 'epub' : 'cbz'
   }
   if (!format) throw new BookImportError('unsupported', `unsupported file: ${fileName}`)
-  if (format === 'cbr') throw new BookImportError('rar', 'RAR comics cannot be opened on the phone')
-  if (format === 'cb7') throw new BookImportError('7z', '7z comics cannot be opened on the phone')
+  // RAR / 7z are repacked as ZIP before they get here (the Android app's
+  // qingjian-archive module); without that step they cannot be read.
+  if (format === 'cbr') throw new BookImportError('rar', 'RAR comics must be repacked as ZIP first')
+  if (format === 'cb7') throw new BookImportError('7z', '7z comics must be repacked as ZIP first')
   try {
     switch (format) {
       case 'epub':

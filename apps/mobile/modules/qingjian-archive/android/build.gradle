@@ -1,0 +1,112 @@
+// CBR / CB7 on the phone: a RAR or 7z comic is repacked as a ZIP by the
+// server's own pure-Go archive code (server/pkg/comicarchive → internal/archive:
+// nwaples/rardecode BSD-2-Clause, bodgit/sevenzip BSD-3-Clause), bound with
+// gomobile. See apps/mobile/modules/qingjian-archive/index.ts.
+import java.security.MessageDigest
+
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.github.bishuan.qingjian'
+version = '1.0.0'
+
+// The AAR is built here, at configuration time, whenever its Go inputs
+// change: `gomobile bind` (the gomobile / gobind versions pinned as tools in
+// go/go.mod) for the App's ABIs. It lands in a local Maven repository
+// (maven/, git-ignored) that the App's repositories include
+// (plugins/with-archive.js). Needs Go (server/go.mod's version) on PATH, or
+// QJ_GO, and the Android SDK with an NDK (ANDROID_NDK_HOME, or the newest
+// under $ANDROID_HOME/ndk).
+def goDir = new File(projectDir, '../go').canonicalFile
+def serverDir = new File(projectDir, '../../../../../server').canonicalFile
+def repoDir = new File(projectDir, 'maven/io/github/bishuan/qingjian/qjarchive/1.0.0')
+def aar = new File(repoDir, 'qjarchive-1.0.0.aar')
+def stamp = new File(repoDir, 'inputs.sha256')
+
+def inputsHash = {
+  def md = MessageDigest.getInstance('SHA-256')
+  def files = []
+  [goDir, new File(serverDir, 'pkg/comicarchive'), new File(serverDir, 'internal/archive')].each { dir ->
+    dir.eachFileRecurse { f ->
+      if (f.isFile() && (f.name.endsWith('.go') && !f.name.endsWith('_test.go') || f.name in ['go.mod', 'go.sum'])) files << f
+    }
+  }
+  files += [new File(serverDir, 'go.mod'), new File(serverDir, 'go.sum')]
+  files.sort { it.path }.each { f ->
+    md.update(f.path.substring(serverDir.parentFile.path.length()).getBytes('UTF-8'))
+    md.update(f.bytes)
+  }
+  md.update('targets=android/arm,android/arm64,android/amd64;api=24'.getBytes('UTF-8'))
+  md.digest().encodeHex().toString()
+}
+
+def sdkDir = {
+  def env = System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+  if (env) return env
+  def props = new File(rootDir, 'local.properties')
+  if (props.isFile()) {
+    def p = new Properties()
+    props.withInputStream { p.load(it) }
+    return p.getProperty('sdk.dir')
+  }
+  return null
+}
+
+def run = { List<String> cmd, File dir, Map<String, String> env ->
+  logger.lifecycle("qingjian-archive: ${cmd.join(' ')}")
+  def pb = new ProcessBuilder(cmd).directory(dir).redirectErrorStream(true)
+  pb.environment().putAll(env)
+  def p
+  try {
+    p = pb.start()
+  } catch (IOException e) {
+    throw new GradleException("qingjian-archive: cannot run ${cmd[0]} (${e.message}). Install Go (see server/go.mod) or set QJ_GO.", e)
+  }
+  def out = p.inputStream.text
+  if (p.waitFor() != 0) throw new GradleException("qingjian-archive: ${cmd.join(' ')} failed:\n${out}")
+  if (out.trim()) logger.lifecycle(out.trim())
+}
+
+def want = inputsHash()
+if (!aar.isFile() || !stamp.isFile() || stamp.text.trim() != want) {
+  def go = System.getenv('QJ_GO') ?: 'go'
+  def bin = new File(layout.buildDirectory.get().asFile, 'gomobile-bin')
+  bin.mkdirs()
+  repoDir.mkdirs()
+  def env = [PATH: "${bin.path}${File.pathSeparator}${System.getenv('PATH')}".toString()]
+  def sdk = sdkDir()
+  if (sdk) env.ANDROID_HOME = sdk.toString()
+  run([go, 'build', '-o', bin.path + File.separator, 'golang.org/x/mobile/cmd/gomobile', 'golang.org/x/mobile/cmd/gobind'], goDir, env)
+  def tmp = new File(repoDir, 'qjarchive.tmp.aar')
+  tmp.delete()
+  run([new File(bin, 'gomobile').path, 'bind', '-target', 'android/arm,android/arm64,android/amd64', '-androidapi', '24',
+       '-javapkg', 'io.github.bishuan.qingjian.archive', '-trimpath', '-ldflags', '-s -w', '-o', tmp.path, '.'], goDir, env)
+  new File(repoDir, 'qjarchive.tmp-sources.jar').delete()
+  aar.delete()
+  if (!tmp.renameTo(aar)) throw new GradleException("qingjian-archive: cannot move ${tmp} to ${aar}")
+  stamp.text = want
+}
+new File(repoDir, 'qjarchive-1.0.0.pom').text = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.github.bishuan.qingjian</groupId>
+  <artifactId>qjarchive</artifactId>
+  <version>1.0.0</version>
+  <packaging>aar</packaging>
+</project>
+"""
+
+android {
+  namespace 'io.github.bishuan.qingjian.archive'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}
+
+dependencies {
+  implementation 'io.github.bishuan.qingjian:qjarchive:1.0.0@aar'
+}

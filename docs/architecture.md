@@ -139,7 +139,7 @@ qingjian/
 |---|---|
 | 框架 | Expo SDK 58（React Native 0.88，新架构、Hermes）+ Expo Router；pnpm workspace 成员，Metro 用 Expo 默认的 monorepo 配置 |
 | 本地库 | expo-sqlite（`src/lib/db/`：books、comic_pages、comic_chapters、progress、bookmarks、annotations、ideas、reading_time、settings，字段与服务端同步模型一致，删除写墓碑）；书文件、漫画页、封面放在 App 私有目录（`files/books`、`files/covers`），路径相对存库。仓储层 `repo.ts` 是纯 TS，Vitest 用 Node 内置 SQLite 跑同一套 SQL |
-| 导入 | 系统文件选择器（单选 / 多选）与 SAF 文件夹（三层子目录）、「打开方式 → 青简」，以及 `files/inbox/`（启动时导入，E2E 用 adb 放书）。在设备上用 `@qingjian/core/formats` 解析：EPUB / MOBI / AZW3 / FB2 元数据与封面、TXT 编码与书名、CBZ / ZIP 解压到本地并按自然序排页；SHA-256 去重；逐个文件显示进度与错误。CBR（RAR）/ CB7（7z）暂不支持，导入时明确提示 |
+| 导入 | 系统文件选择器（单选 / 多选）与 SAF 文件夹（三层子目录）、「打开方式 → 青简」，以及 `files/inbox/`（启动时导入，E2E 用 adb 放书）。在设备上用 `@qingjian/core/formats` 解析：EPUB / MOBI / AZW3 / FB2 元数据与封面、TXT 编码与书名、CBZ / ZIP 解压到本地并按自然序排页；CBR（RAR 1.5–5）/ CB7（7z）先由本地 Expo 模块 `modules/qingjian-archive` 在设备上转成 ZIP 再走 CBZ 路径——它用 gomobile 绑定服务端的 `server/pkg/comicarchive`（即 `internal/archive`：rardecode BSD-2-Clause、sevenzip BSD-3-Clause，纯 Go，离线），AAR 由模块的 build.gradle 在构建时生成（需要 Go 与 NDK）；SHA-256 去重（对原始文件计算，与服务端一致）；逐个文件显示进度与错误 |
 | 书架 | 与 Web 相同的筛选 Chip（`@qingjian/core`）、搜索、继续阅读；长按看详情或删除（连同文件） |
 | 小说阅读 | **WebView 加载随 APK 打包的单文件阅读页** `file:///android_asset/qingjian/reader.html`：Vite 把 `@qingjian/reader`、锁定的 foliate-js（`FOLIATE_PATCHES` 由 `foliate()` 插件的 transform 打上）和 pdf.js（legacy 构建，worker 在页面线程内运行）打成一个 HTML，pdf.js 的 cmaps / 字体 / wasm 放在同一 assets 目录（`plugins/with-android-assets.js` 在 prebuild 时拷入）。页面用 file:// XHR 直接读书；读不到时向原生要文件，原生按 1.5 MB 分块 base64 传入（桥接）。TXT 在页面里转 EPUB（`txtToEPUB`），PDF 首页渲染为书架封面 |
 | file:// 退路 | foliate 把每个章节放进 blob: URL 的 iframe 并直接访问其 document，这要求页面有可用的 origin。WebView 打开 `allowFileAccess` / `allowFileAccessFromFileURLs` / `allowUniversalAccessFromFileURLs` 时成立；否则 file:// 页的 origin 是不透明的，blob: 框架跨域、什么都渲染不出来。阅读页启动时探测一次（`reader-web/frames.ts`），不行就让 foliate 改用 srcdoc 加载框架（XHTML 先转成 HTML 序列化；经 `__foliateLoadFrame` 补丁接管 paginator / fixed-layout 的 `iframe.src`）。打开失败时原生层用「安全模式」重开一次：强制桥接传书 + srcdoc 框架。`scripts/e2e.sh app-reader` 在 Chromium 里验证 EPUB / TXT / PDF 在直接读取、桥接（不透明 origin）和安全模式下都能打开 |
@@ -150,7 +150,7 @@ qingjian/
 | 构建与分发 | 不用 EAS：CI 中 `expo prebuild` + Gradle `assembleRelease`，每次推送 main 上传 APK 工件，`v*` tag 附到 Release；有发布密钥 Secrets 时用发布签名，否则用 debug 签名 |
 | 测试 | Vitest（本地库仓储、同步计划与合并、地址规范化与探测、进度映射、阅读页桥接、打包补丁）；Playwright `app-reader`（阅读页三种取书方式）；CI 在 API 34 模拟器上用 Maestro：`first-run.yaml`、`walkthrough.yaml`（导入）、`reader.yaml`（阅读与笔记）、`formats.yaml`（TXT/PDF/漫画/删除）、`relaunch.yaml`（重启与设置）、`listen.yaml`（听书，替身引擎）在飞行模式下跑，各自从书架开始，一处失败不挡住其余（测试书用 adb 放进 `files/inbox` 并修正属主与 SELinux 上下文，键盘固定为拉丁键盘），然后联网跑 `sync.yaml`（连接 CI 里的服务端、创建管理员、同步、下载一本书），脚本再用 curl 确认灵感已到服务端；截图进工件，logcat 中出现任何 JS 错误或崩溃即失败 |
 
-为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。AI 助读见第 9 章：配置与 Key 都在手机上，请求直接发往用户的接口。暂不包含：手机上的 CBR / CB7、本地导入的书与服务端同一本书的自动关联（服务端书目还没有内容哈希）、云端音色（M3 第二阶段）、iOS。听书第一阶段已在 App 中实现，见第 10 章。
+为什么不用 Expo DOM 组件：DOM 组件由 Metro 打包，foliate-js 依赖 ES 模块动态导入、`import.meta.url` 和顶层 await，在 Metro 里无法原样运行，也无法套用 Vite 插件里的补丁；风险表（第 16 章）允许的手写 WebView 方案可以直接复用 Web 的构建链。AI 助读见第 9 章：配置与 Key 都在手机上，请求直接发往用户的接口。暂不包含：云端音色（M3 第二阶段）、iOS。听书第一阶段已在 App 中实现，见第 10 章。
 
 ## 6.5 桌面端（Wails v3）
 

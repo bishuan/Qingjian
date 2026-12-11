@@ -1,0 +1,3 @@
+# The gomobile AAR built by android/build.gradle from go/ (and the server's archive code).
+android/maven/
+android/build/

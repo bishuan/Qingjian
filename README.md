@@ -96,7 +96,7 @@ App 是**独立的原生 Android 应用**（不是网页套壳），**不需要�
 
 1. **下载 APK**：在 [Releases](https://github.com/bishuan/Qingjian/releases/latest) 里下载 `qingjian-v0.2.2-android.apk`（不需要登录，旁边的 `.sha256` 用来校验）。想用最新开发版，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿的运行底部 Artifacts 里下载 `qingjian-android-apk`（需要登录 GitHub）。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
 2. **安装**：在手机上打开 APK，按提示允许「安装未知应用」。需要 Android 7.0 及以上（arm64 / armv7 / x86_64）。
-3. **导入书籍**：首次打开就是空书架，点「导入书籍」选择文件或整个文件夹（系统文件选择器，不需要存储权限）；也可以在文件管理器里用「打开方式 → 青简」。导入在手机上完成：EPUB、TXT（自动识别 UTF-8 / GBK / Big5 与章节，转为 EPUB）、PDF（内置 pdf.js，首页作封面）、MOBI / AZW3 / FB2、CBZ / ZIP 漫画（解压到本地，原生翻页 / 日漫 / 条漫）。**CBR（RAR）和 CB7（7z）漫画暂不支持在手机上导入**，会给出明确提示；可以先在电脑上转成 CBZ。
+3. **导入书籍**：首次打开就是空书架，点「导入书籍」选择文件或整个文件夹（系统文件选择器，不需要存储权限）；也可以在文件管理器里用「打开方式 → 青简」。导入在手机上完成：EPUB、TXT（自动识别 UTF-8 / GBK / Big5 与章节，转为 EPUB）、PDF（内置 pdf.js，首页作封面）、MOBI / AZW3 / FB2、CBZ / ZIP / CBR（RAR）/ CB7（7z）漫画（解压到本地，原生翻页 / 日漫 / 条漫；RAR 和 7z 用与服务端相同的纯 Go 解压代码在手机上离线转换，加密的压缩包会提示去掉密码）。
 4. **阅读与笔记**：阅读页与 Web 同一个引擎，打包在 APK 里离线加载；长按选字划线、写笔记、记灵感，或点「问 AI」，笔记 / 灵感各有一个 Tab，可分享 Markdown。
    **听书**：书架「继续阅读」卡片、阅读菜单或选中文字后的「朗读」都能开始听书；播放页可切换上一句 / 下一句、语速、音色和定时（含「本章结束」），正文同步高亮当前句并自动翻页，底部有迷你播放条，后台和锁屏也能继续。默认用手机自带的**系统语音**；想要更好的音色，在「设置 → 听书」里按需下载音色包，由内置的离线引擎 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（Apache-2.0）合成，下载后完全离线：
 
@@ -180,7 +180,7 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 | **M1 · 能读**（v0.1.0–v0.1.2 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
 | **M2 · 读懂**（v0.2.0 已发布） | 划线、笔记、灵感、导出 Markdown；AI 助读（OpenAI 兼容接口）；Web 与 Android App 同步提供 |
 | M3 · 能听 | 听书与句子高亮。第一阶段（Android，开发中）：系统语音 + 内置离线引擎 sherpa-onnx 的按需下载音色包、后台与锁屏播放、迷你播放条、定时；第二阶段：Web 听书（Web Speech API）与服务端 OpenAI 兼容 TTS 代理和缓存（云端音色） |
-| M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App 已提前推出：独立离线的书架、阅读、漫画、笔记，服务端同步可选；手机上的 CBR / CB7、本地书与服务端书自动关联待做；iOS 待定） |
+| M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App 已提前推出：独立离线的书架、阅读、漫画、笔记，服务端同步可选；手机上的 CBR / CB7 与本地书按内容哈希关联服务端同一本书已完成；iOS 待定） |
 | M5 · 进阶 | 漫画 AI 翻译、框选问 AI、术语标注 |
 
 ## 致谢与许可

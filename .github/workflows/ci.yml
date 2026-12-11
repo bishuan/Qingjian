@@ -37,6 +37,11 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test -race -count=1 ./...
+      # The Android CBR / CB7 module binds server/pkg/comicarchive with
+      # gomobile from its own small Go module.
+      - name: go vet (Android qingjian-archive module)
+        working-directory: apps/mobile/modules/qingjian-archive/go
+        run: go vet ./...
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:

@@ -4,12 +4,15 @@
  * the inbox directory. Each file is staged, hashed (SHA-256, as the server
  * does) to skip duplicates, parsed on the device (@qingjian/core/formats),
  * copied into the library and recorded in SQLite. Comic pages are extracted
- * to image files so the comic reader shows them natively.
+ * to image files so the comic reader shows them natively; a RAR (CBR) or 7z
+ * (CB7) comic is first repacked as a ZIP by the native qingjian-archive
+ * module (the server's pure-Go archive code) and then read like a CBZ.
  */
 import { isWebtoon } from '@qingjian/comic'
 import { newId } from '@qingjian/core'
 import {
   BookImportError,
+  detectFormat,
   imageExtension,
   imageSize,
   parseBook,
@@ -20,6 +23,7 @@ import {
 import { Directory, File, Paths } from 'expo-file-system'
 import { copyAsync } from 'expo-file-system/legacy'
 import { create } from 'zustand'
+import { QingjianArchive, archiveErrorCode } from '../../../modules/qingjian-archive'
 import { lib } from '../db/expo'
 import type { ComicPage } from '../db/repo'
 import { BOOKS_DIR, COVERS_DIR, INBOX_DIR, docDir, docFile, ensureDir, fileReader, removePath } from './files'
@@ -35,7 +39,7 @@ export interface ImportSource {
 }
 
 export type ImportStatus = 'queued' | 'working' | 'done' | 'duplicate' | 'failed'
-export type ImportStage = 'copy' | 'hash' | 'parse' | 'pages' | 'save'
+export type ImportStage = 'copy' | 'hash' | 'parse' | 'unpack' | 'pages' | 'save'
 
 export interface ImportJob {
   id: string
@@ -105,7 +109,14 @@ export function summarize(jobs: ImportJob[]) {
     else if (j.status === 'failed') failed++
     if (!isActive(j)) fraction += 1
     else if (j.status === 'working')
-      fraction += j.stage === 'pages' ? 0.2 + 0.7 * (j.progress ?? 0) : j.stage === 'save' ? 0.9 : 0.1
+      fraction +=
+        j.stage === 'pages'
+          ? 0.2 + 0.7 * (j.progress ?? 0)
+          : j.stage === 'save'
+            ? 0.9
+            : j.stage === 'unpack'
+              ? 0.15
+              : 0.1
   }
   const finished = added + duplicate + failed
   return {
@@ -159,6 +170,37 @@ async function writeBytes(rel: string, bytes: Uint8Array): Promise<void> {
 
 const extOf = (name: string) => /\.([a-z0-9]{1,5})$/i.exec(name)?.[1]?.toLowerCase() ?? 'bin'
 
+/** The file system path of a file:// URI (for native code). */
+const pathOf = (uri: string) => decodeURIComponent(uri.replace(/^file:\/\//, ''))
+
+const ARCHIVE_ERRORS: Record<string, ImportErrorCode> = {
+  encrypted: 'encrypted',
+  toolarge: 'tooLarge',
+  unsupported: 'unsupported',
+  damaged: 'damaged',
+}
+
+/**
+ * Repacks a RAR (CBR) or 7z (CB7) comic as a ZIP in the cache, with the
+ * native qingjian-archive module. Without it (a build that lacks the module)
+ * the comic is refused as before.
+ */
+async function repackAsZip(file: File, format: 'cbr' | 'cb7'): Promise<File> {
+  if (!QingjianArchive)
+    throw new BookImportError(format === 'cbr' ? 'rar' : '7z', `${format} needs the qingjian-archive module`)
+  const dir = new Directory(Paths.cache, 'import')
+  if (!dir.exists) dir.create({ intermediates: true, idempotent: true })
+  const out = new File(dir, `${newId()}.cbz`)
+  try {
+    await QingjianArchive.toZip(pathOf(file.uri), pathOf(out.uri))
+  } catch (e) {
+    if (out.exists) out.delete()
+    const detail = e instanceof Error ? e.message : String(e)
+    throw new BookImportError(ARCHIVE_ERRORS[archiveErrorCode(detail) ?? 'damaged'] ?? 'damaged', detail)
+  }
+  return out
+}
+
 /** A file:// copy we may read and move (content:// URIs from other apps are copied first). */
 async function stage(src: ImportSource): Promise<{ file: File; temp: boolean }> {
   if (src.uri.startsWith('file://')) return { file: new File(src.uri), temp: !!src.owned }
@@ -175,6 +217,7 @@ export async function importOne(
 ): Promise<{ bookId: string; duplicate: boolean }> {
   const { file, temp } = await stage(src)
   const created: string[] = []
+  let repacked: File | null = null
   try {
     onStage('hash')
     const hash = (await file.digest('SHA-256')).toLowerCase()
@@ -187,10 +230,23 @@ export async function importOne(
     }
 
     onStage('parse')
-    const r = fileReader(file)
+    let r = fileReader(file)
+    const size = r.size
     let parsed
     try {
-      parsed = await parseBook(r.read, r.size, src.name)
+      // RAR / 7z comics: repacked as a ZIP first, then read like a CBZ.
+      const format = detectFormat(src.name, await r.read(0, Math.min(size, 128)))
+      if (format === 'cbr' || format === 'cb7') {
+        r.close()
+        onStage('unpack')
+        repacked = await repackAsZip(file, format)
+        r = fileReader(repacked)
+        onStage('parse')
+        parsed = await parseBook(r.read, r.size, `${src.name.replace(/\.[^./]*$/, '')}.cbz`)
+        parsed.meta.format = format
+      } else {
+        parsed = await parseBook(r.read, size, src.name)
+      }
     } catch (e) {
       r.close()
       throw e
@@ -227,6 +283,7 @@ export async function importOne(
       cover = pages[comic.coverPage]?.file ?? pages[0]?.file ?? ''
       rel = dirRel
       if (temp) file.delete()
+      if (repacked?.exists) repacked.delete()
     } else {
       r.close()
       if (meta.cover) {
@@ -259,7 +316,7 @@ export async function importOne(
         subjects: meta.subjects,
         direction: meta.direction,
         pageCount: meta.pageCount,
-        size: r.size,
+        size,
         fileName: src.name,
         file: rel,
         cover,
@@ -272,6 +329,7 @@ export async function importOne(
   } catch (e) {
     for (const p of created) removePath(p)
     if (temp && file.exists) file.delete()
+    if (repacked?.exists) repacked.delete()
     throw e
   }
 }

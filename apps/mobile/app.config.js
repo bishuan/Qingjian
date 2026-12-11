@@ -4,6 +4,7 @@ const { withAppBuildGradle } = require('expo/config-plugins')
 const pkg = require('./package.json')
 const withAndroidAssets = require('./plugins/with-android-assets')
 const withTts = require('./plugins/with-tts')
+const withArchive = require('./plugins/with-archive')
 
 const BRAND = '../../assets/brand'
 
@@ -78,6 +79,10 @@ const config = {
           'application/x-fictionbook',
           'application/vnd.comicbook+zip',
           'application/x-cbz',
+          // CBR / CB7 (repacked on the phone, modules/qingjian-archive).
+          'application/vnd.comicbook-rar',
+          'application/x-cbr',
+          'application/x-cb7',
         ].flatMap((mimeType) => [
           { scheme: 'content', mimeType },
           { scheme: 'file', mimeType },
@@ -117,6 +122,8 @@ const config = {
     withAndroidAssets,
     // 听书: the sherpa-onnx AAR repository and ABIs (modules/qingjian-tts).
     withTts,
+    // CBR / CB7: the gomobile AAR repository (modules/qingjian-archive).
+    withArchive,
   ],
   experiments: { typedRoutes: false },
 }

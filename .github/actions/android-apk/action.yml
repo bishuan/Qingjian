@@ -42,6 +42,14 @@ runs:
         distribution: temurin
         java-version: "17"
     - uses: gradle/actions/setup-gradle@v4
+    # CBR / CB7 on the phone: modules/qingjian-archive builds its AAR from Go
+    # with gomobile (the runner's Android SDK has the NDK it needs).
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: server/go.mod
+        cache-dependency-path: |
+          server/go.sum
+          apps/mobile/modules/qingjian-archive/go/go.sum
     - name: Generated sources (tokens, reader page, icons)
       shell: bash
       run: pnpm turbo run build --filter=@qingjian/mobile...
