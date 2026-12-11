@@ -4,7 +4,8 @@
 # talks to it directly: no Qingjian server is involved.
 # Settings → AI 助读: the network note, base URL / model / key, 测试连接, save →
 # the novel → long press → 问 AI → 解释这段 streams an answer → 存为笔记 → the
-# note is in 笔记 under AI 讲解.
+# note is in 笔记 under AI 讲解 → 书架「带读本章」opens the book with the
+# chapter guide streaming.
 # Typed text: digits, dots and a colon only (see reader.yaml on the IME).
 appId: io.github.bishuan.qingjian
 env:
@@ -146,3 +147,32 @@ env:
 - takeScreenshot: 53-ai-note
 - tapOn:
     id: tab-shelf
+
+# 带读本章 from the shelf: the 继续阅读 card opens the book with AI 助读 already
+# guiding the chapter (only the book and chapter titles are sent).
+- scrollUntilVisible:
+    element:
+      id: shelf-ai-guide
+    direction: UP
+    timeout: 10000
+- takeScreenshot: 54-shelf-ai-guide
+- tapOn:
+    id: shelf-ai-guide
+- extendedWaitUntil:
+    visible:
+      id: ai-sheet
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: ai-save-note
+    timeout: 45000
+- assertVisible:
+    id: ai-answer-text
+- takeScreenshot: 55-ai-guide
+- tapOn:
+    id: ai-close
+- extendedWaitUntil:
+    notVisible:
+      id: ai-sheet
+    timeout: 10000
+- pressKey: back

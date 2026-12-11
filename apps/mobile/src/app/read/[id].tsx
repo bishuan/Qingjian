@@ -76,7 +76,7 @@ const ReaderWebView = WebView<object>
  * appearance, highlights and progress.
  */
 export default function ReaderScreen() {
-  const { id, at } = useLocalSearchParams<{ id: string; at?: string }>()
+  const { id, at, ai: aiParam } = useLocalSearchParams<{ id: string; at?: string; ai?: string }>()
   // Opened from a note or an idea: start at its passage and flash it (F-NT-04).
   const jump = useRef(passageParam(at)).current
   const { t } = useTranslation()
@@ -389,8 +389,9 @@ export default function ReaderScreen() {
     finish(t('ideas.saved'))
   }
   // ---- AI 助读 (PRD §4.4) ----
-  const openAi = () => {
+  const openAi = (autoRun?: AiTarget['autoRun']) => {
     setAiTarget({
+      autoRun,
       id: ++aiSeq.current,
       quote: sel?.text ?? picked?.note.quote ?? '',
       chapter: sel?.chapter ?? picked?.note.chapter ?? loc?.chapter ?? '',
@@ -405,6 +406,14 @@ export default function ReaderScreen() {
       setPicked(null)
     }
   }
+  // 带读本章 from the shelf (?ai=guide): open AI 助读 on the chapter once the book shows.
+  const guided = useRef(false)
+  useEffect(() => {
+    if (aiParam !== 'guide' || state !== 'ready' || !loc || guided.current) return
+    guided.current = true
+    openAi('guide')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiParam, state, loc])
   /** The chapter's text from the reading page (only asked for when 仅发送选中内容 is off). */
   const chapterText = useCallback(
     () =>
@@ -552,7 +561,7 @@ export default function ReaderScreen() {
             onIdea={() => openSheet('idea')}
             onCopy={copy}
             onDelete={picked ? removePicked : undefined}
-            onAsk={openAi}
+            onAsk={() => openAi()}
           />
         </View>
       ) : null}
@@ -622,7 +631,7 @@ export default function ReaderScreen() {
                 icon="sparkles"
                 label={t('ai.title')}
                 color={chrome.text}
-                onPress={openAi}
+                onPress={() => openAi()}
                 testID="reader-ai"
               />
               <Tool

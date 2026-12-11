@@ -154,9 +154,30 @@ export default function ShelfScreen() {
                   }}
                 />
               </View>
-              <Text style={[type.caption, { color: p.text2 }]} testID="shelf-continue-percent">
-                {t('shelf.left', { percent: shownPercent(hero.progress?.percent, true) })}
-              </Text>
+              <View style={styles.heroFoot}>
+                <Text style={[type.caption, { color: p.text2 }]} testID="shelf-continue-percent">
+                  {t('shelf.left', { percent: shownPercent(hero.progress?.percent, true) })}
+                </Text>
+                {hero.type === 'comic' ? null : (
+                  <Pressable
+                    testID="shelf-ai-guide"
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() =>
+                      router.push({ pathname: '/read/[id]', params: { id: hero.id, ai: 'guide' } })
+                    }
+                    style={({ pressed }) => [
+                      styles.guide,
+                      { borderColor: p.line, backgroundColor: pressed ? p.fill : 'transparent' },
+                    ]}
+                  >
+                    <Icon name="sparkles" size={14} color={p.primaryText} />
+                    <Text style={[type.caption, { color: p.primaryText, fontWeight: '600' }]}>
+                      {t('shelf.aiGuide')}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
             </View>
           </Glass>
         </Pressable>
@@ -310,6 +331,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.m,
   },
   hero: { flexDirection: 'row', gap: 14, padding: 14, alignItems: 'center' },
+  heroFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  guide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+  },
   bar: { height: 4, borderRadius: 2, overflow: 'hidden', marginTop: 4 },
   book: { paddingHorizontal: GAP / 2, paddingBottom: 20 },
   empty: { alignItems: 'center', gap: 14, paddingVertical: 56, paddingHorizontal: 24 },

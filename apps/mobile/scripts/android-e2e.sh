@@ -210,18 +210,24 @@ for _ in $(seq 1 30); do
   fi
   sleep 2
 done
-# 4: AI 助读 against the fake server; it saw only the selection, the book and
-# the chapter title (仅发送选中内容 is on by default).
+# 4: AI 助读 against the fake server (问 AI on a selection, then 带读本章 from
+# the shelf); it saw only the selection, the book and the chapter title
+# (仅发送选中内容 is on by default).
 run_flow ai -e AI_SERVER="10.0.2.2:$AI_PORT"
 if python3 - "$OUT/fake-openai.jsonl" <<'PY'; then
 import json, sys
 reqs = [json.loads(l) for l in open(sys.argv[1], encoding='utf-8') if l.strip()]
 chat = [r for r in reqs if r.get('stream') and len(r.get('messages', [])) >= 2]
 assert chat, f'no streamed chat request reached the fake AI server ({len(reqs)} requests)'
-system = chat[-1]['messages'][0]['content']
-assert '呐喊' in system and '选中的原文' in system and '本章内容' not in system, system
-assert chat[-1]['model'] == '42', chat[-1]['model']
-print('[android-e2e] the AI request carried only the selection, the book and the chapter')
+systems = [r['messages'][0]['content'] for r in chat]
+explain = [x for x in systems if '选中的原文' in x]
+guide = [x for x in systems if '读者没有选中文字' in x]
+assert explain, f'no 问 AI request with the selection: {systems}'
+assert guide, f'no 带读本章 request from the shelf: {systems}'
+for x in explain + guide:
+    assert '呐喊' in x and '本章内容' not in x, x
+assert all(r['model'] == '42' for r in chat), [r['model'] for r in chat]
+print('[android-e2e] AI requests (问 AI, 带读本章) carried only the selection, the book and the chapter')
 PY
   :
 else
