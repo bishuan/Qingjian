@@ -213,7 +213,8 @@ export interface StreamResponse {
   headers: { get(name: string): string | null }
   text(): Promise<string>
   body?: {
-    getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel?(): unknown }
+    /** Chunks are bytes (fetch) or already-decoded text (xhrFetch). */
+    getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array | string }>; cancel?(): unknown }
   } | null
 }
 
@@ -236,7 +237,8 @@ export async function readSSE(res: StreamResponse, onEvent: (e: SSEEvent) => voi
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
-      if (value) for (const e of dec.push(text.decode(value, { stream: true }))) onEvent(e)
+      if (typeof value === 'string') for (const e of dec.push(value)) onEvent(e)
+      else if (value) for (const e of dec.push(text.decode(value, { stream: true }))) onEvent(e)
     }
     for (const e of dec.push(text.decode())) onEvent(e)
   }
@@ -271,6 +273,150 @@ export function utf8Decoder(): { decode(bytes?: Uint8Array, opts?: { stream?: bo
       }
       return out
     },
+  }
+}
+
+/** The parts of XMLHttpRequest xhrFetch uses (the browser's and React Native's both fit). */
+export interface XhrLike {
+  readyState: number
+  status: number
+  responseText: string
+  open(method: string, url: string): void
+  setRequestHeader(name: string, value: string): void
+  getAllResponseHeaders(): string
+  send(body?: string): void
+  abort(): void
+  onreadystatechange: (() => void) | null
+  onprogress: (() => void) | null
+  onerror: (() => void) | null
+  ontimeout: (() => void) | null
+}
+
+const abortError = () => Object.assign(new Error('Aborted'), { name: 'AbortError' })
+
+/**
+ * A FetchLike over XMLHttpRequest that streams: the response resolves once
+ * the headers are in, and its body reader yields the new part of
+ * responseText at every progress event (React Native sends those as the
+ * bytes arrive when a progress handler is set). For the Android app when
+ * expo/fetch cannot stream.
+ */
+export function xhrFetch(Xhr: new () => XhrLike): FetchLike {
+  return (url, init) =>
+    new Promise<StreamResponse>((resolve, reject) => {
+      const xhr = new Xhr()
+      const queue: string[] = []
+      let seen = 0
+      let finished = false
+      let failure: Error | null = null
+      let responded = false
+      let wake: (() => void) | null = null
+      const notify = () => {
+        const w = wake
+        wake = null
+        w?.()
+      }
+      const take = () => {
+        const t = xhr.responseText ?? ''
+        if (t.length > seen) {
+          queue.push(t.slice(seen))
+          seen = t.length
+        }
+      }
+      const fail = (e: Error) => {
+        if (finished || failure) return
+        failure = e
+        if (!responded) reject(e)
+        notify()
+      }
+      const ended = async () => {
+        while (!finished && !failure) await new Promise<void>((r) => (wake = r))
+        if (failure) throw failure
+      }
+      const respond = () => {
+        if (responded || xhr.status === 0) return
+        responded = true
+        const headers = new Map<string, string>()
+        for (const line of (xhr.getAllResponseHeaders() ?? '').split(/\r?\n/)) {
+          const i = line.indexOf(':')
+          if (i > 0) headers.set(line.slice(0, i).trim().toLowerCase(), line.slice(i + 1).trim())
+        }
+        resolve({
+          ok: xhr.status >= 200 && xhr.status < 300,
+          status: xhr.status,
+          headers: { get: (name) => headers.get(name.toLowerCase()) ?? null },
+          async text() {
+            await ended()
+            queue.length = 0
+            return xhr.responseText ?? ''
+          },
+          body: {
+            getReader: () => ({
+              async read() {
+                for (;;) {
+                  if (queue.length) return { done: false, value: queue.shift()! }
+                  if (failure) throw failure
+                  if (finished) return { done: true }
+                  await new Promise<void>((r) => (wake = r))
+                }
+              },
+              cancel: () => xhr.abort(),
+            }),
+          },
+        })
+      }
+      xhr.onreadystatechange = () => {
+        if (xhr.readyState >= 2) respond()
+        if (xhr.readyState >= 3) take()
+        if (xhr.readyState === 4) {
+          if (xhr.status === 0) return fail(new TypeError('Network request failed'))
+          finished = true
+        }
+        notify()
+      }
+      xhr.onprogress = () => {
+        respond()
+        take()
+        notify()
+      }
+      xhr.onerror = () => fail(new TypeError('Network request failed'))
+      xhr.ontimeout = () => fail(new TypeError('Network request timed out'))
+      if (init.signal) {
+        if (init.signal.aborted) return reject(abortError())
+        init.signal.addEventListener('abort', () => {
+          xhr.abort()
+          fail(abortError())
+        })
+      }
+      xhr.open(init.method, url)
+      for (const [k, v] of Object.entries(init.headers)) xhr.setRequestHeader(k, v)
+      xhr.send(init.body)
+    })
+}
+
+/**
+ * Tries each transport in turn: when one throws before there is a response
+ * (it is missing, or it cannot reach the network), the next one sends the
+ * request. An abort is never retried. The one that answered is tried first
+ * from then on.
+ */
+export function fallbackFetch(...transports: (FetchLike | null | undefined)[]): FetchLike {
+  const list = transports.filter((t): t is FetchLike => typeof t === 'function')
+  let first = 0
+  return async (url, init) => {
+    let last: unknown = new TypeError('no fetch available')
+    for (let k = 0; k < list.length; k++) {
+      const i = (first + k) % list.length
+      try {
+        const res = await list[i]!(url, init)
+        first = i
+        return res
+      } catch (e) {
+        if (aborted(e, init.signal)) throw e
+        last = e
+      }
+    }
+    throw last
   }
 }
 

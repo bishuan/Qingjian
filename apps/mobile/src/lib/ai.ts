@@ -3,12 +3,15 @@
  * the base URL, model and preferences in AsyncStorage, the API key in the
  * Android keystore (expo-secure-store; only its last four characters are kept
  * in plain storage for display). Answers stream straight from the user's
- * OpenAI-compatible endpoint with expo/fetch — no Qingjian server involved.
+ * OpenAI-compatible endpoint with expo/fetch, or XMLHttpRequest progress
+ * events when expo/fetch is not there or fails before answering — no
+ * Qingjian server involved.
  * Prompts and stream parsing come from @qingjian/core, the same as the Web.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import {
   AiError,
+  fallbackFetch,
   keyLast4,
   normalizeBaseUrl,
   streamChatCompletion,
@@ -18,8 +21,10 @@ import {
   type AiStyle,
   type ChatMessage,
   type FetchLike,
+  type XhrLike,
+  xhrFetch,
 } from '@qingjian/core'
-import { fetch as expoFetch } from 'expo/fetch'
+import { requireOptionalNativeModule } from 'expo'
 import * as SecureStore from 'expo-secure-store'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
@@ -92,14 +97,32 @@ export const isConfigured = (c: Pick<AiConfig, 'baseUrl' | 'model' | 'keyLast4'>
   !!c.baseUrl && !!c.model && !!c.keyLast4
 
 /**
- * fetch for streaming: expo/fetch gives a readable body on Android (React
- * Native's own fetch does not). Without it (an old build), the global fetch
- * is used and the answer arrives in one piece.
+ * expo/fetch gives a readable body on Android (React Native's own fetch does
+ * not). Its module throws on import when the native side is missing (an old
+ * or custom build), so it is loaded only when ExpoFetchModule is there.
  */
-const streamingFetch: FetchLike = (url, init) =>
-  (typeof expoFetch === 'function'
-    ? expoFetch(url, init)
-    : fetch(url, init)) as unknown as ReturnType<FetchLike>
+function loadExpoFetch(): FetchLike | null {
+  if (!requireOptionalNativeModule('ExpoFetchModule')) return null
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('expo/fetch') as { fetch?: unknown }
+    return typeof mod.fetch === 'function' ? (mod.fetch as FetchLike) : null
+  } catch (e) {
+    console.warn(`[ai] expo/fetch unavailable: ${String(e)}`)
+    return null
+  }
+}
+
+/**
+ * fetch for streaming: expo/fetch first; when it is missing or throws before
+ * a response, XMLHttpRequest, which React Native streams through progress
+ * events (so the answer still arrives piece by piece). Whichever answered is
+ * tried first next time. A response without a readable body is read whole.
+ */
+const streamingFetch: FetchLike = fallbackFetch(
+  loadExpoFetch(),
+  xhrFetch(XMLHttpRequest as unknown as new () => XhrLike),
+)
 
 async function savedKey(): Promise<string> {
   return (await SecureStore.getItemAsync(KEY)) ?? ''

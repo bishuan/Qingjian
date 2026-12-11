@@ -205,7 +205,9 @@ adb logcat -c
 # The fake OpenAI-compatible server for maestro/ai.yaml (the App calls it
 # directly; it streams slowly enough to see the answer arrive).
 : >"$OUT/fake-openai.jsonl"
-node "$ROOT/scripts/fake-openai.mjs" --port "$AI_PORT" --delay 150 --log "$OUT/fake-openai.jsonl" \
+# --hold: every answer pauses 8 s after its first line, so ai.yaml sees a
+# partly streamed answer on screen before the whole one.
+node "$ROOT/scripts/fake-openai.mjs" --port "$AI_PORT" --delay 150 --hold 8000 --log "$OUT/fake-openai.jsonl" \
   >"$OUT/fake-openai.log" 2>&1 &
 FAKE_AI=$!
 trap 'kill "$FAKE_AI" 2>/dev/null || true' EXIT

@@ -246,7 +246,7 @@ qingjian/
 |---|---|---|
 | 配置存放 | 服务端 ai_providers，按用户 | 手机：地址 / 模型 / 偏好在 AsyncStorage，Key 在 expo-secure-store（系统密钥库） |
 | Key 可见性 | 只返回 key_last4；明文只在服务端内存里解密使用 | 只在本机显示 ••••后四位 |
-| 请求链路 | 浏览器 → `POST /api/ai/chat` → 服务端加 Key 转发 → 流式 SSE（`delta` / `done` / `error{kind}`） | 手机 → 用户填写的 `<base>/chat/completions` 或 `<base>/responses`，expo/fetch 读流；没有可读流时整段读取 |
+| 请求链路 | 浏览器 → `POST /api/ai/chat` → 服务端加 Key 转发 → 流式 SSE（`delta` / `done` / `error{kind}`） | 手机 → 用户填写的 `<base>/chat/completions` 或 `<base>/responses`，expo/fetch 读流；expo/fetch 缺失或在收到响应前出错时改用 XMLHttpRequest（progress 事件逐段读，`@qingjian/core` 的 `xhrFetch` / `fallbackFetch`，之后优先用能用的那条）；没有可读流时整段读取 |
 | 接口类型 | ai_providers.api（迁移 00005） | AsyncStorage 里的 `api` |
 | 测试连接 | `POST /api/ai/test`（可用表单里未保存的值，`ok:false` 带原因） | 手机直接发一次 max_tokens=5 的请求 |
 | 限流 / 缓存 | 每用户令牌桶（突发 10，每分钟 20）；相同会话命中 ai_cache | 无（直连用户自己的接口） |

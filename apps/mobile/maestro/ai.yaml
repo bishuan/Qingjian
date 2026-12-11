@@ -121,14 +121,26 @@ env:
     id: ai-quote
 - tapOn:
     id: ai-cmd-explain
+# The answer streams in: its first line is on screen while the rest is still
+# on the way (the fake server holds 8 s after that line), no save buttons yet.
+- extendedWaitUntil:
+    visible:
+      id: ai-answer-partial
+      text: "AI 讲解 20261211.*"
+    timeout: 30000
+- assertNotVisible:
+    id: ai-save-note
+- assertNotVisible:
+    text: "[\\s\\S]*要点二[\\s\\S]*"
 - takeScreenshot: 51-ai-streaming
-# The answer streams in; when it is complete the save buttons appear.
+# When it is complete the save buttons appear, with the whole answer.
 - extendedWaitUntil:
     visible:
       id: ai-save-note
     timeout: 45000
 - assertVisible:
     id: ai-answer-text
+    text: "AI 讲解 20261211[\\s\\S]*要点二[\\s\\S]*"
 - takeScreenshot: 52-ai-answer
 - tapOn:
     id: ai-save-note

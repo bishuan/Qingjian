@@ -281,7 +281,13 @@ function Conversation({
               ) : x.answer ? (
                 <Text
                   selectable
-                  testID={x.status === 'done' ? 'ai-answer-text' : undefined}
+                  testID={
+                    x.status === 'done'
+                      ? 'ai-answer-text'
+                      : x.status === 'streaming'
+                        ? 'ai-answer-partial'
+                        : undefined
+                  }
                   style={[type.body, { color: p.text1 }]}
                 >
                   {plain(x.answer)}

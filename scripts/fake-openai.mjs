@@ -20,7 +20,12 @@
 // lines to --log (with the path asked), so a test can check what was sent
 // (F-AI-07).
 //
-//   node scripts/fake-openai.mjs [--port 18181] [--host 127.0.0.1] [--log file] [--delay 40] [--only responses]
+// --hold MS pauses a streamed answer for MS milliseconds right after its
+// first line ("AI 讲解 20261211 · …"), so a UI test can see that part on
+// screen while the rest has not arrived (the Android flow checks streaming
+// that way); short answers (测试连接's "ok") never pause.
+//
+//   node scripts/fake-openai.mjs [--port 18181] [--host 127.0.0.1] [--log file] [--delay 40] [--hold 0] [--only responses]
 import { appendFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 
@@ -33,9 +38,24 @@ const host = arg('host', '127.0.0.1')
 const log = arg('log', '')
 const delay = Number(arg('delay', 40))
 const only = arg('only', '')
+const hold = Number(arg('hold', 0))
 const CHAT_DISABLED =
   '本站已停用 /v1/chat/completions 接口，请改用 /v1/responses（Responses API），或在客户端里把接口类型选为 Responses。'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** The answer in pieces of six characters; with --hold, a pause right after the first line. */
+async function* pieces(text) {
+  const nl = text.indexOf('\n')
+  const parts = hold > 0 && nl > 0 ? [text.slice(0, nl), text.slice(nl)] : [text]
+  for (let p = 0; p < parts.length; p++) {
+    if (p > 0) await sleep(hold)
+    const chars = [...parts[p]]
+    for (let i = 0; i < chars.length; i += 6) {
+      await sleep(delay)
+      yield chars.slice(i, i + 6).join('')
+    }
+  }
+}
 
 function answerFor(messages) {
   const system = messages.find((m) => m.role === 'system')?.content ?? ''
@@ -121,11 +141,7 @@ const server = createServer(async (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
   const send = (o) => res.write(`data: ${typeof o === 'string' ? o : JSON.stringify(o)}\n\n`)
   send({ choices: [{ delta: { role: 'assistant' } }] })
-  const chars = [...text]
-  for (let i = 0; i < chars.length; i += 6) {
-    await sleep(delay)
-    send({ choices: [{ delta: { content: chars.slice(i, i + 6).join('') } }] })
-  }
+  for await (const piece of pieces(text)) send({ choices: [{ delta: { content: piece } }] })
   send({ choices: [{ delta: {}, finish_reason: 'stop' }] })
   send('[DONE]')
   res.end()
@@ -156,15 +172,8 @@ async function responses(res, body) {
     output_index: 0,
     item: { type: 'message', role: 'assistant', content: [] },
   })
-  const chars = [...text]
-  for (let i = 0; i < chars.length; i += 6) {
-    await sleep(delay)
-    send('response.output_text.delta', {
-      output_index: 0,
-      content_index: 0,
-      delta: chars.slice(i, i + 6).join(''),
-    })
-  }
+  for await (const piece of pieces(text))
+    send('response.output_text.delta', { output_index: 0, content_index: 0, delta: piece })
   send('response.output_text.done', { output_index: 0, content_index: 0, text })
   send('response.completed', { response: { id: 'resp_fake', status: 'completed', output } })
   res.end()
