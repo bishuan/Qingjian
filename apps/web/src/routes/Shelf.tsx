@@ -13,6 +13,7 @@ import { FILTERS, coverColors, greetingKey, matchFilter, percent } from '../lib/
 import { useBooks, useDeleteBook, useStats } from '../lib/queries'
 import { useUI } from '../lib/store'
 import { useUploads } from '../lib/uploads'
+import { desktop } from '../lib/desktop'
 import s from './Shelf.module.css'
 
 const authApi = getRouteApi('/auth')
@@ -133,7 +134,9 @@ export function ShelfPage() {
     setAmbientTint(tint)
     return () => setAmbientTint(null)
   }, [tint, setAmbientTint])
-  const greeting = t(`greeting.${greetingKey(new Date().getHours())}`, { name: me.user.name })
+  const greeting = desktop
+    ? t(`greetingLocal.${greetingKey(new Date().getHours())}`)
+    : t(`greeting.${greetingKey(new Date().getHours())}`, { name: me.user.name })
   const todayPct = stats ? Math.min(100, Math.round((stats.todayMinutes / stats.goalMinutes) * 100)) : 0
 
   return (

@@ -18,6 +18,13 @@ export const zhCN = {
     afternoon: '下午好，{{name}}',
     evening: '晚上好，{{name}}',
   },
+  /** The desktop app's local mode has no account name to greet. */
+  greetingLocal: {
+    morning: '早上好',
+    noon: '中午好',
+    afternoon: '下午好',
+    evening: '晚上好',
+  },
   auth: {
     setupTitle: '欢迎使用青简',
     setupDesc: '首次启动，请创建管理员账号。之后你可以在设置里添加书库目录。',
@@ -224,6 +231,11 @@ export const zhCN = {
     darkMode: '深色模式',
     version: '版本 {{version}}',
     browse: '浏览',
+    librariesDescDesktop: '书库是本机上的书籍文件夹，书留在原处。青简会监听文件变化，并每 30 分钟校验一次。',
+    localUser: '本机',
+    localMode: '本机模式',
+    localModeDesc: '免登录，书和进度都保存在这台电脑上，完全离线可用。',
+    dataDir: '数据目录',
     pickDir: '选择目录',
     pickThis: '选择此目录',
     parentDir: '上一级',

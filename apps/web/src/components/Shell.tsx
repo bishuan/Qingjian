@@ -8,6 +8,7 @@ import { keys, useBooks } from '../lib/queries'
 import { useUI } from '../lib/store'
 import { configureUploads } from '../lib/uploads'
 import { putCover } from '../lib/api'
+import { desktop } from '../lib/desktop'
 import { coverFromPDFFile } from '@qingjian/reader'
 import { Ambient } from './Ambient'
 import { Icon } from './Icon'
@@ -27,7 +28,7 @@ export function Shell() {
   const onShelf = loc.pathname === '/'
   const filter = ((loc.search as { filter?: ShelfFilter }).filter ?? 'all') as ShelfFilter
   const books = data?.books ?? []
-  const name = me.user.name
+  const name = desktop ? t('settings.localUser') : me.user.name
   const qc = useQueryClient()
   const { data: notesData } = useAnnotations()
   const { data: ideasData } = useIdeas()

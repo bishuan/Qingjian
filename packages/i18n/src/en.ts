@@ -19,6 +19,13 @@ export const en: Messages = {
     afternoon: 'Good afternoon, {{name}}',
     evening: 'Good evening, {{name}}',
   },
+  /** The desktop app's local mode has no account name to greet. */
+  greetingLocal: {
+    morning: 'Good morning',
+    noon: 'Hello',
+    afternoon: 'Good afternoon',
+    evening: 'Good evening',
+  },
   auth: {
     setupTitle: 'Welcome to Qingjian',
     setupDesc:
@@ -243,6 +250,12 @@ export const en: Messages = {
     darkMode: 'Dark mode',
     version: 'Version {{version}}',
     browse: 'Browse',
+    librariesDescDesktop:
+      'A library is a folder of books on this computer; the files stay where they are. Qingjian watches it for changes and re-checks every 30 minutes.',
+    localUser: 'This computer',
+    localMode: 'Local mode',
+    localModeDesc: 'No sign-in: books and progress stay on this computer and work fully offline.',
+    dataDir: 'Data folder',
     pickDir: 'Choose a folder',
     pickThis: 'Use this folder',
     parentDir: 'Up one level',

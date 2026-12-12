@@ -8,6 +8,7 @@ import { AppearanceControls } from '../components/AppearanceControls'
 import { DirPicker } from '../components/DirPicker'
 import { Icon } from '../components/Icon'
 import { ApiError, api, errorMessage, unwrap } from '../lib/api'
+import { desktop, pickFolder } from '../lib/desktop'
 import { relativeTime } from '../lib/format'
 import { keys, setupQuery, useInvalidateShelf, useLibraries, useUploadSettings } from '../lib/queries'
 import { aiKeys, useDeleteAiSettings, useAiSettings, useSaveAiSettings, testAi } from '../lib/ai'
@@ -126,7 +127,7 @@ function Libraries() {
 
   return (
     <div className={s.form}>
-      <p className={s.desc}>{t('settings.librariesDesc')}</p>
+      <p className={s.desc}>{t(desktop ? 'settings.librariesDescDesktop' : 'settings.librariesDesc')}</p>
       <form className={s.addForm} onSubmit={add}>
         <div className="field">
           <label htmlFor="lib-path">{t('settings.path')}</label>
@@ -141,7 +142,16 @@ function Libraries() {
             <button
               type="button"
               className="wbtn sec"
-              onClick={() => setPicking(true)}
+              onClick={() => {
+                // The desktop app has the system folder dialog.
+                if (desktop?.native) {
+                  void pickFolder().then((p) => {
+                    if (p) setPath(p)
+                  })
+                } else {
+                  setPicking(true)
+                }
+              }}
               data-testid="browse-dirs"
             >
               <Icon name="folder" size={18} />
@@ -407,7 +417,7 @@ function Account() {
   const { me } = authApi.useRouteContext()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const version = qc.getQueryData(setupQuery.queryKey)?.version
+  const version = desktop?.version ?? qc.getQueryData(setupQuery.queryKey)?.version
   const logout = async () => {
     await unwrap(api.POST('/api/auth/logout'))
     qc.removeQueries({ queryKey: keys.me })
@@ -416,18 +426,35 @@ function Account() {
   return (
     <div className={s.form} style={{ maxWidth: 480 }}>
       <div className="group">
-        <div className="row">
-          <span className="rt">{t('auth.username')}</span>
-          <span className="rv">{me.user.name}</span>
-        </div>
+        {desktop ? (
+          <>
+            <div className="row" data-testid="local-mode">
+              <span className="rt">{t('settings.localMode')}</span>
+              <span className="rv">{t('settings.localModeDesc')}</span>
+            </div>
+            <div className="row">
+              <span className="rt">{t('settings.dataDir')}</span>
+              <span className="rv" style={{ wordBreak: 'break-all' }}>
+                {desktop.dataDir}
+              </span>
+            </div>
+          </>
+        ) : (
+          <div className="row">
+            <span className="rt">{t('auth.username')}</span>
+            <span className="rv">{me.user.name}</span>
+          </div>
+        )}
         <div className="row">
           <span className="rt">{t('settings.about')}</span>
           <span className="rv">{t('settings.version', { version: version ?? '—' })}</span>
         </div>
       </div>
-      <button className="wbtn sec" onClick={() => void logout()} style={{ alignSelf: 'flex-start' }}>
-        {t('auth.logout')}
-      </button>
+      {desktop ? null : (
+        <button className="wbtn sec" onClick={() => void logout()} style={{ alignSelf: 'flex-start' }}>
+          {t('auth.logout')}
+        </button>
+      )}
     </div>
   )
 }
