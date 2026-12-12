@@ -24,7 +24,7 @@ import { IdeaComposer, NoteEditor } from '../components/notes/NoteEditor'
 import { SelectionBar } from '../components/notes/SelectionBar'
 import { api, putCover, unwrap } from '../lib/api'
 import { percent, readerTitle } from '../lib/format'
-import { bookQuery, keys, useBookmarks, useSaveProgress } from '../lib/queries'
+import { bookQuery, isOwnProgress, keys, useBookmarks, useSaveProgress } from '../lib/queries'
 import {
   HIGHLIGHT_HEX,
   annotationInput,
@@ -109,7 +109,6 @@ export function ReaderPage() {
 
   // Another device moved the position (技术方案 §8.3): the live update
   // refetches the book; offer the jump, never move the page by itself.
-  const ownSaves = useRef(new Set<string>())
   const seenProgress = useRef(0)
   const [remote, setRemote] = useState<{ locator: string; percent: number; chapter: string } | null>(null)
 
@@ -126,7 +125,6 @@ export function ReaderPage() {
     const secs =
       document.visibilityState === 'visible' ? Math.min(300, Math.round((now - p.since) / 1000)) : 0
     p.since = now
-    ownSaves.current.add(p.loc.cfi)
     save.mutate({
       locator: p.loc.cfi,
       percent: p.loc.fraction,
@@ -150,7 +148,7 @@ export function ReaderPage() {
     if (p.updatedAt <= seenProgress.current) return
     seenProgress.current = p.updatedAt
     const here = engineRef.current?.location?.cfi ?? null
-    if (ownSaves.current.has(p.locator) || p.locator === here) return
+    if (isOwnProgress(bookId, p.locator) || p.locator === here) return
     setRemote({ locator: p.locator, percent: p.percent, chapter: p.chapter })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remoteAt, state])
@@ -941,7 +939,7 @@ export function ReaderPage() {
         </aside>
       ) : null}
       {remote ? (
-        <div className="toast remote-progress" role="status" data-testid="remote-progress">
+        <div className="remote-progress" role="status" data-testid="remote-progress">
           <span>
             {t('reader.remoteProgress', {
               where: [remote.chapter, `${percent(remote.percent)}%`].filter(Boolean).join(' · '),

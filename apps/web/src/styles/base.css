@@ -761,11 +761,27 @@ a {
   pointer-events: none;
   animation: toastIn var(--motion-toast) ease;
 }
-.toast.remote-progress {
+.remote-progress {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 12px 32px -10px rgba(30, 60, 55, 0.3);
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 10px 18px;
+  border-radius: 20px;
+  z-index: 100;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 12px;
-  pointer-events: auto;
+  animation: toastIn var(--motion-toast) ease;
 }
 .remote-progress button {
   border: 0;

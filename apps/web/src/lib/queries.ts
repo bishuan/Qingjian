@@ -67,6 +67,14 @@ export const useBookmarks = (id: string) =>
     queryFn: () => unwrap(api.GET('/api/books/{id}/bookmarks', { params: { path: { id } } })),
   })
 
+/**
+ * Positions this tab saved (reader, comics, 听书), so a live update that only
+ * echoes our own save is not offered as "another device" (Reader.tsx).
+ */
+const ownProgress = new Set<string>()
+export const isOwnProgress = (bookId: string, locator: string): boolean =>
+  ownProgress.has(`${bookId}\n${locator}`)
+
 export function useSaveProgress(id: string) {
   const qc = useQueryClient()
   return useMutation({
@@ -87,6 +95,8 @@ export function useSaveProgress(id: string) {
     // Reopening the book in this session must start where it was left, even
     // before the save round-trips: the reader opens from the cached book.
     onMutate: (body) => {
+      if (ownProgress.size > 5000) ownProgress.clear()
+      ownProgress.add(`${id}\n${body.locator}`)
       qc.setQueryData(bookQuery(id).queryKey, (old) =>
         old
           ? {
