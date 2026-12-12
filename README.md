@@ -18,7 +18,7 @@
 
 青简把本地书库里的**小说、专业书和漫画**放进同一个书架：一条 `docker run` 跑在你的 NAS / VPS / 本机上，书籍和阅读记录只存在你自己的服务器里，默认不发出任何遥测。
 
-> 当前版本：**v0.2.3（2026-12-12 发布）**：划线、笔记、灵感、Markdown 导出和 **AI 助读**（支持 Chat Completions 与 Responses 接口），Web 与 Android 同步提供；Android 离线**听书**（M3 第一阶段）；尚未发布的 main 分支已加入 Web 听书与云端音色（M3 第二阶段，见下方「听书」）。含提前于 M4 推出的 **Android App 预览版**——独立运行、离线可用，服务器仅用于可选同步（见 [Android App](#android-app预览)）。iOS 与桌面端见 [路线图](#路线图)。
+> 当前版本：**v0.3.0（2026-12-12 发布）**：划线、笔记、灵感、Markdown 导出和 **AI 助读**；**听书**（Android 离线音色，Web 浏览器语音，均可用服务端代理的云端音色）；手机、浏览器、桌面端之间的**实时同步**；Windows / macOS / Linux **桌面端预览**（本机模式，免登录、离线）。**Android App**独立运行、离线可用，服务器仅用于可选同步（见 [Android App](#android-app预览)）。iOS 暂不做，见 [路线图](#路线图)。
 >
 > 每个版本更新了什么见 [更新日志](CHANGELOG.md) 和 [Releases](https://github.com/bishuan/Qingjian/releases)。
 
@@ -95,7 +95,7 @@ QJ_DATA_DIR=./data QJ_LIBRARIES=/path/to/books ./qingjian
 
 App 是**独立的原生 Android 应用**（不是网页套壳），**不需要服务器**：装好就打开书架，从手机里导入书，书、阅读进度、划线、笔记和灵感都存在手机上，断网（飞行模式）也能完整使用。自建的青简服务端只是「设置 → 同步（可选）」里的一个选项。iOS 版本以后再做。
 
-1. **下载 APK**：在 [Releases](https://github.com/bishuan/Qingjian/releases/latest) 里下载 `qingjian-v0.2.3-android.apk`（不需要登录，旁边的 `.sha256` 用来校验）。想用最新开发版，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿的运行底部 Artifacts 里下载 `qingjian-android-apk`（需要登录 GitHub）。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
+1. **下载 APK**：在 [Releases](https://github.com/bishuan/Qingjian/releases/latest) 里下载 `qingjian-v0.3.0-android.apk`（不需要登录，旁边的 `.sha256` 用来校验）。想用最新开发版，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿的运行底部 Artifacts 里下载 `qingjian-android-apk`（需要登录 GitHub）。目前 APK 用调试密钥签名，以后换成正式签名时需要先卸载再安装。
 2. **安装**：在手机上打开 APK，按提示允许「安装未知应用」。需要 Android 7.0 及以上（arm64 / armv7 / x86_64）。
 3. **导入书籍**：首次打开就是空书架，点「导入书籍」选择文件或整个文件夹（系统文件选择器，不需要存储权限）；也可以在文件管理器里用「打开方式 → 青简」。导入在手机上完成：EPUB、TXT（自动识别 UTF-8 / GBK / Big5 与章节，转为 EPUB）、PDF（内置 pdf.js，首页作封面）、MOBI / AZW3 / FB2、CBZ / ZIP / CBR（RAR）/ CB7（7z）漫画（解压到本地，原生翻页 / 日漫 / 条漫；RAR 和 7z 用与服务端相同的纯 Go 解压代码在手机上离线转换，加密的压缩包会提示去掉密码）。
 4. **阅读与笔记**：阅读页与 Web 同一个引擎，打包在 APK 里离线加载；长按选字划线、写笔记、记灵感，或点「问 AI」，笔记 / 灵感各有一个 Tab，可分享 Markdown。
@@ -118,7 +118,7 @@ App 是**独立的原生 Android 应用**（不是网页套壳），**不需要�
 
 Windows / macOS / Linux 桌面应用（[Wails v3](https://wails.io)），界面就是 Web 版，青简服务端的核心直接跑在应用里。**不需要服务器、不需要登录**：打开就是书架，书、进度、划线、笔记和 AI 助读的设置都存在本机，断网也能用。
 
-1. **下载**：在 [Releases](https://github.com/bishuan/Qingjian/releases) 下载对应平台的包（`vX.Y.Z` 为版本号）：`qingjian-desktop-vX.Y.Z-windows-amd64.zip`、`qingjian-desktop-vX.Y.Z-macos-universal.zip`（Apple 芯片与 Intel 通用）、`qingjian-desktop-vX.Y.Z-linux-amd64.tar.gz`、`qingjian-desktop-vX.Y.Z-linux-arm64.tar.gz`；校验值在同一 Release 的 `SHA256SUMS` 里（`sha256sum -c SHA256SUMS --ignore-missing`）。桌面端从 v0.2.3 之后的第一个版本起随 Release 发布；在那之前，或想试 main 分支的最新代码，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿运行底部的 Artifacts 里下载（需要登录 GitHub）：`qingjian-desktop-Windows`、`qingjian-desktop-macOS`、`qingjian-desktop-Linux`、`qingjian-desktop-Linux-arm64`。
+1. **下载**：在 [Releases](https://github.com/bishuan/Qingjian/releases) 下载对应平台的包（`vX.Y.Z` 为版本号）：`qingjian-desktop-vX.Y.Z-windows-amd64.zip`、`qingjian-desktop-vX.Y.Z-macos-universal.zip`（Apple 芯片与 Intel 通用）、`qingjian-desktop-vX.Y.Z-linux-amd64.tar.gz`、`qingjian-desktop-vX.Y.Z-linux-arm64.tar.gz`；校验值在同一 Release 的 `SHA256SUMS` 里（`sha256sum -c SHA256SUMS --ignore-missing`）。桌面端从 v0.3.0 起随 Release 发布；想试 main 分支的最新代码，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿运行底部的 Artifacts 里下载（需要登录 GitHub）：`qingjian-desktop-Windows`、`qingjian-desktop-macOS`、`qingjian-desktop-Linux`、`qingjian-desktop-Linux-arm64`。
 2. **打开**（安装包没有签名）：
    - **Windows 10 / 11**：解压后运行 `qingjian-desktop.exe`；SmartScreen 提示时点「更多信息 → 仍要运行」。需要 WebView2 运行时（Windows 10/11 已自带）。
    - **macOS 12+**：解压得到 `Qingjian.app`，第一次**右键 → 打开**（或执行 `xattr -dr com.apple.quarantine Qingjian.app`），之后可拖进「应用程序」。
@@ -213,7 +213,7 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 |---|---|
 | **M1 · 能读**（v0.1.0–v0.1.2 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
 | **M2 · 读懂**（v0.2.0 已发布） | 划线、笔记、灵感、导出 Markdown；AI 助读（OpenAI 兼容接口）；Web 与 Android App 同步提供 |
-| **M3 · 能听**（第一阶段 v0.2.2 已发布，第二阶段已完成待发布） | 听书与句子高亮。第一阶段（Android）：系统语音 + 内置离线引擎 sherpa-onnx 的按需下载音色包、后台与锁屏播放、迷你播放条、定时；第二阶段：Web 听书（Web Speech API，选区朗读、系统媒体控件）与服务端 OpenAI 兼容 TTS 代理和缓存（云端音色），Android 经同步服务器使用云端音色（离线时回退本机引擎） |
+| **M3 · 能听**（v0.3.0 完成） | 听书与句子高亮。第一阶段（Android）：系统语音 + 内置离线引擎 sherpa-onnx 的按需下载音色包、后台与锁屏播放、迷你播放条、定时；第二阶段：Web 听书（Web Speech API，选区朗读、系统媒体控件）与服务端 OpenAI 兼容 TTS 代理和缓存（云端音色），Android 经同步服务器使用云端音色（离线时回退本机引擎） |
 | M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App 已提前推出：独立离线的书架、阅读、漫画、笔记，服务端同步可选；手机上的 CBR / CB7 与本地书按内容哈希关联服务端同一本书已完成；桌面端第一阶段（本机模式：免登录、离线、文件参数与单实例）预览中，连接模式在第二阶段；iOS 待定） |
 | M5 · 进阶 | 漫画 AI 翻译、框选问 AI、术语标注 |
 
