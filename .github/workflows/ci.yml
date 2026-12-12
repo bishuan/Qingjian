@@ -16,6 +16,10 @@ jobs:
   go:
     name: Go · test & lint
     runs-on: ubuntu-latest
+    # Each module on its own, exactly as Docker builds server/ (go.work is
+    # for the desktop app; its own job below).
+    env:
+      GOWORK: "off"
     defaults:
       run:
         working-directory: server
@@ -124,6 +128,124 @@ jobs:
         with:
           name: e2e-results
           path: e2e-results/
+          retention-days: 14
+
+  desktop:
+    name: Desktop · ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0 # git describe → version
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: |
+            server/go.sum
+            apps/desktop/go.sum
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: GTK 4 / WebKitGTK 6.0, Xvfb and CJK fonts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev \
+            xvfb xauth dbus-x11 x11-utils imagemagick fonts-noto-cjk >/dev/null
+      # Only the Web UI and the packages it uses (as in the Docker image).
+      - run: pnpm install --frozen-lockfile --filter "@qingjian/web..."
+      - name: Build the Web UI into the embed directory
+        run: |
+          pnpm turbo run build --filter "@qingjian/web..."
+          find server/internal/webui/dist -mindepth 1 ! -name .gitkeep -delete
+          cp -R apps/web/dist/. server/internal/webui/dist/
+      - name: go vet + unit tests (embedded server, data dir, local session, file arguments, single instance)
+        working-directory: apps/desktop
+        env:
+          CGO_CFLAGS: -O2 -Wno-deprecated-declarations
+        run: |
+          go vet ./...
+          if [[ "$RUNNER_OS" == Windows ]]; then go test -count=1 ./internal/...; else go test -race -count=1 ./internal/...; fi
+      - name: golangci-lint (desktop)
+        if: runner.os == 'Linux'
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
+          working-directory: apps/desktop
+          args: --config ../../server/.golangci.yml ./...
+      - name: govulncheck (desktop)
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Package
+        run: apps/desktop/scripts/package.sh
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: e2e/requirements.txt
+      - name: Smoke test — Playwright on the headless desktop server, then the real window under Xvfb
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m pip install -q -r e2e/requirements.txt
+          python3 -m playwright install --with-deps chromium >/dev/null
+          mkdir -p "$RUNNER_TEMP/app" desktop-e2e
+          tar -xzf apps/desktop/dist/qingjian-desktop-linux-*.tar.gz -C "$RUNNER_TEMP/app" --strip-components=1
+          python3 e2e/desktop.py --bin "$RUNNER_TEMP/app/qingjian-desktop" --out desktop-e2e --trace
+          xvfb-run -a -s "-screen 0 1440x960x24" dbus-run-session \
+            apps/desktop/scripts/gui-smoke.sh "$RUNNER_TEMP/app/qingjian-desktop" desktop-e2e
+      - name: Smoke test — the packaged binary starts and serves the shelf
+        if: runner.os != 'Linux'
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z x -bd -bso0 apps/desktop/dist/qingjian-desktop-windows-*.zip -o"$RUNNER_TEMP/app"
+            BIN="$(ls "$RUNNER_TEMP"/app/*/qingjian-desktop.exe)"
+          else
+            ditto -x -k apps/desktop/dist/qingjian-desktop-macos-universal.zip "$RUNNER_TEMP/app"
+            BIN="$RUNNER_TEMP/app/Qingjian.app/Contents/MacOS/qingjian-desktop"
+            codesign --verify --deep --strict "$RUNNER_TEMP/app/Qingjian.app"
+            lipo -archs "$BIN"
+          fi
+          "$BIN" --data "$RUNNER_TEMP/data" --serve 127.0.0.1:18090 >"$RUNNER_TEMP/out.txt" 2>"$RUNNER_TEMP/err.txt" &
+          PID=$!
+          for i in $(seq 60); do grep -q QINGJIAN_URL "$RUNNER_TEMP/out.txt" && break; sleep 1; done
+          cat "$RUNNER_TEMP/out.txt"
+          URL="$(sed -n 's/^QINGJIAN_URL=//p' "$RUNNER_TEMP/out.txt" | tr -d '\r')"
+          [[ -n "$URL" ]] || { cat "$RUNNER_TEMP/err.txt"; exit 1; }
+          curl -fsS -c "$RUNNER_TEMP/jar" -b "$RUNNER_TEMP/jar" -L "$URL" | grep -q '/desktop/desktop.js'
+          curl -fsS -b "$RUNNER_TEMP/jar" http://127.0.0.1:18090/api/auth/me | grep -q '"name":"local"'
+          kill "$PID" || true
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: qingjian-desktop-${{ runner.os }}
+          path: apps/desktop/dist/*
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload screenshots and logs
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-e2e
+          path: desktop-e2e/
           retention-days: 14
 
   android:
