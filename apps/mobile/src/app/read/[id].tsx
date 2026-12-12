@@ -38,7 +38,7 @@ import { TOOLBAR_MARGIN, passageParam, toolbarPosition } from '../../lib/passage
 import { docFile, docUri, ensureDir, fileReader, COVERS_DIR } from '../../lib/library/files'
 import { bookProgress, readSeconds, shownPercent } from '../../lib/progress'
 import { markOpened, useBook, useSaveProgress, useUpdateBook } from '../../lib/queries'
-import { READING_THEMES, readingColours, stepFontSize } from '../../lib/reading'
+import { READING_THEMES, readerChrome, readingColours, stepFontSize } from '../../lib/reading'
 import { useSettings } from '../../lib/settings'
 import {
   registerProvider,
@@ -139,9 +139,7 @@ export default function ReaderScreen() {
 
   const colours = readingColours(theme.name)
   const night = theme.name === 'night'
-  const chrome = night
-    ? { bg: 'rgba(22,24,27,.94)', text: '#ECEBE8', sub: '#A9ACB3', line: 'rgba(255,255,255,.10)' }
-    : { bg: 'rgba(255,255,255,.94)', text: '#1C1D1F', sub: '#5F646C', line: 'rgba(0,0,0,.08)' }
+  const chrome = readerChrome(night)
 
   // The book is opened once: later theme changes are sent as commands.
   const initialTheme = useRef(theme)
@@ -768,7 +766,7 @@ export default function ReaderScreen() {
       <Sheet
         visible={panel === 'toc'}
         onClose={() => setPanel(null)}
-        background={chrome.bg}
+        background={chrome.sheet}
         handle={chrome.line}
         testID="reader-toc-sheet"
       >
@@ -848,7 +846,7 @@ export default function ReaderScreen() {
       <Sheet
         visible={panel === 'appearance'}
         onClose={() => setPanel(null)}
-        background={chrome.bg}
+        background={chrome.sheet}
         handle={chrome.line}
         testID="reader-appearance-sheet"
       >

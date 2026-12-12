@@ -271,7 +271,7 @@ export default function ListenScreen() {
       <Sheet
         visible={sheet === 'voice'}
         onClose={() => setSheet(null)}
-        background={p.glassStrong}
+        background={p.sheet}
         handle={p.line}
         testID="listen-voice-sheet"
       >
@@ -305,7 +305,7 @@ export default function ListenScreen() {
       <Sheet
         visible={sheet === 'timer'}
         onClose={() => setSheet(null)}
-        background={p.glassStrong}
+        background={p.sheet}
         handle={p.line}
         testID="listen-timer-sheet"
       >

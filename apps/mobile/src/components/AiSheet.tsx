@@ -8,23 +8,15 @@ import {
 } from '@qingjian/core'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Animated,
-  Easing,
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from 'react-native'
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { askDirect, isConfigured, useAiConfig } from '../lib/ai'
 import { radius, type, usePalette, type Palette } from '../theme'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
+
+/** AI 助读's height as a share of the window (within the 78% bound). */
+export const AI_SHEET_FILL = 0.74
 
 /** What AI 助读 was opened on: a selection, a highlight or the page. */
 export interface AiTarget {
@@ -62,23 +54,29 @@ export function AiSheet({
   onOpenSettings(): void
 }) {
   const p = usePalette()
-  const { height } = useWindowDimensions()
+  // A fixed height (not sized by its content) so the question field stays at
+  // the bottom, above the gesture bar and the keyboard (see lib/sheet.ts).
   return (
-    <Sheet visible={visible} onClose={onClose} background={p.glassStrong} handle={p.line} testID="ai-sheet">
-      <KeyboardAvoidingView behavior="height" style={{ height: Math.round(height * 0.74) }}>
-        {target ? (
-          <Conversation
-            key={target.id}
-            target={target}
-            bookTitle={bookTitle}
-            chapterText={chapterText}
-            onSaveNote={onSaveNote}
-            onSaveIdea={onSaveIdea}
-            onClose={onClose}
-            onOpenSettings={onOpenSettings}
-          />
-        ) : null}
-      </KeyboardAvoidingView>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      background={p.sheet}
+      handle={p.line}
+      testID="ai-sheet"
+      fill={AI_SHEET_FILL}
+    >
+      {target ? (
+        <Conversation
+          key={target.id}
+          target={target}
+          bookTitle={bookTitle}
+          chapterText={chapterText}
+          onSaveNote={onSaveNote}
+          onSaveIdea={onSaveIdea}
+          onClose={onClose}
+          onOpenSettings={onOpenSettings}
+        />
+      ) : null}
     </Sheet>
   )
 }
@@ -361,7 +359,7 @@ function Conversation({
         ))}
       </ScrollView>
 
-      <View style={[styles.foot, { borderTopColor: p.line }]}>
+      <View testID="ai-foot" style={[styles.foot, { borderTopColor: p.line }]}>
         <TextInput
           testID="ai-input"
           value={question}
@@ -392,6 +390,9 @@ function Conversation({
           <Icon name={busy ? 'pause' : 'send'} size={20} color={p.aiOn} />
         </Pressable>
       </View>
+      {/* Marks the bottom edge of the question row for the E2E check that the
+          whole row is on screen as soon as the sheet opens. */}
+      <View testID="ai-foot-end" collapsable={false} style={styles.footEnd} />
     </View>
   )
 }
@@ -518,6 +519,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  footEnd: { height: 1 },
   input: {
     flex: 1,
     minHeight: 44,

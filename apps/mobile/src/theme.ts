@@ -26,6 +26,11 @@ export interface Palette {
   dangerText: string
   glass: string
   glassStrong: string
+  /**
+   * Opaque surface for bottom sheets and dialogs (the tokens' solid glass
+   * fallback): nothing on the page may show through them.
+   */
+  sheet: string
   glassBorder: string
   amb: [string, string, string]
   chipOn: string
@@ -70,6 +75,7 @@ export function palette(dark: boolean): Palette {
     // Glass surfaces use the strong recipe: Android cannot blur what is behind.
     glass: dark ? tokens.glass.dark.bgStrong : tokens.glass.light.bgStrong,
     glassStrong: dark ? 'rgba(30,31,34,.94)' : 'rgba(255,255,255,.94)',
+    sheet: c('glass-solid'),
     glassBorder: dark ? tokens.glass.dark.border : tokens.glass.light.border,
     amb: [c('amb-1'), c('amb-2'), c('amb-3')],
     // DRD §6: selected chip is a dark fill with white text (inverted in dark mode).

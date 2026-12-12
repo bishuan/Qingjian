@@ -6,7 +6,8 @@
 # the novel → long press → 问 AI → 解释这段 streams an answer → 存为笔记 → a
 # long press at the bottom right keeps the whole toolbar on screen → the
 # note is in 笔记 under AI 讲解 → 书架「带读本章」opens the book with the
-# chapter guide streaming.
+# chapter guide streaming → the same in the dark theme. Each time the sheet
+# opens, the question field and send button are on screen before any tap.
 # Typed text: digits, dots and a colon only (see reader.yaml on the IME).
 appId: io.github.bishuan.qingjian
 env:
@@ -117,8 +118,20 @@ env:
     visible:
       id: ai-sheet
     timeout: 10000
+# As soon as it opens, with no scrolling and no tap on 简洁/详细/提问引导, the
+# question field and the send button are on screen above the gesture bar
+# (before: pushed off the bottom until something re-rendered the sheet).
+# ai-foot-end is a 1 dp mark under that row: visible = the whole row is.
+- waitForAnimationToEnd
+- assertVisible:
+    id: ai-input
+- assertVisible:
+    id: ai-send
+- assertVisible:
+    id: ai-foot-end
 - assertVisible:
     id: ai-quote
+- takeScreenshot: 50b-ai-open
 - tapOn:
     id: ai-cmd-explain
 # The answer streams in: its first line is on screen while the rest is still
@@ -228,6 +241,11 @@ env:
     visible:
       id: ai-sheet
     timeout: 45000
+- waitForAnimationToEnd
+- assertVisible:
+    id: ai-input
+- assertVisible:
+    id: ai-foot-end
 - extendedWaitUntil:
     visible:
       id: ai-save-note
@@ -242,3 +260,66 @@ env:
       id: ai-sheet
     timeout: 10000
 - pressKey: back
+
+# Dark theme: AI 助读 is an opaque dark sheet (no page text through it) with
+# the question row on screen as soon as it opens. Back to 跟随系统 after.
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-version
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: settings-theme-dark
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: settings-theme-dark
+- waitForAnimationToEnd
+- tapOn:
+    id: tab-shelf
+- scrollUntilVisible:
+    element:
+      id: shelf-ai-guide
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: shelf-ai-guide
+- extendedWaitUntil:
+    visible:
+      id: ai-sheet
+    timeout: 45000
+- waitForAnimationToEnd
+- assertVisible:
+    id: ai-input
+- assertVisible:
+    id: ai-foot-end
+- takeScreenshot: 56-ai-dark-open
+- tapOn:
+    id: ai-close
+- extendedWaitUntil:
+    notVisible:
+      id: ai-sheet
+    timeout: 10000
+- pressKey: back
+- extendedWaitUntil:
+    visible:
+      id: tab-settings
+    timeout: 10000
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-version
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: settings-theme-system
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: settings-theme-system
+- waitForAnimationToEnd

@@ -343,7 +343,7 @@ export function NoteSheet({
     setTag('')
   }
   return (
-    <Sheet visible={visible} onClose={onClose} background={p.glassStrong} handle={p.line} testID="note-sheet">
+    <Sheet visible={visible} onClose={onClose} background={p.sheet} handle={p.line} testID="note-sheet">
       <SheetHead
         title={t(editing ? 'notes.editTitle' : 'notes.writeTitle')}
         action={t('notes.done')}
@@ -417,7 +417,7 @@ export function IdeaSheet({
     setBody('')
   }
   return (
-    <Sheet visible={visible} onClose={onClose} background={p.glassStrong} handle={p.line} testID="idea-sheet">
+    <Sheet visible={visible} onClose={onClose} background={p.sheet} handle={p.line} testID="idea-sheet">
       <SheetHead
         title={t('ideas.quick')}
         action={t('ideas.save')}

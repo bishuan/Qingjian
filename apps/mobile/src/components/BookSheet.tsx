@@ -1,10 +1,11 @@
 import { formatBytes } from '@qingjian/core'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { LocalBook } from '../lib/db/repo'
 import { shownPercent } from '../lib/progress'
+import { sheetLayout } from '../lib/sheet'
 import { radius, type, usePalette } from '../theme'
 import { Cover } from './Cover'
 import { Icon } from './Icon'
@@ -23,6 +24,10 @@ export function BookSheet({
   const { t, i18n } = useTranslation()
   const p = usePalette()
   const insets = useSafeAreaInsets()
+  const { height } = useWindowDimensions()
+  // In dp from the window, not a percentage of the Modal's root (see lib/sheet.ts).
+  const fit = sheetLayout({ windowHeight: height, insets, keyboard: 0 })
+  const maxHeight = fit.maxHeight - fit.paddingBottom
   const [details, setDetails] = useState(false)
   const close = () => {
     setDetails(false)
@@ -53,7 +58,7 @@ export function BookSheet({
     <Modal visible={!!book} transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
       <Pressable style={styles.scrim} onPress={close} testID="book-menu-scrim" accessibilityLabel="close" />
       <View style={[styles.wrap, { paddingBottom: insets.bottom + 12 }]} pointerEvents="box-none">
-        <Glass style={[styles.sheet, { backgroundColor: p.glassStrong }]}>
+        <Glass style={[styles.sheet, { backgroundColor: p.sheet, maxHeight }]}>
           {details && book ? (
             <ScrollView testID="book-details" contentContainerStyle={{ padding: 16, gap: 14 }}>
               <View style={{ flexDirection: 'row', gap: 14 }}>
@@ -153,7 +158,7 @@ function MenuRow({
 const styles = StyleSheet.create({
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,.35)' },
   wrap: { flex: 1, justifyContent: 'flex-end', paddingHorizontal: 12 },
-  sheet: { overflow: 'hidden', borderRadius: radius.xl, maxHeight: '80%' },
+  sheet: { overflow: 'hidden', borderRadius: radius.xl },
   row: {
     minHeight: 52,
     flexDirection: 'row',
