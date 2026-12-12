@@ -761,6 +761,23 @@ a {
   pointer-events: none;
   animation: toastIn var(--motion-toast) ease;
 }
+.toast.remote-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+}
+.remote-progress button {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.remote-progress button + button {
+  color: var(--text-2);
+}
 @keyframes toastIn {
   from {
     opacity: 0;

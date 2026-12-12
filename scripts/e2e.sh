@@ -2,7 +2,7 @@
 # Runs the Playwright walkthroughs against the built binary, each one on a
 # fresh server with an empty data directory (this is what CI runs).
 #
-#   scripts/e2e.sh [import|walkthrough|formats|notes|ai|listen|app-reader ...] [-- extra args for the scripts]
+#   scripts/e2e.sh [import|walkthrough|formats|notes|ai|listen|sync|app-reader ...] [-- extra args for the scripts]
 #
 # ai and listen also start scripts/fake-openai.mjs (an OpenAI-compatible fake
 # on $E2E_AI_PORT, default 18181) for AI 助读 and the 听书 cloud voice.
@@ -23,7 +23,7 @@ BASE="http://127.0.0.1:$PORT"
 suites=()
 while [[ $# -gt 0 && "$1" != "--" ]]; do suites+=("$1"); shift; done
 [[ "${1:-}" == "--" ]] && shift
-[[ ${#suites[@]} -eq 0 ]] && suites=(import walkthrough formats notes ai listen app-reader)
+[[ ${#suites[@]} -eq 0 ]] && suites=(import walkthrough formats notes ai listen sync app-reader)
 
 [[ -x "$BIN" ]] || { echo "e2e: $BIN not found; run 'make build' first" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -66,7 +66,7 @@ for suite in "${suites[@]}"; do
   case "$suite" in
     import | walkthrough) libs="" ;; # these add libraries through the UI
     formats) libs="$PWD/e2e/fixtures/library:$PWD/examples/library" ;;
-    notes | ai | listen) libs="$PWD/e2e/fixtures/library:$PWD/examples/library" ;;
+    notes | ai | listen | sync) libs="$PWD/e2e/fixtures/library:$PWD/examples/library" ;;
     *) echo "e2e: unknown suite $suite" >&2; exit 2 ;;
   esac
   echo "::group::e2e $suite"

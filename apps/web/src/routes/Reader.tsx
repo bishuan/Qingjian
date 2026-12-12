@@ -107,6 +107,12 @@ export function ReaderPage() {
   const notesRef = useRef(notes)
   notesRef.current = notes
 
+  // Another device moved the position (技术方案 §8.3): the live update
+  // refetches the book; offer the jump, never move the page by itself.
+  const ownSaves = useRef(new Set<string>())
+  const seenProgress = useRef(0)
+  const [remote, setRemote] = useState<{ locator: string; percent: number; chapter: string } | null>(null)
+
   // Reading time: count seconds while the page is visible, flushed with progress.
   const pending = useRef<{ loc: Location | null; since: number; timer?: ReturnType<typeof setTimeout> }>({
     loc: null,
@@ -120,6 +126,7 @@ export function ReaderPage() {
     const secs =
       document.visibilityState === 'visible' ? Math.min(300, Math.round((now - p.since) / 1000)) : 0
     p.since = now
+    ownSaves.current.add(p.loc.cfi)
     save.mutate({
       locator: p.loc.cfi,
       percent: p.loc.fraction,
@@ -131,6 +138,22 @@ export function ReaderPage() {
   }, [save, deviceId])
   const flushRef = useRef(flush)
   flushRef.current = flush
+
+  const remoteAt = book?.progress?.updatedAt ?? 0
+  useEffect(() => {
+    const p = book?.progress
+    if (!p || state !== 'ready') return
+    if (!seenProgress.current) {
+      seenProgress.current = p.updatedAt
+      return
+    }
+    if (p.updatedAt <= seenProgress.current) return
+    seenProgress.current = p.updatedAt
+    const here = engineRef.current?.location?.cfi ?? null
+    if (ownSaves.current.has(p.locator) || p.locator === here) return
+    setRemote({ locator: p.locator, percent: p.percent, chapter: p.chapter })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteAt, state])
 
   // Open the book once its metadata is known.
   useEffect(() => {
@@ -916,6 +939,28 @@ export function ReaderPage() {
             )}
           </div>
         </aside>
+      ) : null}
+      {remote ? (
+        <div className="toast remote-progress" role="status" data-testid="remote-progress">
+          <span>
+            {t('reader.remoteProgress', {
+              where: [remote.chapter, `${percent(remote.percent)}%`].filter(Boolean).join(' · '),
+            })}
+          </span>
+          <button
+            type="button"
+            data-testid="remote-jump"
+            onClick={() => {
+              void engineRef.current?.goTo(remote.locator)
+              setRemote(null)
+            }}
+          >
+            {t('reader.remoteJump')}
+          </button>
+          <button type="button" data-testid="remote-stay" onClick={() => setRemote(null)}>
+            {t('reader.remoteStay')}
+          </button>
+        </div>
       ) : null}
     </div>
   )

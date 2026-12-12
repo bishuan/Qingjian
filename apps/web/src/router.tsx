@@ -12,6 +12,7 @@ import { Toast } from './components/Toast'
 import { isUnauthorized, setUnauthorizedHandler } from './lib/api'
 import { FILTERS, type ShelfFilter } from './lib/format'
 import { keys, meQuery, setupQuery } from './lib/queries'
+import { useSyncEvents } from './lib/syncEvents'
 import { ComicPage } from './routes/Comic'
 import { LoginPage, SetupPage } from './routes/Auth'
 import { IdeasPage } from './routes/Ideas'
@@ -72,13 +73,19 @@ const authRoute = createRoute({
       throw redirect({ to: '/login', search: { next: location.href } })
     }
   },
-  component: () => (
+  component: SignedIn,
+})
+
+/** Every signed-in page: the splash, and live updates from other devices. */
+function SignedIn() {
+  useSyncEvents()
+  return (
     <>
       <Splash />
       <Outlet />
     </>
-  ),
-})
+  )
+}
 
 const shellRoute = createRoute({ getParentRoute: () => authRoute, id: 'shell', component: Shell })
 
