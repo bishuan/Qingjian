@@ -4,6 +4,9 @@
 #
 #   scripts/serve-smoke.sh BIN [DATA_DIR]   (no DATA_DIR: the per-user default)
 set -euo pipefail
+# Git Bash: let MSYS turn the --data and cookie-jar paths into Windows paths
+# for the native exe and curl (a caller may have turned that off).
+unset MSYS2_ARG_CONV_EXCL
 BIN="$1"
 DATA="${2:-}"
 PORT="${SMOKE_PORT:-18090}"
