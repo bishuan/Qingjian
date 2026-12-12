@@ -10,7 +10,7 @@ date: 2026-12-11
 | 项目 | 内容 |
 |---|---|
 | 文档类型 | 技术方案（架构与选型） |
-| 版本 / 日期 | v1.6 · 2026-12-12 |
+| 版本 / 日期 | v1.7 · 2026-12-12 |
 | 对应文档 | 青简-PRD v1.3、青简-DRD v1.2、UI 设计规范 v1.0 |
 | 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
 | 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
@@ -20,6 +20,7 @@ date: 2026-12-11
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.7 | 2026-12-12 | M4 桌面端第一阶段（6.5）：`apps/desktop`（Wails v3.1.0）内嵌 `server/pkg/engine`，本机模式免登录、离线；窗口经 127.0.0.1 随机端口加一次性密钥访问内置服务端（不用 Wails 资产处理器，因 Windows 不能流式、macOS 二进制请求体要转 base64）；文件参数导入、Unix 套接字单实例；`go.work` 加入仓库，服务端 CI / Docker 仍按独立模块（`GOWORK=off`）；CI 三平台构建 |
 | v1.6 | 2026-12-12 | M3 第二阶段（第 10 章）：Web 听书（Web Speech API，复用 `Reader.ttsBatch()` / `speak()` 高亮翻页，队列规则移到 `@qingjian/core/tts` 与 App 共用）；服务端 tts 模块代理 OpenAI 兼容 `/audio/speech`（Key 用 secret.key 加密、按句磁盘 LRU 缓存、限流），`POST /api/tts/speak`；tts_providers 表；云端失败自动回退系统语音 |
 | v1.5 | 2026-12-11 | M2 AI 助读（文本）在 Web 与 Android 交付（第 9 章）：提示词与流式解析放进 `packages/core/src/ai`，两端共用；Web 经服务端 AI 代理（Key 用 AES-256-GCM 加密、按用户限流、SSE、缓存、测试连接）；Android 独立 App 在手机上保存配置（Key 在 expo-secure-store）并直接流式请求用户的接口，不依赖服务端；ai_providers / ai_cache 表（7.3） |
 | v1.4 | 2026-12-10 | Android App 改为独立应用（6.4）：打开即书架，书在手机上导入（`@qingjian/core/formats` 在设备上解析 EPUB / TXT / PDF / MOBI / AZW3 / FB2 / CBZ），本地库 expo-sqlite，阅读页作为 Android 资源从 `file:///android_asset` 离线加载；服务端只用于「设置 → 同步（可选）」；阅读页在 file:// 受限时自动退回桥接传书与 srcdoc 框架；Maestro 在飞行模式下走查，最后单独测试同步 |
@@ -62,7 +63,7 @@ date: 2026-12-11
 | 文件监听 | fsnotify + 定时全量校验 | NAS 上网络盘的 inotify 不可靠，靠定时扫描兜底 |
 | 压缩包 | archive/zip、rardecode、sevenzip | CBZ / CBR / CB7 |
 | 图片 | 纯 Go 缩放 + 可选 libvips 构建标签 | 默认镜像不依赖 CGO |
-| Monorepo | pnpm workspace + Turborepo；server/ 为独立 Go 模块（桌面端加入后再用 go.work） | 一个仓库管理所有端 |
+| Monorepo | pnpm workspace + Turborepo；server/、apps/desktop、Android 解压模块各为独立 Go 模块，用根目录 go.work 组成工作区（服务端 CI 与 Docker 用 `GOWORK=off` 单独构建） | 一个仓库管理所有端 |
 | Web | React 19 + Vite + TanStack Router + TanStack Query + Zustand | 路由类型安全、服务端缓存、轻量状态 |
 | 样式 | CSS 变量（来自 tokens.json）+ CSS Modules | 与 DRD 的 Token 一一对应 |
 | App | Expo（当前稳定 SDK）+ Expo Router + expo-sqlite + expo-image + FlashList | 原生列表与图片性能 |
@@ -155,9 +156,30 @@ qingjian/
 
 ## 6.5 桌面端（Wails v3）
 
-- 前端直接复用 apps/web；Go 层内嵌 `server/pkg/engine`，启动本地服务端（只监听本机，不开放端口），数据放在用户目录。
-- 两种模式：**本地模式**（单机，书库指向本地文件夹）、**连接模式**（登录远端服务端，本地缓存加同步）。
-- 平台能力：系统托盘、全局快捷键、文件关联（双击 .epub / .cbz 直接打开）、自动更新（Wails 内置 updater）。
+第一阶段（本机模式）已实现，代码在 `apps/desktop`（Go 模块 `github.com/bishuan/Qingjian/apps/desktop`，Wails **v3.1.0**，版本锁在 go.mod）。
+
+**结构**
+
+| 部分 | 位置 | 说明 |
+|---|---|---|
+| 窗口 | `apps/desktop/main.go`、`gui.go` | Wails 应用与一个 WebviewWindow（Linux GTK 4 + WebKitGTK 6.0，Windows WebView2，macOS WKWebView）；原生文件夹对话框；macOS 的「打开文件」Apple 事件 |
+| 本机核心 | `apps/desktop/internal/local` | 不含 GUI 代码，单元测试覆盖：数据目录、启动 / 关闭内嵌引擎、免登录本地会话、回环 HTTP 服务、文件参数导入、单实例转交、代理绕过 |
+| 服务端核心 | `server/pkg/engine` | 与服务端二进制同一个 `engine.New` / `Handler()`；为内嵌新增 `LocalSession`、`ImportFile`、`AddLibrary`、`DefaultConfig`，服务端二进制不调用它们 |
+| 前端 | `apps/web`（不另建前端） | 读到 `window.__QINGJIAN_DESKTOP__` 时：问候语不带用户名、侧栏显示「本机」、设置 → 账号显示本机模式与数据目录且不显示退出登录、书库「浏览」改用系统文件夹对话框 |
+
+**内置服务端的访问方式**：引擎的 Handler 挂在 `127.0.0.1:<随机端口>` 上（`local.Serve`），窗口打开 `http://127.0.0.1:<端口>/<路由>?qj_desktop=<本次启动的随机密钥>`，密钥换成 `HttpOnly`、`SameSite=Strict` 的 Cookie 后重定向；没有这个 Cookie 的请求一律 403，Host 不是回环地址的请求（DNS 重绑定）也拒绝，所以局域网、本机其他程序和浏览器里的网页都用不了它。每个请求由包装层加上本地会话的 `Authorization: Bearer`，`POST /api/auth/logout` 变成空操作；HTML 页面在 `</head>` 前插入 `<script src="/desktop/desktop.js">`（同源脚本，CSP 不变）。没有采用 Wails 资产处理器（不占端口）：v3.1.0 在 Windows 上把响应整个缓冲后才交给 WebView2（AI 助读的 SSE 无法流式），macOS 的 WKWebView 不给自定义协议传二进制请求体（Wails 用 base64 文本转发，大文件导入不可行）。WebKitGTK 会使用环境变量里的 `http_proxy`，所以启动时把 `127.0.0.1,localhost,::1` 加进 `no_proxy`。
+
+**本机模式**：`local.Start` 用 `engine.DefaultConfig()`，数据目录为 Linux `$XDG_DATA_HOME/Qingjian`（默认 `~/.local/share/Qingjian`）、macOS `~/Library/Application Support/Qingjian`、Windows `%LOCALAPPDATA%\Qingjian`（`--data` 或 `QINGJIAN_DESKTOP_DATA` 可改），fsnotify 监听与每 30 分钟校验照常；`LocalSession` 在空数据目录里创建唯一的管理员 `local`（随机密码，无人需要），每次启动签发新会话并吊销上一个；数据目录里已有服务端账号时拒绝启动（不会冒用服务端数据）。AI Key 仍由 `secret.key` + AES-256-GCM 加密。
+
+**导入与打开**：Web 的拖放和 `<input type=file>` 在三种 WebView 里都直接可用（走上传接口，文件复制到 `<数据目录>/uploads`）；书库「浏览」调用 `POST /desktop/api/pick-folder`（原生文件夹对话框），书留在原处。命令行 `qingjian-desktop [书或文件夹 …]`：文件经 `engine.ImportFile` 导入（同内容返回已有的书），文件夹经 `AddLibrary` 成为书库，窗口直接打开最后一本书的 `/read/<id>` 或 `/comic/<id>`。
+
+**单实例**：第一个进程在数据目录（路径过长时在临时目录，按数据目录哈希命名）监听 Unix 域套接字（Windows 10 1803+ 也支持）；后启动的进程把参数和工作目录发过去后退出，第一个进程导入后把窗口调到前台并 `SetURL` 到那本书。崩溃留下的套接字文件会被识别并替换。macOS 双击文件走 Apple 事件（`ApplicationOpenedWithFile`），不经过命令行。
+
+**无窗口模式**：`qingjian-desktop --serve 127.0.0.1:<端口>` 不开窗口，用同一个包装层提供服务并打印带密钥的启动地址，供 Playwright 端到端测试（`e2e/desktop.py`）；Linux CI 另外在 Xvfb 下打开真实窗口截图（`apps/desktop/scripts/gui-smoke.sh`）。
+
+**打包**（`apps/desktop/scripts/package.sh`，CI 的 Desktop 任务三平台各跑一次）：Linux `qingjian-desktop-linux-<arch>.tar.gz`（含 .desktop 与 `install.sh`，注册「打开方式」）；Windows `qingjian-desktop-windows-<arch>.zip`（go-winres 写入图标与清单，`-H windowsgui`）；macOS `qingjian-desktop-macos-universal.zip`（arm64 + x86_64 的 `Qingjian.app`，Info.plist 声明文档类型与 `NSAllowsLocalNetworking`，ad-hoc 签名）。图标由 `scripts/desktop-icons.py` 从 `assets/brand` 生成。均未做代码签名 / 公证。
+
+**后续（第二阶段）**：**连接模式**（登录远端服务端，本地缓存加同步）——`local.Server` 只是在引擎 Handler 前加了一层，连接模式可以在同一窗口里换成指向远端的代理或切换起始地址，本机数据目录不受影响；系统托盘、全局快捷键、Windows 安装包里的文件关联、自动更新（Wails updater）与代码签名。
 
 # 7. 服务端设计
 

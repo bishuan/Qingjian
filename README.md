@@ -113,6 +113,21 @@ App 是**独立的原生 Android 应用**（不是网页套壳），**不需要�
 
 > 同步需要服务端 v0.1.1 或更新（`ghcr.io/bishuan/qingjian:latest`）。从手机本地导入的书暂不与服务端上的同一本书自动关联，它们的划线只保存在手机上（灵感照常同步）。
 
+### 桌面端（预览，未签名）
+
+Windows / macOS / Linux 桌面应用（[Wails v3](https://wails.io)），界面就是 Web 版，青简服务端的核心直接跑在应用里。**不需要服务器、不需要登录**：打开就是书架，书、进度、划线、笔记和 AI 助读的设置都存在本机，断网也能用。
+
+1. **下载**：在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿运行底部的 Artifacts 里下载（需要登录 GitHub）：`qingjian-desktop-Windows`（`qingjian-desktop-windows-amd64.zip`）、`qingjian-desktop-macOS`（`qingjian-desktop-macos-universal.zip`，Apple 芯片与 Intel 通用）、`qingjian-desktop-Linux`（`qingjian-desktop-linux-amd64.tar.gz`）。正式版会随 Release 发布。
+2. **打开**（安装包没有签名）：
+   - **Windows 10 / 11**：解压后运行 `qingjian-desktop.exe`；SmartScreen 提示时点「更多信息 → 仍要运行」。需要 WebView2 运行时（Windows 10/11 已自带）。
+   - **macOS 12+**：解压得到 `Qingjian.app`，第一次**右键 → 打开**（或执行 `xattr -dr com.apple.quarantine Qingjian.app`），之后可拖进「应用程序」。
+   - **Linux**：需要 GTK 4 与 WebKitGTK 6.0（Ubuntu 24.04+、Debian 13+、Fedora 39+；`sudo apt install libgtk-4-1 libwebkitgtk-6.0-4`）。解压后直接运行 `./qingjian-desktop`，或执行 `./install.sh` 装到 `~/.local/bin` 并添加菜单项和「打开方式」。
+3. **导入**：把文件拖进窗口，或点「导入书籍」用系统的文件选择对话框；格式与 Web 相同（EPUB、TXT、PDF、MOBI / AZW3 / FB2、CBZ / CBR / CB7）。导入的书复制到数据目录。也可以在「设置 → 书库管理」点「浏览」用系统的文件夹对话框选一个本机文件夹作为书库，书留在原处，青简会扫描并监听变化。
+4. **命令行与双击打开**：`qingjian-desktop 书.epub` 会导入并打开这本书，`qingjian-desktop 文件夹/` 把文件夹添加为书库；在文件管理器里用「打开方式」选择青简也一样（macOS 的 `.app` 声明了这些文件类型；Linux 用 `install.sh` 注册；Windows 便携版需要手动「打开方式 → 选择 qingjian-desktop.exe」）。应用已经打开时，再次打开的书会交给已经打开的窗口，不会开第二个实例。
+5. **AI 助读**：在「设置 → AI 助读」填 OpenAI 兼容接口，请求经应用内置的服务端代理发出，API Key 用 AES-256-GCM 加密保存在本机。
+
+数据目录：Linux `~/.local/share/Qingjian`，macOS `~/Library/Application Support/Qingjian`，Windows `%LOCALAPPDATA%\Qingjian`（可用 `--data` 或环境变量 `QINGJIAN_DESKTOP_DATA` 改到别处）。应用内置的服务端只监听 `127.0.0.1` 的随机端口，并且只接受窗口打开时带的一次性密钥，局域网和本机其他程序都访问不到。连接远端服务端同步（连接模式）、系统托盘、自动更新和代码签名在后续版本提供。
+
 ### 配置
 
 环境变量优先，其次读取 `<数据目录>/config.yaml`（Docker 中为 `/data/config.yaml`，示例见 [`deploy/config.example.yaml`](deploy/config.example.yaml)）。
@@ -149,6 +164,8 @@ make dev       # Go 服务端 :8080 + Vite :5173（自动挂载 examples/library
 make test      # go test + vitest
 make build     # 构建 Web 并嵌入，产出 bin/qingjian
 make e2e       # Playwright 走查（导入、M1 全流程、各格式），截图在 screenshots/e2e
+make desktop   # 桌面端（Linux 需 libgtk-4-dev libwebkitgtk-6.0-dev），输出 apps/desktop/bin/qingjian-desktop
+make e2e-desktop # 桌面端冒烟：Playwright 测无窗口模式 + Xvfb 下真窗口截图
 ```
 
 `E2E_OLD_ENGINE=1 scripts/e2e.sh formats` 会去掉新版浏览器才有的内置 API，模拟未更新的 Android WebView，检查兼容路径（CI 每次都跑）。
@@ -159,7 +176,7 @@ Android App 在 `apps/mobile`（Expo SDK 58 + Expo Router）。本地开发需�
 
 ```text
 Qingjian/
-├─ apps/        各端应用：web（React 19 + Vite）、mobile（Expo · Android），后续加入桌面端
+├─ apps/        各端应用：web（React 19 + Vite）、mobile（Expo · Android）、desktop（Wails v3，内嵌 server/pkg/engine）
 ├─ server/      Go 服务端（独立 Go 模块）：cmd/qingjian 入口、internal/* 模块、pkg/engine 可内嵌核心
 ├─ packages/    共享 TS 包：reader（foliate-js 适配，子模块在 reader/vendor/）、comic、core、api、tokens、i18n、tsconfig
 ├─ docs/        PRD、DRD、技术方案、英文 README 与截图
@@ -182,7 +199,7 @@ API 文档：服务启动后访问 `/api/docs`（OpenAPI 3.1：`/api/openapi.jso
 | **M1 · 能读**（v0.1.0–v0.1.2 已发布） | 书库扫描、元数据、文件服务、认证；Web 书架与阅读、漫画三种模式、进度保存 |
 | **M2 · 读懂**（v0.2.0 已发布） | 划线、笔记、灵感、导出 Markdown；AI 助读（OpenAI 兼容接口）；Web 与 Android App 同步提供 |
 | **M3 · 能听**（第一阶段 v0.2.2 已发布，第二阶段已完成待发布） | 听书与句子高亮。第一阶段（Android）：系统语音 + 内置离线引擎 sherpa-onnx 的按需下载音色包、后台与锁屏播放、迷你播放条、定时；第二阶段：Web 听书（Web Speech API）与服务端 OpenAI 兼容 TTS 代理和缓存（云端音色） |
-| M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App 已提前推出：独立离线的书架、阅读、漫画、笔记，服务端同步可选；手机上的 CBR / CB7 与本地书按内容哈希关联服务端同一本书已完成；iOS 待定） |
+| M4 · 多端 | 同步接口、OPDS、Expo App、Wails 桌面端、离线（Android App 已提前推出：独立离线的书架、阅读、漫画、笔记，服务端同步可选；手机上的 CBR / CB7 与本地书按内容哈希关联服务端同一本书已完成；桌面端第一阶段（本机模式：免登录、离线、文件参数与单实例）预览中，连接模式在第二阶段；iOS 待定） |
 | M5 · 进阶 | 漫画 AI 翻译、框选问 AI、术语标注 |
 
 ## 致谢与许可

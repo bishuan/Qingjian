@@ -4,7 +4,7 @@
 
 ## [未发布]
 
-Web 也能**听书**了（M3 第二阶段）：默认用浏览器自带的语音，也可以接入 OpenAI 兼容的语音接口用云端音色，由青简服务端代理并缓存。
+Web 也能**听书**了（M3 第二阶段）：默认用浏览器自带的语音，也可以接入 OpenAI 兼容的语音接口用云端音色，由青简服务端代理并缓存。另有 Windows / macOS / Linux **桌面端预览**（M4 第一阶段）：打开就是书架，免登录、不用服务器，完全离线。
 
 ### 升级须知
 - 服务端首次启动会自动执行新的数据库迁移（新增 `tts_providers` 表），无需手动操作。
@@ -16,6 +16,9 @@ Web 也能**听书**了（M3 第二阶段）：默认用浏览器自带的语音
   - 默认用浏览器 / 系统自带的语音（Web Speech API），离线可用；按书的语言自动挑选语音，也可以在播放条或设置里换。处理了 Chrome 的两个老问题：语音列表要稍后才加载出来，以及网络语音一段话超过约 15 秒会被截断（长句切成短段朗读并保活）。
 - **云端音色**：「设置 → 听书」新增一页：选择系统语音或云端音色、系统语音（可试听）、默认语速；填写 OpenAI 兼容的语音接口（接口地址、模型、音色、API Key），可先「测试」再保存，保存后可「试听」。Key 和 AI 助读一样用服务器的主密钥加密保存，只显示后四位；Key 留空且接口地址与 AI 助读相同时直接用 AI 的 Key。云端出错（Key 无效、额度用完、网络、返回的音频无法播放等）时提示原因并自动改用系统语音接着读。
 - 服务端 `internal/tts`：`POST /api/tts/speak` 按句合成并返回音频，`GET / PUT / DELETE /api/tts/settings`、`POST /api/tts/test`。相同的（接口、模型、音色、语速、文本）直接从磁盘缓存返回，不再请求上游；缓存超出上限时删掉最久没用的；只有没命中缓存的请求计入每用户限流。Web 端统一请求 1.0× 的音频、在本地调语速，换语速也能命中缓存。
+- **桌面端（预览，M4 第一阶段）**：Windows / macOS / Linux 桌面应用（Wails v3.1.0），界面复用 Web，青简服务端核心（`server/pkg/engine`）直接跑在应用里，只监听 `127.0.0.1` 的随机端口并要求窗口启动时的一次性密钥。打开就是书架：本机模式自动单用户、免登录、不用配置服务器，完全离线；书从本机导入（拖进窗口、系统文件选择对话框，或在「设置 → 书库管理」用系统文件夹对话框把本机文件夹添加为书库）。阅读、漫画、划线笔记、AI 助读（经内置服务端代理，Key 用 AES-256-GCM 加密保存在本机）、导出与 Web 相同。`qingjian-desktop 书.epub` 或在文件管理器里用「打开方式」打开 .epub / .cbz / .cbr / .cb7 / .pdf / .txt / .mobi / .fb2 时导入并打开该书；单实例：应用已打开时，再次打开的书交给已开的窗口。数据在 Linux `~/.local/share/Qingjian`、macOS `~/Library/Application Support/Qingjian`、Windows `%LOCALAPPDATA%\Qingjian`。CI 新增 Desktop 任务，在三个平台构建并上传未签名的安装包（Linux tar.gz、Windows zip、macOS 通用 .app 的 zip），在 Linux 上用 Playwright 测试内置服务端、并在 Xvfb 下打开真实窗口截图。
+- 服务端 `pkg/engine` 新增供内嵌使用的本机模式接口：`LocalSession`（自动创建唯一账号并签发会话）、`ImportFile`、`AddLibrary`、`DefaultConfig`；服务端二进制与 Docker 镜像的行为不变。
+- 仓库加入 `go.work`（server、apps/desktop、Android 解压模块）；服务端 CI 与 Docker 仍按独立模块构建（`GOWORK=off`）。
 
 ### 变更
 - 听书的队列规则（续取、本章结束、定时、语速档位）从 Android App 移到共享包 `@qingjian/core/tts`，Web 与 App 共用。
@@ -23,6 +26,10 @@ Web 也能**听书**了（M3 第二阶段）：默认用浏览器自带的语音
 ### 已知问题
 - Web 听书的自动化测试用的是替身语音（无头浏览器没有真实语音）和返回静音的假语音接口；真实浏览器（Chrome / Edge / Safari / Firefox）的系统语音和真实的云端语音服务尚未人工试听。
 - Android App 暂不支持云端音色（App 必须完全离线可用，这一项是可选的，留待以后）。
+- 桌面安装包没有代码签名，也还没有自动更新；macOS 首次需右键打开，Windows 会有 SmartScreen 提示。
+- 真实窗口只在 Linux（WebKitGTK 6.0，Xvfb）上自动验证过：命令行参数打开书和单实例转交都有截图；Windows 与 macOS 在 CI 上验证构建、打包与内置服务端启动，窗口、拖放、文件关联（macOS 的 Apple 事件、Windows「打开方式」）尚未在这两个平台的真机上测试。
+- Windows 便携版不会自动注册文件关联；Linux 需运行 `install.sh` 注册。
+- 连接远端服务端同步（连接模式）与系统托盘留到第二阶段。
 
 ## [v0.2.3] - 2026-12-12
 

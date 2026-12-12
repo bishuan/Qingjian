@@ -113,6 +113,21 @@ A **standalone native Android app** (not a web wrapper) that **needs no server**
 
 > Sync needs server v0.1.1 or newer (`ghcr.io/bishuan/qingjian:latest`). Books imported on the phone aren't linked to the same book on the server yet, so their highlights stay on the phone (ideas still sync).
 
+### Desktop app (preview, unsigned)
+
+A Windows / macOS / Linux app ([Wails v3](https://wails.io)): the Web UI in a native window, with the Qingjian server core running inside the app. **No server and no sign-in**: it opens on your shelf, and books, progress, highlights, notes and the AI settings stay on this computer and work offline.
+
+1. **Download** from the Artifacts at the bottom of the latest green [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) run (needs a GitHub login): `qingjian-desktop-Windows` (`qingjian-desktop-windows-amd64.zip`), `qingjian-desktop-macOS` (`qingjian-desktop-macos-universal.zip`, Apple silicon and Intel) and `qingjian-desktop-Linux` (`qingjian-desktop-linux-amd64.tar.gz`). Releases will carry them later.
+2. **Open** (the packages are not signed):
+   - **Windows 10 / 11**: unzip and run `qingjian-desktop.exe`; if SmartScreen warns, choose "More info → Run anyway". Needs the WebView2 runtime (built into Windows 10/11).
+   - **macOS 12+**: unzip `Qingjian.app` and **right-click → Open** the first time (or run `xattr -dr com.apple.quarantine Qingjian.app`), then move it to Applications.
+   - **Linux**: needs GTK 4 and WebKitGTK 6.0 (Ubuntu 24.04+, Debian 13+, Fedora 39+; `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4`). Unpack and run `./qingjian-desktop`, or `./install.sh` to install it into `~/.local/bin` with a menu entry and "Open with" for books.
+3. **Import**: drag files onto the window, or click "Import" for the system file dialog; the formats are the Web's (EPUB, TXT, PDF, MOBI / AZW3 / FB2, CBZ / CBR / CB7). Imported books are copied into the data folder. In Settings → Libraries, "Browse" opens the system folder dialog to add a local folder as a library: the books stay where they are and Qingjian scans and watches it.
+4. **Command line and "Open with"**: `qingjian-desktop book.epub` imports and opens the book, `qingjian-desktop folder/` adds the folder as a library; choosing Qingjian in "Open with" does the same (the macOS `.app` declares these file types, `install.sh` registers them on Linux, on Windows pick `qingjian-desktop.exe` in "Open with" yourself). When the app is already open, the book goes to the open window instead of starting a second instance.
+5. **AI reading help**: fill in an OpenAI-compatible endpoint in Settings → AI; requests go through the app's built-in server proxy and the API key is stored on this computer encrypted with AES-256-GCM.
+
+Data folder: Linux `~/.local/share/Qingjian`, macOS `~/Library/Application Support/Qingjian`, Windows `%LOCALAPPDATA%\Qingjian` (move it with `--data` or `QINGJIAN_DESKTOP_DATA`). The built-in server listens only on a random `127.0.0.1` port and only accepts the one-time key the window opens with, so neither the LAN nor other programs on the computer can use it. Syncing with a remote server (connected mode), a tray icon, auto-update and code signing come in later versions.
+
 ### Configuration
 
 Environment variables win over `<data dir>/config.yaml` (`/data/config.yaml` in Docker; see [`deploy/config.example.yaml`](../deploy/config.example.yaml)).
@@ -149,6 +164,8 @@ make dev       # Go server on :8080 + Vite on :5173 (serves examples/library)
 make test      # go test + vitest
 make build     # build the Web UI, embed it, produce bin/qingjian
 make e2e       # Playwright walkthroughs (import, M1 flow, formats); screenshots in screenshots/e2e
+make desktop   # desktop app (Linux needs libgtk-4-dev libwebkitgtk-6.0-dev) → apps/desktop/bin/qingjian-desktop
+make e2e-desktop # desktop smoke: Playwright on the headless mode + real-window screenshots under Xvfb
 ```
 
 `E2E_OLD_ENGINE=1 scripts/e2e.sh formats` hides built-ins that only new browsers have, like an Android WebView that was never updated, and checks the fallback path (CI runs it on every push).
@@ -159,7 +176,7 @@ The Android app lives in `apps/mobile` (Expo SDK 58 + Expo Router). Local develo
 
 ```text
 Qingjian/
-├─ apps/        Client apps: web (React 19 + Vite), mobile (Expo · Android); desktop comes later
+├─ apps/        Client apps: web (React 19 + Vite), mobile (Expo · Android), desktop (Wails v3, embeds server/pkg/engine)
 ├─ server/      Go server (its own Go module): cmd/qingjian entry, internal/* modules, embeddable pkg/engine
 ├─ packages/    Shared TS packages: reader (foliate-js adapter, submodule in reader/vendor/), comic, core, api, tokens, i18n, tsconfig
 ├─ docs/        PRD, design requirements, architecture, this README and screenshots
@@ -182,7 +199,7 @@ See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) to contribute.
 | **M1 · Read** (v0.1.0–v0.1.2, released) | Library scanning, metadata, file service, auth; Web shelf and reader, three comic modes, progress |
 | **M2 · Understand** (v0.2.0, released) | Highlights, notes, ideas, Markdown export; AI reading help (OpenAI-compatible) — on the Web and the Android app |
 | **M3 · Listen** (phase 1 released in v0.2.2, phase 2 done, unreleased) | Listening with sentence highlighting. Phase 1 (Android): system voice + on-demand voice packs for the built-in offline engine sherpa-onnx, background and lock-screen playback, mini player, sleep timer; phase 2: listening on the Web (Web Speech API) and a server-side OpenAI-compatible TTS proxy with caching (cloud voices) |
-| M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (the Android app shipped early: a standalone offline shelf, reader, comics and notes, with optional server sync; CBR / CB7 on the phone and linking phone imports to the same server books by content hash are done; iOS undecided) |
+| M4 · Everywhere | Sync API, OPDS, Expo app, Wails desktop app, offline (the Android app shipped early: a standalone offline shelf, reader, comics and notes, with optional server sync; CBR / CB7 on the phone and linking phone imports to the same server books by content hash are done; desktop phase 1 (local mode: no sign-in, offline, file arguments, single instance) is in preview, connected mode is phase 2; iOS undecided) |
 | M5 · Beyond | AI comic translation, ask-AI on a panel, term annotations |
 
 ## Credits & license
