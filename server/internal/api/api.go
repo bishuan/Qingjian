@@ -10,12 +10,14 @@ import (
 
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/bishuan/Qingjian/server/internal/ai"
 	"github.com/bishuan/Qingjian/server/internal/auth"
 	"github.com/bishuan/Qingjian/server/internal/config"
 	"github.com/bishuan/Qingjian/server/internal/files"
 	"github.com/bishuan/Qingjian/server/internal/library"
+	"github.com/bishuan/Qingjian/server/internal/realtime"
 	"github.com/bishuan/Qingjian/server/internal/secret"
 	"github.com/bishuan/Qingjian/server/internal/store"
 	"github.com/bishuan/Qingjian/server/internal/tts"
@@ -52,9 +54,14 @@ type Deps struct {
 	TTS      *tts.Client
 	TTSCache *tts.Cache
 	TTSLimit *ai.Limiter
-	Covers   string // covers directory
-	Version  string
-	Log      *slog.Logger
+	// Sync notifications (GET /api/sync/events): the fan-out the store's
+	// change hook publishes to (nil: an in-process hub) and the heartbeat
+	// interval of an idle stream (0: DefaultHeartbeat).
+	Broker       realtime.Broker
+	SSEHeartbeat time.Duration
+	Covers       string // covers directory
+	Version      string
+	Log          *slog.Logger
 }
 
 type ctxKey int
@@ -93,6 +100,9 @@ func Config(version string) huma.Config {
 func Register(r chi.Router, d *Deps) huma.API {
 	a := humachi.New(r, Config(d.Version))
 	a.UseMiddleware(authMiddleware(a, d))
+	if d.Broker == nil {
+		d.Broker = realtime.NewHub()
+	}
 	h := &handlers{d: d}
 	h.registerSystem(a)
 	h.registerAuth(a)
@@ -103,6 +113,7 @@ func Register(r chi.Router, d *Deps) huma.API {
 	h.registerNotes(a)
 	h.registerAI(a)
 	h.registerTTS(a)
+	h.registerSync(a, r)
 	return a
 }
 

@@ -81,6 +81,7 @@ func (s *Store) SaveAnnotation(ctx context.Context, userID string, a *Annotation
 	if a.UpdatedAt == 0 {
 		a.UpdatedAt = Now()
 	}
+	observe(a.UpdatedAt)
 	if a.CreatedAt == 0 || a.CreatedAt > a.UpdatedAt {
 		a.CreatedAt = a.UpdatedAt
 	}
@@ -99,6 +100,9 @@ func (s *Store) SaveAnnotation(ctx context.Context, userID string, a *Annotation
 	}
 	if err != nil {
 		return err
+	}
+	if n > 0 {
+		_ = s.record(ctx, userID, EntityAnnotation, a.ID)
 	}
 	*a = *stored
 	return nil
@@ -142,10 +146,23 @@ func (s *Store) Annotations(ctx context.Context, userID string, f NoteFilter) ([
 	return out, nil
 }
 
-// DeleteAnnotation tombstones an annotation.
+// DeleteAnnotation tombstones an annotation now.
 func (s *Store) DeleteAnnotation(ctx context.Context, userID, id string) error {
-	return affected(s.wq.DeleteAnnotation(ctx, sqlcdb.DeleteAnnotationParams{
-		Now: sql.NullInt64{Int64: Now(), Valid: true}, ID: id, UserID: userID}))
+	return s.DeleteAnnotationAt(ctx, userID, id, 0)
+}
+
+// DeleteAnnotationAt tombstones an annotation as of `at` (0: now).
+func (s *Store) DeleteAnnotationAt(ctx context.Context, userID, id string, at int64) error {
+	if at == 0 {
+		at = Now()
+	}
+	observe(at)
+	if err := affected(s.wq.DeleteAnnotation(ctx, sqlcdb.DeleteAnnotationParams{
+		Now: sql.NullInt64{Int64: at, Valid: true}, ID: id, UserID: userID})); err != nil {
+		return err
+	}
+	_ = s.record(ctx, userID, EntityAnnotation, id)
+	return nil
 }
 
 // SaveIdea inserts or updates an idea with the same rules as SaveAnnotation.
@@ -159,6 +176,7 @@ func (s *Store) SaveIdea(ctx context.Context, userID string, i *Idea) error {
 	if i.UpdatedAt == 0 {
 		i.UpdatedAt = Now()
 	}
+	observe(i.UpdatedAt)
 	if i.CreatedAt == 0 || i.CreatedAt > i.UpdatedAt {
 		i.CreatedAt = i.UpdatedAt
 	}
@@ -177,6 +195,9 @@ func (s *Store) SaveIdea(ctx context.Context, userID string, i *Idea) error {
 	}
 	if err != nil {
 		return err
+	}
+	if n > 0 {
+		_ = s.record(ctx, userID, EntityIdea, i.ID)
 	}
 	*i = *stored
 	return nil
@@ -218,10 +239,23 @@ func (s *Store) Ideas(ctx context.Context, userID string, f NoteFilter) ([]Idea,
 	return out, nil
 }
 
-// DeleteIdea tombstones an idea.
+// DeleteIdea tombstones an idea now.
 func (s *Store) DeleteIdea(ctx context.Context, userID, id string) error {
-	return affected(s.wq.DeleteIdea(ctx, sqlcdb.DeleteIdeaParams{
-		Now: sql.NullInt64{Int64: Now(), Valid: true}, ID: id, UserID: userID}))
+	return s.DeleteIdeaAt(ctx, userID, id, 0)
+}
+
+// DeleteIdeaAt tombstones an idea as of `at` (0: now).
+func (s *Store) DeleteIdeaAt(ctx context.Context, userID, id string, at int64) error {
+	if at == 0 {
+		at = Now()
+	}
+	observe(at)
+	if err := affected(s.wq.DeleteIdea(ctx, sqlcdb.DeleteIdeaParams{
+		Now: sql.NullInt64{Int64: at, Valid: true}, ID: id, UserID: userID})); err != nil {
+		return err
+	}
+	_ = s.record(ctx, userID, EntityIdea, id)
+	return nil
 }
 
 func isForeignKey(err error) bool { return strings.Contains(err.Error(), "FOREIGN KEY") }

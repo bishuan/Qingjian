@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/bishuan/Qingjian/server/internal/db"
 	"github.com/bishuan/Qingjian/server/internal/store/sqlcdb"
@@ -28,6 +27,8 @@ type Store struct {
 	w  *sql.DB
 	rq *sqlcdb.Queries
 	wq *sqlcdb.Queries
+	// onChange is told about every change recorded in the sync log.
+	onChange ChangeFunc
 }
 
 // New creates a Store.
@@ -67,8 +68,9 @@ func conflict(err error) error {
 // NewID returns a time-ordered UUIDv7 string.
 func NewID() string { return uuid.Must(uuid.NewV7()).String() }
 
-// Now is the store's clock in unix milliseconds (overridable in tests).
-var Now = func() int64 { return time.Now().UnixMilli() }
+// Now is the store's clock in unix milliseconds: the hybrid logical clock
+// (sync.go), so stamps never go backwards (overridable in tests).
+var Now = func() int64 { return Clock.Now() }
 
 func notFound(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {

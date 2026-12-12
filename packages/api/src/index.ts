@@ -28,6 +28,12 @@ export type AIMessage = Schemas['AIMessage']
 export type AITestResult = Schemas['AITestOutputBody']
 export type TTSSettings = Schemas['TTSSettings']
 export type TTSTestResult = Schemas['TTSTestOutputBody']
+export type SyncChange = Schemas['SyncChange']
+export type SyncPull = Schemas['SyncPullOutputBody']
+export type SyncPushItem = Schemas['SyncPushItem']
+export type SyncPushResult = Schemas['SyncPushResult']
+export type SyncPush = Schemas['SyncPushOutputBody']
+export type SyncEntity = SyncChange['entity']
 
 /** Options of the Markdown exports (F-NT-05). */
 export interface ExportOptions {

@@ -73,6 +73,9 @@ type Bookmark struct {
 	Label     string
 	UpdatedAt int64
 	DeletedAt sql.NullInt64
+	Chapter   string
+	Percent   float64
+	CreatedAt int64
 }
 
 type Chapter struct {
@@ -159,6 +162,14 @@ type Session struct {
 type Setting struct {
 	Key   string
 	Value string
+}
+
+type SyncChange struct {
+	Seq       int64
+	UserID    string
+	Entity    string
+	EntityID  string
+	ChangedAt int64
 }
 
 type TtsProvider struct {

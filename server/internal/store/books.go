@@ -64,6 +64,14 @@ func authorsJSON(a []string) string {
 // UpsertBook inserts or updates a book (keyed by library and path) and
 // replaces its chapters, all in one transaction.
 func (s *Store) UpsertBook(ctx context.Context, b *Book) error {
+	if err := s.upsertBook(ctx, b); err != nil {
+		return err
+	}
+	_ = s.record(ctx, "", EntityBook, b.ID)
+	return nil
+}
+
+func (s *Store) upsertBook(ctx context.Context, b *Book) error {
 	return s.tx(ctx, func(q *sqlcdb.Queries) error {
 		now := Now()
 		if b.ID == "" {
@@ -161,6 +169,7 @@ func (s *Store) SetMissing(ctx context.Context, ids []string) error {
 		if err := s.wq.SetMissing(ctx, sqlcdb.SetMissingParams{UpdatedAt: Now(), ID: id}); err != nil {
 			return err
 		}
+		_ = s.record(ctx, "", EntityBook, id)
 	}
 	return nil
 }
@@ -234,6 +243,14 @@ func (s *Store) TypeCounts(ctx context.Context) (map[string]int, error) {
 // go with it by cascade). When keepFile is set the book's path is remembered
 // so a later scan of its library skips the file that is still on disk.
 func (s *Store) DeleteBook(ctx context.Context, b *Book, keepFile bool) error {
+	if err := s.deleteBook(ctx, b, keepFile); err != nil {
+		return err
+	}
+	_ = s.record(ctx, "", EntityBook, b.ID)
+	return nil
+}
+
+func (s *Store) deleteBook(ctx context.Context, b *Book, keepFile bool) error {
 	return s.tx(ctx, func(q *sqlcdb.Queries) error {
 		if err := affected(q.DeleteBook(ctx, b.ID)); err != nil {
 			return err

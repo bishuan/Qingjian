@@ -33,7 +33,7 @@ func (q *Queries) AddReadingTime(ctx context.Context, arg AddReadingTimeParams) 
 }
 
 const bookmarks = `-- name: Bookmarks :many
-SELECT id, book_id, locator, label, updated_at FROM bookmarks
+SELECT id, book_id, locator, label, chapter, percent, created_at, updated_at FROM bookmarks
 WHERE user_id = ? AND book_id = ? AND deleted_at IS NULL
 ORDER BY updated_at
 `
@@ -48,6 +48,9 @@ type BookmarksRow struct {
 	BookID    string
 	Locator   string
 	Label     string
+	Chapter   string
+	Percent   float64
+	CreatedAt int64
 	UpdatedAt int64
 }
 
@@ -65,6 +68,9 @@ func (q *Queries) Bookmarks(ctx context.Context, arg BookmarksParams) ([]Bookmar
 			&i.BookID,
 			&i.Locator,
 			&i.Label,
+			&i.Chapter,
+			&i.Percent,
+			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -165,10 +171,12 @@ func (q *Queries) ReadingDays(ctx context.Context, userID string) ([]ReadingDays
 }
 
 const saveBookmark = `-- name: SaveBookmark :execrows
-INSERT INTO bookmarks (id, user_id, book_id, locator, label, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT(id) DO UPDATE SET locator = excluded.locator, label = excluded.label, updated_at = excluded.updated_at,
-    deleted_at = NULL
-WHERE bookmarks.user_id = excluded.user_id
+INSERT INTO bookmarks (id, user_id, book_id, locator, label, chapter, percent, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET locator = excluded.locator, label = excluded.label, chapter = excluded.chapter,
+    percent = excluded.percent, updated_at = excluded.updated_at, deleted_at = NULL
+WHERE bookmarks.user_id = excluded.user_id AND bookmarks.book_id = excluded.book_id
+  AND excluded.updated_at >= bookmarks.updated_at
 `
 
 type SaveBookmarkParams struct {
@@ -177,10 +185,15 @@ type SaveBookmarkParams struct {
 	BookID    string
 	Locator   string
 	Label     string
+	Chapter   string
+	Percent   float64
+	CreatedAt int64
 	UpdatedAt int64
 }
 
-// The id may come from the client; an id owned by another user updates nothing.
+// The id may come from the client; an id owned by another user (or another
+// book) updates nothing. Last writer wins on updated_at; a newer save revives
+// a tombstone.
 func (q *Queries) SaveBookmark(ctx context.Context, arg SaveBookmarkParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, saveBookmark,
 		arg.ID,
@@ -188,6 +201,9 @@ func (q *Queries) SaveBookmark(ctx context.Context, arg SaveBookmarkParams) (int
 		arg.BookID,
 		arg.Locator,
 		arg.Label,
+		arg.Chapter,
+		arg.Percent,
+		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
 	if err != nil {
@@ -196,7 +212,7 @@ func (q *Queries) SaveBookmark(ctx context.Context, arg SaveBookmarkParams) (int
 	return result.RowsAffected()
 }
 
-const saveProgress = `-- name: SaveProgress :exec
+const saveProgress = `-- name: SaveProgress :execrows
 INSERT INTO progress (user_id, book_id, locator, percent, chapter, device_id, finished, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(user_id, book_id) DO UPDATE SET locator = excluded.locator, percent = excluded.percent,
@@ -217,8 +233,8 @@ type SaveProgressParams struct {
 }
 
 // Last writer wins on updated_at: an older update leaves the row alone.
-func (q *Queries) SaveProgress(ctx context.Context, arg SaveProgressParams) error {
-	_, err := q.db.ExecContext(ctx, saveProgress,
+func (q *Queries) SaveProgress(ctx context.Context, arg SaveProgressParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, saveProgress,
 		arg.UserID,
 		arg.BookID,
 		arg.Locator,
@@ -228,5 +244,8 @@ func (q *Queries) SaveProgress(ctx context.Context, arg SaveProgressParams) erro
 		arg.Finished,
 		arg.UpdatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

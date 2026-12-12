@@ -614,6 +614,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sync/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sync notifications (Server-Sent Events)
+         * @description Stays open. Sends `event: hello` with the current cursor on connect, `event: changed` (`id` and `data.cursor`: the newest cursor) whenever the user's data changes on any device, and a `: ping` comment every 25 s. Only a notification: pull to get the changes. Reconnect with `Last-Event-ID` (or `?since=`) to hear at once about changes missed while disconnected. Same authentication as the rest of the API (session cookie or bearer token).
+         */
+        get: operations["syncEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sync/pull": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Changes after a cursor
+         * @description Every record of the user that changed after `since` (their seq), as it is now, oldest first; deletes come as tombstones. Shared changes (books added to or removed from a library) are included. Keep `cursor` and pass it next time.
+         */
+        get: operations["syncPull"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sync/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply local changes
+         * @description Last writer wins per record on `updatedAt` (hybrid logical clock). When a note's or an idea's text was edited on both sides since `base`, the newer text wins and the older is saved as a conflict copy. A delete wins over edits made before it; an edit after a delete brings the record back.
+         */
+        post: operations["syncPush"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tts/settings": {
         parameters: {
             query?: never;
@@ -1414,6 +1474,172 @@ export interface components {
             todayMinutes: number;
             /** Format: int64 */
             weekMinutes: number;
+        };
+        SyncAnnotationPush: {
+            body?: string;
+            bookId: string;
+            chapter?: string;
+            /**
+             * @default teal
+             * @enum {string}
+             */
+            color: "teal" | "amber" | "blue" | "rose";
+            /**
+             * Format: int64
+             * @description Client time, unix ms; defaults to updatedAt
+             */
+            createdAt?: number;
+            /** @description Client-generated id (UUIDv7) for offline creation */
+            id?: string;
+            /**
+             * @default highlight
+             * @enum {string}
+             */
+            kind: "highlight" | "note" | "ai";
+            locator: string;
+            /** Format: double */
+            position?: number;
+            quote?: string;
+            tags?: string[];
+            /**
+             * Format: int64
+             * @description Client time of the change, unix ms; defaults to now
+             */
+            updatedAt?: number;
+        };
+        SyncBook: {
+            format: string;
+            /** @description SHA-256 of the file content */
+            hash: string;
+            missing: boolean;
+            title: string;
+            type: string;
+        };
+        SyncBookmark: {
+            bookId: string;
+            chapter?: string;
+            /** Format: int64 */
+            createdAt?: number;
+            label?: string;
+            locator: string;
+            /** Format: double */
+            percent?: number;
+        };
+        SyncChange: {
+            annotation?: components["schemas"]["Annotation"];
+            book?: components["schemas"]["SyncBook"];
+            bookmark?: components["schemas"]["SyncBookmark"];
+            /** @description A tombstone (or a removed book / progress): delete it locally */
+            deleted: boolean;
+            /** @enum {string} */
+            entity: "progress" | "bookmark" | "annotation" | "idea" | "book";
+            /** @description Record id; for progress the book id */
+            id: string;
+            idea?: components["schemas"]["Idea"];
+            progress?: components["schemas"]["SyncProgress"];
+            /** Format: int64 */
+            seq: number;
+            /**
+             * Format: int64
+             * @description Hybrid logical clock, unix ms
+             */
+            updatedAt: number;
+        };
+        SyncProgress: {
+            bookId: string;
+            chapter: string;
+            deviceId: string;
+            finished: boolean;
+            locator: string;
+            /** Format: double */
+            percent: number;
+            /** Format: int64 */
+            updatedAt: number;
+        };
+        SyncProgressPush: {
+            chapter?: string;
+            finished?: boolean;
+            locator: string;
+            /** Format: double */
+            percent: number;
+        };
+        SyncPullOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/SyncPullOutputBody.json
+             */
+            readonly $schema?: string;
+            changes: components["schemas"]["SyncChange"][];
+            /**
+             * Format: int64
+             * @description Pass as since next time
+             */
+            cursor: number;
+            /** @description More changes wait: pull again right away */
+            more: boolean;
+            /** @description The cursor was older than the tombstone purge: this is a full pull from 0; records not in it were deleted */
+            reset: boolean;
+        };
+        SyncPushItem: {
+            annotation?: components["schemas"]["SyncAnnotationPush"];
+            /**
+             * Format: int64
+             * @description The record's updatedAt when this device last synced it (0: never); detects edits on both sides
+             */
+            base?: number;
+            bookmark?: components["schemas"]["SyncBookmark"];
+            /** @enum {string} */
+            entity: "progress" | "bookmark" | "annotation" | "idea";
+            /** @description Record id; for progress the book id */
+            id: string;
+            idea?: components["schemas"]["IdeaInput"];
+            /** @enum {string} */
+            op: "upsert" | "delete";
+            progress?: components["schemas"]["SyncProgressPush"];
+            /**
+             * Format: int64
+             * @description Hybrid logical clock of the change (for a delete: when it was deleted)
+             */
+            updatedAt: number;
+        };
+        SyncPushOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/SyncPushOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description The newest cursor after the push (pull to receive other devices' changes)
+             */
+            cursor: number;
+            results: components["schemas"]["SyncPushResult"][];
+        };
+        SyncPushRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/SyncPushRequest.json
+             */
+            readonly $schema?: string;
+            changes: components["schemas"]["SyncPushItem"][];
+            deviceId?: string;
+        };
+        SyncPushResult: {
+            /** @description The conflict copy holding the older text */
+            conflictId?: string;
+            entity: string;
+            error?: string;
+            id: string;
+            /**
+             * @description applied: stored; stale: the server has a newer version (pull it); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed
+             * @enum {string}
+             */
+            status: "applied" | "stale" | "conflict" | "missing" | "invalid";
+            /** Format: int64 */
+            updatedAt: number;
         };
         TTSSettings: {
             /**
@@ -3022,6 +3248,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    syncEvents: {
+        parameters: {
+            query?: {
+                /** @description Cursor the client has; same as Last-Event-ID */
+                since?: number;
+            };
+            header?: {
+                "Last-Event-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    syncPull: {
+        parameters: {
+            query?: {
+                /** @description This is a further page of a full pull (one that began at 0 or with reset): never reset it */
+                full?: boolean;
+                limit?: number;
+                /** @description The cursor of the last pull; 0 for everything */
+                since?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPullOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    syncPush: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncPushRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPushOutputBody"];
                 };
             };
             /** @description Error */

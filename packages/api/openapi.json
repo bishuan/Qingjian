@@ -1817,6 +1817,467 @@
         ],
         "type": "object"
       },
+      "SyncAnnotationPush": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 20000,
+            "type": "string"
+          },
+          "bookId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "chapter": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "color": {
+            "default": "teal",
+            "enum": [
+              "teal",
+              "amber",
+              "blue",
+              "rose"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "Client time, unix ms; defaults to updatedAt",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Client-generated id (UUIDv7) for offline creation",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "kind": {
+            "default": "highlight",
+            "enum": [
+              "highlight",
+              "note",
+              "ai"
+            ],
+            "type": "string"
+          },
+          "locator": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "position": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "quote": {
+            "maxLength": 8000,
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "updatedAt": {
+            "description": "Client time of the change, unix ms; defaults to now",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bookId",
+          "locator"
+        ],
+        "type": "object"
+      },
+      "SyncBook": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "hash": {
+            "description": "SHA-256 of the file content",
+            "type": "string"
+          },
+          "missing": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "hash",
+          "format",
+          "type",
+          "missing"
+        ],
+        "type": "object"
+      },
+      "SyncBookmark": {
+        "additionalProperties": false,
+        "properties": {
+          "bookId": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "chapter": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "locator": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "percent": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "bookId",
+          "locator"
+        ],
+        "type": "object"
+      },
+      "SyncChange": {
+        "additionalProperties": false,
+        "properties": {
+          "annotation": {
+            "$ref": "#/components/schemas/Annotation"
+          },
+          "book": {
+            "$ref": "#/components/schemas/SyncBook"
+          },
+          "bookmark": {
+            "$ref": "#/components/schemas/SyncBookmark"
+          },
+          "deleted": {
+            "description": "A tombstone (or a removed book / progress): delete it locally",
+            "type": "boolean"
+          },
+          "entity": {
+            "enum": [
+              "progress",
+              "bookmark",
+              "annotation",
+              "idea",
+              "book"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "Record id; for progress the book id",
+            "type": "string"
+          },
+          "idea": {
+            "$ref": "#/components/schemas/Idea"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/SyncProgress"
+          },
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "description": "Hybrid logical clock, unix ms",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "entity",
+          "id",
+          "deleted",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "SyncProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "bookId": {
+            "type": "string"
+          },
+          "chapter": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "locator": {
+            "type": "string"
+          },
+          "percent": {
+            "format": "double",
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bookId",
+          "locator",
+          "percent",
+          "chapter",
+          "deviceId",
+          "finished",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "SyncProgressPush": {
+        "additionalProperties": false,
+        "properties": {
+          "chapter": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "locator": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "percent": {
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "locator",
+          "percent"
+        ],
+        "type": "object"
+      },
+      "SyncPullOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/SyncPullOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SyncChange"
+            },
+            "type": "array"
+          },
+          "cursor": {
+            "description": "Pass as since next time",
+            "format": "int64",
+            "type": "integer"
+          },
+          "more": {
+            "description": "More changes wait: pull again right away",
+            "type": "boolean"
+          },
+          "reset": {
+            "description": "The cursor was older than the tombstone purge: this is a full pull from 0; records not in it were deleted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cursor",
+          "more",
+          "reset",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "SyncPushItem": {
+        "additionalProperties": false,
+        "properties": {
+          "annotation": {
+            "$ref": "#/components/schemas/SyncAnnotationPush"
+          },
+          "base": {
+            "description": "The record's updatedAt when this device last synced it (0: never); detects edits on both sides",
+            "format": "int64",
+            "type": "integer"
+          },
+          "bookmark": {
+            "$ref": "#/components/schemas/SyncBookmark"
+          },
+          "entity": {
+            "enum": [
+              "progress",
+              "bookmark",
+              "annotation",
+              "idea"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "Record id; for progress the book id",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "idea": {
+            "$ref": "#/components/schemas/IdeaInput"
+          },
+          "op": {
+            "enum": [
+              "upsert",
+              "delete"
+            ],
+            "type": "string"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/SyncProgressPush"
+          },
+          "updatedAt": {
+            "description": "Hybrid logical clock of the change (for a delete: when it was deleted)",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entity",
+          "id",
+          "op",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "SyncPushOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/SyncPushOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "cursor": {
+            "description": "The newest cursor after the push (pull to receive other devices' changes)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SyncPushResult"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results",
+          "cursor"
+        ],
+        "type": "object"
+      },
+      "SyncPushRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/SyncPushRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SyncPushItem"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "deviceId": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "type": "object"
+      },
+      "SyncPushResult": {
+        "additionalProperties": false,
+        "properties": {
+          "conflictId": {
+            "description": "The conflict copy holding the older text",
+            "type": "string"
+          },
+          "entity": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "description": "applied: stored; stale: the server has a newer version (pull it); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed",
+            "enum": [
+              "applied",
+              "stale",
+              "conflict",
+              "missing",
+              "invalid"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entity",
+          "id",
+          "status",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "TTSSettings": {
         "additionalProperties": false,
         "properties": {
@@ -4535,6 +4996,182 @@
         "summary": "Reading time today, this week and the streak",
         "tags": [
           "reading"
+        ]
+      }
+    },
+    "/api/sync/events": {
+      "get": {
+        "description": "Stays open. Sends `event: hello` with the current cursor on connect, `event: changed` (`id` and `data.cursor`: the newest cursor) whenever the user's data changes on any device, and a `: ping` comment every 25 s. Only a notification: pull to get the changes. Reconnect with `Last-Event-ID` (or `?since=`) to hear at once about changes missed while disconnected. Same authentication as the rest of the API (session cookie or bearer token).",
+        "operationId": "syncEvents",
+        "parameters": [
+          {
+            "description": "Cursor the client has; same as Last-Event-ID",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "An event stream"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sync notifications (Server-Sent Events)",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/sync/pull": {
+      "get": {
+        "description": "Every record of the user that changed after `since` (their seq), as it is now, oldest first; deletes come as tombstones. Shared changes (books added to or removed from a library) are included. Keep `cursor` and pass it next time.",
+        "operationId": "syncPull",
+        "parameters": [
+          {
+            "description": "The cursor of the last pull; 0 for everything",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "The cursor of the last pull; 0 for everything",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 500,
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "This is a further page of a full pull (one that began at 0 or with reset): never reset it",
+            "explode": false,
+            "in": "query",
+            "name": "full",
+            "schema": {
+              "description": "This is a further page of a full pull (one that began at 0 or with reset): never reset it",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncPullOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Changes after a cursor",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/sync/push": {
+      "post": {
+        "description": "Last writer wins per record on `updatedAt` (hybrid logical clock). When a note's or an idea's text was edited on both sides since `base`, the newer text wins and the older is saved as a conflict copy. A delete wins over edits made before it; an edit after a delete brings the record back.",
+        "operationId": "syncPush",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncPushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncPushOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Apply local changes",
+        "tags": [
+          "sync"
         ]
       }
     },

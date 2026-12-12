@@ -25,6 +25,9 @@ type Bookmark struct {
 	BookID    string
 	Locator   string
 	Label     string
+	Chapter   string
+	Percent   float64
+	CreatedAt int64
 	UpdatedAt int64
 }
 
@@ -44,12 +47,17 @@ func (s *Store) SaveProgress(ctx context.Context, userID string, p *Progress) (*
 	if p.UpdatedAt == 0 {
 		p.UpdatedAt = Now()
 	}
-	if err := s.wq.SaveProgress(ctx, sqlcdb.SaveProgressParams{UserID: userID, BookID: p.BookID, Locator: p.Locator,
+	observe(p.UpdatedAt)
+	n, err := s.wq.SaveProgress(ctx, sqlcdb.SaveProgressParams{UserID: userID, BookID: p.BookID, Locator: p.Locator,
 		Percent: p.Percent, Chapter: p.Chapter, DeviceID: p.DeviceID, Finished: b2i(p.Finished),
-		UpdatedAt: p.UpdatedAt}); err != nil {
+		UpdatedAt: p.UpdatedAt})
+	if err != nil {
 		return nil, err
 	}
-	return s.GetProgress(ctx, userID, p.BookID)
+	if n > 0 {
+		_ = s.record(ctx, userID, EntityProgress, p.BookID)
+	}
+	return s.ProgressForSync(ctx, userID, p.BookID)
 }
 
 // AddReadingTime accumulates seconds read on a day (client local date).
@@ -104,24 +112,62 @@ func (s *Store) Bookmarks(ctx context.Context, userID, bookID string) ([]Bookmar
 	}
 	var out []Bookmark
 	for _, r := range rows {
-		out = append(out, Bookmark{ID: r.ID, BookID: r.BookID, Locator: r.Locator, Label: r.Label, UpdatedAt: r.UpdatedAt})
+		out = append(out, Bookmark{ID: r.ID, BookID: r.BookID, Locator: r.Locator, Label: r.Label, Chapter: r.Chapter,
+			Percent: r.Percent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil
 }
 
-// SaveBookmark inserts or updates a bookmark (the id may come from the client).
-// An id that belongs to another user is ErrNotFound.
+// SaveBookmark inserts or updates a bookmark (the id may come from the
+// client). Last writer wins on UpdatedAt (0 means now); b is overwritten with
+// what is stored. An id that belongs to another user, or another book, is
+// ErrNotFound.
 func (s *Store) SaveBookmark(ctx context.Context, userID string, b *Bookmark) error {
 	if b.ID == "" {
 		b.ID = NewID()
 	}
-	b.UpdatedAt = Now()
-	return affected(s.wq.SaveBookmark(ctx, sqlcdb.SaveBookmarkParams{ID: b.ID, UserID: userID, BookID: b.BookID,
-		Locator: b.Locator, Label: b.Label, UpdatedAt: b.UpdatedAt}))
+	if b.UpdatedAt == 0 {
+		b.UpdatedAt = Now()
+	}
+	observe(b.UpdatedAt)
+	if b.CreatedAt == 0 || b.CreatedAt > b.UpdatedAt {
+		b.CreatedAt = b.UpdatedAt
+	}
+	n, err := s.wq.SaveBookmark(ctx, sqlcdb.SaveBookmarkParams{ID: b.ID, UserID: userID, BookID: b.BookID,
+		Locator: b.Locator, Label: b.Label, Chapter: b.Chapter, Percent: b.Percent, CreatedAt: b.CreatedAt,
+		UpdatedAt: b.UpdatedAt})
+	if err != nil {
+		if isForeignKey(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	stored, err := s.BookmarkForSync(ctx, userID, b.ID)
+	if err != nil || stored.BookID != b.BookID {
+		return ErrNotFound
+	}
+	if n > 0 {
+		_ = s.record(ctx, userID, EntityBookmark, b.ID)
+	}
+	*b = stored.Bookmark
+	return nil
 }
 
-// DeleteBookmark tombstones a bookmark.
+// DeleteBookmark tombstones a bookmark now.
 func (s *Store) DeleteBookmark(ctx context.Context, userID, id string) error {
-	return affected(s.wq.DeleteBookmark(ctx, sqlcdb.DeleteBookmarkParams{Now: sql.NullInt64{Int64: Now(), Valid: true},
-		ID: id, UserID: userID}))
+	return s.DeleteBookmarkAt(ctx, userID, id, 0)
+}
+
+// DeleteBookmarkAt tombstones a bookmark as of `at` (0: now).
+func (s *Store) DeleteBookmarkAt(ctx context.Context, userID, id string, at int64) error {
+	if at == 0 {
+		at = Now()
+	}
+	observe(at)
+	if err := affected(s.wq.DeleteBookmark(ctx, sqlcdb.DeleteBookmarkParams{Now: sql.NullInt64{Int64: at, Valid: true},
+		ID: id, UserID: userID})); err != nil {
+		return err
+	}
+	_ = s.record(ctx, userID, EntityBookmark, id)
+	return nil
 }

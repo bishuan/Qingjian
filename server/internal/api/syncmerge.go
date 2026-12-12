@@ -1,0 +1,79 @@
+package api
+
+import (
+	"strconv"
+
+	"github.com/google/uuid"
+)
+
+// Conflict rules of a push (技术方案 §8.3), pure so they are unit-tested.
+//
+// Records are compared whole on updatedAt, the hybrid logical clock (last
+// writer wins; on a tie what is stored stays). Text is never lost: when the
+// body of a note or an idea was changed on the server after the pushing
+// device last synced it (base) and the pushing device changed it too, the
+// newer body wins the record and the older one is kept as a separate
+// conflict copy. Deletes are tombstones: a delete wins over an edit made
+// before it, an edit made after a delete brings the record back.
+
+// version is the part of a record the rules look at.
+type version struct {
+	UpdatedAt int64
+	Deleted   bool
+	Body      string
+}
+
+// Copy says whose body becomes the conflict copy.
+type copyFrom int
+
+const (
+	copyNone copyFrom = iota
+	copyStored
+	copyIncoming
+)
+
+// decide returns whether the incoming version replaces the stored one (nil:
+// none stored) and which body, if any, must be kept as a conflict copy.
+// base is the stored updatedAt the pushing device last saw (0: unknown).
+func decide(stored *version, in version, base int64) (apply bool, keep copyFrom) {
+	if stored == nil {
+		return !in.Deleted, copyNone
+	}
+	if in.Deleted {
+		if stored.Deleted {
+			return false, copyNone
+		}
+		// An edit after the delete survives (it is pulled back to the deleting device).
+		return in.UpdatedAt >= stored.UpdatedAt, copyNone
+	}
+	if stored.Deleted {
+		return in.UpdatedAt > stored.UpdatedAt, copyNone // edited after the delete: revive
+	}
+	concurrent := base > 0 && stored.UpdatedAt > base && in.Body != stored.Body &&
+		stored.Body != "" && in.Body != ""
+	if in.UpdatedAt > stored.UpdatedAt {
+		if concurrent {
+			return true, copyStored
+		}
+		return true, copyNone
+	}
+	if concurrent {
+		return false, copyIncoming
+	}
+	return false, copyNone
+}
+
+// conflictCopyNamespace makes conflict copy ids deterministic: a retried
+// push creates the same copy again instead of a second one.
+var conflictCopyNamespace = uuid.MustParse("6f1c2a52-6a4b-4f0e-9a51-7d5c3b1e9a20")
+
+func conflictCopyID(id string, loserUpdatedAt int64) string {
+	return uuid.NewSHA1(conflictCopyNamespace, []byte(id+":"+strconv.FormatInt(loserUpdatedAt, 10))).String()
+}
+
+// ConflictTag marks an annotation that holds the losing side of a conflict;
+// an idea gets ConflictPrefix in front of its text instead.
+const (
+	ConflictTag    = "冲突副本"
+	ConflictPrefix = "【冲突副本】"
+)

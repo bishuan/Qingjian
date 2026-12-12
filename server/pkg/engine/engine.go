@@ -21,6 +21,7 @@ import (
 	"github.com/bishuan/Qingjian/server/internal/db"
 	"github.com/bishuan/Qingjian/server/internal/files"
 	"github.com/bishuan/Qingjian/server/internal/library"
+	"github.com/bishuan/Qingjian/server/internal/realtime"
 	"github.com/bishuan/Qingjian/server/internal/secret"
 	"github.com/bishuan/Qingjian/server/internal/store"
 	"github.com/bishuan/Qingjian/server/internal/tts"
@@ -47,6 +48,9 @@ const (
 	TTSBurst             = 30
 )
 
+// sseHeartbeat overrides the event stream heartbeat (tests; 0: the default).
+var sseHeartbeat time.Duration
+
 // Config is re-exported for embedders.
 type Config = config.Config
 
@@ -66,6 +70,7 @@ type Engine struct {
 	auth    *auth.Service
 	library *library.Manager
 	uploads *upload.Importer
+	broker  realtime.Broker
 	handler http.Handler
 }
 
@@ -97,11 +102,13 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Engine, error) {
 		return nil, err
 	}
 	st := store.New(database)
+	hub := realtime.NewHub()
+	st.OnChange(hub.Publish)
 	authSvc := auth.NewService(st, cfg.SessionTTL)
 	scanner := library.NewScanner(st, coversDir, log)
 	mgr := library.NewManager(st, scanner, log, library.Options{Interval: cfg.ScanInterval, Watch: cfg.Watch})
 	uploads := upload.NewImporter(st, mgr, cfg.DataDir, int64(cfg.MaxUploadSize), log)
-	e := &Engine{cfg: cfg, log: log, db: database, store: st, auth: authSvc, library: mgr, uploads: uploads}
+	e := &Engine{cfg: cfg, log: log, db: database, store: st, auth: authSvc, library: mgr, uploads: uploads, broker: hub}
 
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer, api.RemoteAddrMiddleware, requestLogger(log))
@@ -110,7 +117,7 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Engine, error) {
 		Files: files.NewService(cfg.CacheDir), Uploads: uploads,
 		AI: ai.NewClient(), AILimit: ai.NewLimiter(AIRequestsPerMinute, AIBurst), Secrets: box,
 		TTS: tts.NewClient(), TTSCache: ttsCache, TTSLimit: ai.NewLimiter(TTSRequestsPerMinute, TTSBurst),
-		Covers: coversDir, Version: Version, Log: log})
+		Broker: hub, SSEHeartbeat: sseHeartbeat, Covers: coversDir, Version: Version, Log: log})
 	r.NotFound(webui.Handler().ServeHTTP)
 	e.handler = r
 	return e, nil
@@ -123,6 +130,12 @@ func (e *Engine) Start(ctx context.Context) error {
 		return err
 	}
 	e.library.EnsureLibraries(ctx, e.cfg.Libraries)
+	purge := func() {
+		if err := e.store.PurgeTombstones(ctx, time.Now().UnixMilli()-store.TombstoneTTL); err != nil {
+			e.log.Warn("sync: purge tombstones", "err", err)
+		}
+	}
+	purge()
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
@@ -133,6 +146,7 @@ func (e *Engine) Start(ctx context.Context) error {
 			case <-t.C:
 				_ = e.store.PurgeExpiredSessions(ctx)
 				_, _ = e.store.PruneAICache(ctx, time.Now().Add(-30*24*time.Hour).UnixMilli())
+				purge()
 			}
 		}
 	}()
@@ -177,4 +191,12 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 				"bytes", ww.BytesWritten(), "took", time.Since(start).Round(time.Microsecond))
 		})
 	}
+}
+
+// hubCount is the number of open event streams of a user (tests).
+func (e *Engine) hubCount(userID string) int {
+	if h, ok := e.broker.(*realtime.Hub); ok {
+		return h.Count(userID)
+	}
+	return 0
 }
