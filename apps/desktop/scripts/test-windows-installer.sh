@@ -18,6 +18,7 @@ DATA="$LOCAL/Qingjian"
 
 reg_has() { reg query "$1" "${@:2}" >/dev/null 2>&1; }
 not() { if "$@"; then echo "::error::should not be: $*" >&2; exit 1; fi; } # `! cmd` does not stop set -e
+folder() { cygpath -u "$(powershell -NoProfile -Command "[Environment]::GetFolderPath('$1')" | tr -d '\r')"; }
 lnk_in() { ls "$1" 2>/dev/null | grep -qE '^(青简|Qingjian)\.lnk$'; }
 wait_gone() { # the uninstaller copies itself to %TEMP% and returns at once
   for _ in $(seq 120); do [[ ! -e "$1" ]] && return 0; sleep 0.5; done
@@ -34,9 +35,9 @@ reg query "HKCU\\$KEY"
 reg query "HKCU\\$KEY" /v DisplayVersion | grep -F "$VER"
 reg query "HKCU\\$KEY" /v UninstallString | grep -F 'uninstall.exe'
 not reg_has "HKLM\\$KEY"
-START="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs"
+START="$(folder Programs)"
 lnk_in "$START"
-lnk_in "$(cygpath -u "$USERPROFILE")/Desktop"
+lnk_in "$(folder DesktopDirectory)"
 for ext in .epub .cbz .cbr .cb7 .pdf .txt .mobi .fb2; do
   reg query "HKCU\\Software\\Classes\\$ext\\OpenWithProgids" /v Qingjian.Book >/dev/null
   # never the default program
@@ -63,7 +64,7 @@ not reg_has 'HKCU\Software\Classes\.epub\OpenWithProgids' /v Qingjian.Book
 not reg_has 'HKCU\Software\Classes\Qingjian.Book'
 not reg_has 'HKCU\Software\RegisteredApplications' /v Qingjian
 not lnk_in "$START"
-not lnk_in "$(cygpath -u "$USERPROFILE")/Desktop"
+not lnk_in "$(folder DesktopDirectory)"
 [[ -d "$DATA" ]] || { echo "::error::the uninstaller deleted the library"; exit 1; }
 echo "::endgroup::"
 
@@ -74,8 +75,8 @@ PF="$(cygpath -u "$PROGRAMFILES")/Qingjian"
 reg query "HKLM\\$KEY" /v InstallLocation
 not reg_has "HKCU\\$KEY"
 reg query 'HKLM\Software\Classes\.epub\OpenWithProgids' /v Qingjian.Book >/dev/null
-lnk_in "$(cygpath -u "$PROGRAMDATA")/Microsoft/Windows/Start Menu/Programs"
-not lnk_in "$(cygpath -u "$PUBLIC")/Desktop"
+lnk_in "$(folder CommonPrograms)"
+not lnk_in "$(folder CommonDesktopDirectory)"
 "$PF/uninstall.exe" /S /PURGE
 wait_gone "$PF"
 wait_gone "$DATA"
