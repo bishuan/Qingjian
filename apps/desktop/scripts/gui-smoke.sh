@@ -25,6 +25,7 @@ wait_for() { # wait_for <seconds> <description> <command...>
   local n=$1 what=$2; shift 2
   for ((i = 0; i < n * 2; i++)); do
     if "$@" >/dev/null 2>&1; then return 0; fi
+    if [[ -n "$PID" ]] && ! kill -0 "$PID" 2>/dev/null; then break; fi # the app died
     sleep 0.5
   done
   echo "gui-smoke: timed out waiting for $what" >&2

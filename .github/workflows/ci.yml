@@ -212,6 +212,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/app" desktop-e2e
           tar -xzf apps/desktop/dist/qingjian-desktop-linux-*.tar.gz -C "$RUNNER_TEMP/app" --strip-components=1
           python3 e2e/desktop.py --bin "$RUNNER_TEMP/app/qingjian-desktop" --out desktop-e2e --trace
+          # Ubuntu 24.04 runners forbid unprivileged user namespaces through
+          # AppArmor, so WebKitGTK's bubblewrap sandbox cannot start
+          # ("bwrap: setting up uid map: Permission denied") and the web
+          # process aborts. Allow them for this VM so the window runs with
+          # WebKit's sandbox on, as on a desktop install.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a -s "-screen 0 1440x960x24" dbus-run-session \
             apps/desktop/scripts/gui-smoke.sh "$RUNNER_TEMP/app/qingjian-desktop" desktop-e2e
       - name: Smoke test — the packaged binary starts and serves the shelf

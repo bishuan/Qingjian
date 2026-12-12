@@ -381,6 +381,17 @@ func TestWithLoopback(t *testing.T) {
 			t.Errorf("%q: %q want %q", in, got, want)
 		}
 	}
+	if runtime.GOOS == "windows" {
+		// Environment names are case-insensitive on Windows: no_proxy and
+		// NO_PROXY are one variable, and the second pass must not add the
+		// loopback hosts twice.
+		t.Setenv("NO_PROXY", "corp.example")
+		BypassProxyForLoopback()
+		if os.Getenv("no_proxy") != "corp.example,127.0.0.1,localhost,::1" || os.Getenv("NO_PROXY") != os.Getenv("no_proxy") {
+			t.Fatal(os.Getenv("no_proxy"), os.Getenv("NO_PROXY"))
+		}
+		return
+	}
 	t.Setenv("no_proxy", "corp.example")
 	t.Setenv("NO_PROXY", "")
 	BypassProxyForLoopback()
