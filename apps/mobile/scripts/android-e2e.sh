@@ -186,11 +186,12 @@ PY
 collect_shots() {
   local dir
   for dir in "$OUT" "$FLOWS" "$PWD" "$HOME/.maestro"; do
+    # Names are NN-… or NNx-… (50b-ai-open, 52b-…: these were left behind before).
     # Maestro 2 nests them 7 deep: debug-<flow>/.maestro/tests/<time>/<flow>/takeScreenshot/ (CI run 48591083504 found none at depth 6).
-    find "$dir" -mindepth 1 -maxdepth 10 -name '[0-9][0-9]-*.png' -not -path "$OUT/[0-9][0-9]-*.png" \
+    find "$dir" -mindepth 1 -maxdepth 10 -name '[0-9][0-9]*-*.png' -not -path "$OUT/[0-9][0-9]*-*.png" \
       -exec mv -f {} "$OUT/" \; 2>/dev/null || true
   done
-  log "screenshots so far: $(find "$OUT" -maxdepth 1 -name '[0-9][0-9]-*.png' | wc -l)"
+  log "screenshots so far: $(find "$OUT" -maxdepth 1 -name '[0-9][0-9]*-*.png' | wc -l)"
 }
 
 status=0
