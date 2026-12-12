@@ -148,6 +148,8 @@ jobs:
       run:
         shell: bash
     steps:
+      # Keep LF on Windows: the foliate-js patches match the sources byte for byte.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           submodules: recursive
