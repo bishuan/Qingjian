@@ -12,6 +12,7 @@ import { PACK_VOICES } from '../../lib/tts/catalog'
 import { useBooks, useReadingStats } from '../../lib/queries'
 import { useSession } from '../../lib/session'
 import { useSettings, type Appearance, type LanguagePref } from '../../lib/settings'
+import { useSync } from '../../lib/sync/client'
 import { type, usePalette } from '../../theme'
 
 const minutes = (s: number) => Math.round(s / 60)
@@ -24,6 +25,7 @@ export default function SettingsScreen() {
   const { appearance, setAppearance, language, setLanguage } = useSettings()
   const server = useSession((s) => s.server)
   const token = useSession((s) => s.token)
+  const live = useSync((s) => s.live)
   const { data } = useBooks()
   const { data: stats } = useReadingStats()
   const ai = useAiConfig()
@@ -76,7 +78,12 @@ export default function SettingsScreen() {
         <Group title={t('mobile.sync')}>
           <Row
             title={t('mobile.sync')}
-            value={server && token ? server.replace(/^https?:\/\//, '') : t('mobile.syncOff')}
+            value={
+              server && token
+                ? server.replace(/^https?:\/\//, '') +
+                  (live === 'connected' ? ` · ${t('mobile.liveConnected')}` : '')
+                : t('mobile.syncOff')
+            }
             onPress={() => router.push('/sync')}
             testID="settings-sync"
             last

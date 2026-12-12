@@ -1,0 +1,38 @@
+# Android E2E, part 4 of the sync (M4 live sync), first half: after sync.yaml
+# the App is connected; with it in the foreground the settings show the live
+# connection, then the 笔记 tab stays open. scripts/android-e2e.sh then edits
+# one of the phone's notes on the server with curl and runs
+# sync-live-check.yaml, which waits for the edit to appear without any tap.
+appId: io.github.bishuan.qingjian
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: tab-settings
+    timeout: 60000
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-sync
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: settings-sync
+# The event stream is open (实时同步 · 已连接).
+- extendedWaitUntil:
+    visible:
+      id: sync-live
+      text: ".*(已连接|Connected).*"
+    timeout: 45000
+- assertVisible:
+    id: sync-last
+- takeScreenshot: 50-sync-live
+- pressKey: back
+- tapOn:
+    id: tab-notes
+- extendedWaitUntil:
+    visible:
+      text: ".*呐喊.*"
+    timeout: 15000
+- takeScreenshot: 51-sync-live-notes

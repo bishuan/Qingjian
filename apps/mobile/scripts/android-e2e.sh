@@ -37,6 +37,8 @@
 #                                voice is made "broken" (undecodable audio)
 #                                and maestro/listen-cloud-fallback.yaml sees
 #                                listening carry on with the offline voice
+#   9. maestro/sync-live-open.yaml + sync-live-check.yaml: live sync — the App
+#      in the foreground shows a note edited on the server (curl) by itself
 #
 # Screenshots, Maestro reports and logcat go to $OUT; the run fails on any
 # flow failure and on any JavaScript error or crash in the log (nothing is
@@ -336,6 +338,29 @@ PY
     echo "::error::could not set up the cloud voice on the sync server"
     status=1
     failed+=("cloud-setup")
+  fi
+  # 9: live sync (M4). The App, connected and in the foreground on the 笔记
+  # tab, hears about a change made on the server (here: curl edits one of the
+  # phone's notes of 呐喊（选）) over the event stream and shows it by itself.
+  run_flow sync-live-open
+  edit="$(python3 - "$OUT/server-annotations.json" <<'PY' || true
+import json, sys, time
+notes = json.load(open(sys.argv[1], encoding='utf-8'))['annotations']
+a = [a for a in notes if a.get('bookTitle') == '呐喊（选）'][0]
+body = {k: a[k] for k in ('id', 'locator', 'chapter', 'quote', 'color', 'tags', 'position', 'createdAt')}
+body.update(kind='note', body='server edit 4711', updatedAt=int(time.time() * 1000) + 30_000)
+print(a['bookId'] + '\t' + json.dumps(body, ensure_ascii=False))
+PY
+)"
+  if [[ -n "$edit" && -n "$token" ]] &&
+    curl -sf -o "$OUT/server-edit.json" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+      -d "${edit#*$'\t'}" "$SERVER/api/books/${edit%%$'\t'*}/annotations"; then
+    log "edited a note on the server; waiting for the phone to show it"
+    run_flow sync-live-check
+  else
+    echo "::error::could not edit the phone's note on the server for the live sync check"
+    status=1
+    failed+=("sync-live-edit")
   fi
 elif [[ "$SYNC" == required ]]; then
   echo "::error::the sync server ($SERVER) is not running"

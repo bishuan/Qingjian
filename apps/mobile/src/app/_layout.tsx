@@ -14,6 +14,7 @@ import { importInbox, useImports } from '../lib/library/importer'
 import { refreshLibrary } from '../lib/queries'
 import { useSession } from '../lib/session'
 import { useSettings } from '../lib/settings'
+import { startLiveSync } from '../lib/sync/live'
 import { PaletteContext, palette, type Palette } from '../theme'
 
 void SplashScreen.preventAutoHideAsync()
@@ -63,6 +64,8 @@ export default function RootLayout() {
     } catch (e) {
       console.warn(`[import] inbox: ${e instanceof Error ? e.message : String(e)}`)
     }
+    // Live sync with the optional server (nothing happens without one).
+    startLiveSync(queryClient)
   }, [ready])
   if (!ready) return null
 

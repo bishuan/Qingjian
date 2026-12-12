@@ -281,12 +281,38 @@ export interface SyncState {
   syncedAt: number
 }
 
+/** What changed locally (a user's write, not a sync applying the server's). */
+export type LocalChange = 'progress' | 'bookmark' | 'annotation' | 'idea'
+
+/** Tables with sync bookkeeping (progress is keyed by its book id). */
+export type SyncTable = 'annotations' | 'ideas' | 'bookmarks' | 'progress'
+
 export class Library {
+  private listeners: ((c: LocalChange) => void)[] = []
+
   constructor(
     readonly db: SqlDb,
     private readonly clock: () => number = Date.now,
   ) {
     migrate(db)
+  }
+
+  /** Calls fn after every local write that a sync should push; returns unsubscribe. */
+  onLocalChange(fn: (c: LocalChange) => void): () => void {
+    this.listeners.push(fn)
+    return () => {
+      this.listeners = this.listeners.filter((f) => f !== fn)
+    }
+  }
+
+  private changed(c: LocalChange): void {
+    for (const f of this.listeners) {
+      try {
+        f(c)
+      } catch (e) {
+        console.warn(`[library] change listener: ${String(e)}`)
+      }
+    }
   }
 
   // ---- books ----
@@ -428,7 +454,7 @@ export class Library {
   // ---- progress and reading time ----
 
   /** Saves a position (last writer wins on updatedAt) and adds the reading time. */
-  saveProgress(bookId: string, p: ProgressInput): ProgressView | null {
+  saveProgress(bookId: string, p: ProgressInput, opts: { syncedAt?: number } = {}): ProgressView | null {
     const now = this.clock()
     const updatedAt = clientTime(p.updatedAt, now)
     const finished = p.percent >= 0.999 ? 1 : 0
@@ -449,8 +475,22 @@ export class Library {
         updatedAt,
       )
       if (p.readSeconds > 0) this.addReadingTime(bookId, p.day || localDay(new Date(now)), p.readSeconds)
+      if (opts.syncedAt)
+        this.db.run(
+          'UPDATE progress SET synced_at = max(synced_at, ?) WHERE book_id = ?',
+          opts.syncedAt,
+          bookId,
+        )
     })
+    if (!opts.syncedAt) this.changed('progress')
     return this.progress(bookId)
+  }
+
+  /** A book's position with its sync state (null: none). */
+  progressSync(bookId: string): (ProgressView & { syncedAt: number }) | null {
+    const r = this.db.get<{ synced_at: number }>('SELECT synced_at FROM progress WHERE book_id = ?', bookId)
+    const p = this.progress(bookId)
+    return p && r ? { ...p, syncedAt: r.synced_at } : null
   }
 
   progress(bookId: string): ProgressView | null {
@@ -552,12 +592,79 @@ export class Library {
       now,
       now,
     )
+    this.changed('bookmark')
     return this.bookmarks(bookId).find((x) => x.id === id)!
   }
 
   deleteBookmark(id: string): void {
     const now = this.clock()
-    this.db.run('UPDATE bookmarks SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id)
+    const n = this.db.run(
+      'UPDATE bookmarks SET deleted_at = ?, updated_at = max(updated_at, ?) WHERE id = ? AND deleted_at IS NULL',
+      now,
+      now,
+      id,
+    ).changes
+    if (n > 0) this.changed('bookmark')
+  }
+
+  /** A book's bookmarks with their sync state, tombstones included. */
+  bookmarkSyncRows(bookId: string): (Bookmark & SyncState)[] {
+    return this.db
+      .all<{
+        id: string
+        book_id: string
+        locator: string
+        label: string
+        chapter: string
+        percent: number
+        created_at: number
+        updated_at: number
+        deleted_at: number | null
+        synced_at: number
+      }>('SELECT * FROM bookmarks WHERE book_id = ?', bookId)
+      .map((r) => ({
+        id: r.id,
+        bookId: r.book_id,
+        locator: r.locator,
+        label: r.label,
+        chapter: r.chapter,
+        percent: r.percent,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        deletedAt: r.deleted_at,
+        syncedAt: r.synced_at,
+      }))
+  }
+
+  /** Takes a bookmark from the sync server (last writer wins; it is synced as of updatedAt). */
+  saveSyncedBookmark(
+    bookId: string,
+    b: {
+      id: string
+      locator: string
+      label: string
+      chapter: string
+      percent: number
+      createdAt: number
+      updatedAt: number
+    },
+  ): void {
+    this.db.run(
+      `INSERT INTO bookmarks (id, book_id, locator, label, chapter, percent, created_at, updated_at, synced_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET locator = excluded.locator, label = excluded.label, chapter = excluded.chapter,
+         percent = excluded.percent, updated_at = excluded.updated_at, deleted_at = NULL, synced_at = excluded.synced_at
+       WHERE bookmarks.book_id = excluded.book_id AND excluded.updated_at >= bookmarks.updated_at`,
+      b.id,
+      bookId,
+      b.locator,
+      b.label,
+      b.chapter,
+      Math.min(Math.max(b.percent, 0), 1),
+      b.createdAt || b.updatedAt,
+      b.updatedAt,
+      b.updatedAt,
+    )
   }
 
   // ---- highlights and notes ----
@@ -610,7 +717,7 @@ export class Library {
        ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, locator = excluded.locator, chapter = excluded.chapter,
          quote = excluded.quote, body = excluded.body, color = excluded.color, tags = excluded.tags,
          position = excluded.position, updated_at = excluded.updated_at, deleted_at = NULL,
-         synced_at = excluded.synced_at
+         synced_at = CASE WHEN excluded.synced_at > 0 THEN excluded.synced_at ELSE annotations.synced_at END
        WHERE annotations.book_id = excluded.book_id AND excluded.updated_at >= annotations.updated_at`,
       id,
       bookId,
@@ -628,6 +735,7 @@ export class Library {
     ).changes
     const stored = this.annotation(id, true)
     if (!stored || (n === 0 && stored.bookId !== bookId)) return null
+    if (!opts.syncedAt && n > 0) this.changed('annotation')
     return this.annotation(id)
   }
 
@@ -663,14 +771,15 @@ export class Library {
   /** Tombstones an annotation (kept until a sync has told the server). */
   deleteAnnotation(id: string): boolean {
     const now = this.clock()
-    return (
+    const done =
       this.db.run(
         'UPDATE annotations SET deleted_at = ?, updated_at = max(updated_at, ?) WHERE id = ? AND deleted_at IS NULL',
         now,
         now,
         id,
       ).changes > 0
-    )
+    if (done) this.changed('annotation')
+    return done
   }
 
   // ---- ideas ----
@@ -701,12 +810,13 @@ export class Library {
     const updatedAt = clientTime(input.updatedAt, now)
     const createdAt = !input.createdAt || input.createdAt > updatedAt ? updatedAt : input.createdAt
     const bookId = input.bookId && this.book(input.bookId) ? input.bookId : null
-    this.db.run(
+    const n = this.db.run(
       `INSERT INTO ideas (id, book_id, kind, body, locator, chapter, quote, created_at, updated_at, synced_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET book_id = excluded.book_id, kind = excluded.kind, body = excluded.body,
          locator = excluded.locator, chapter = excluded.chapter, quote = excluded.quote,
-         updated_at = excluded.updated_at, deleted_at = NULL, synced_at = excluded.synced_at
+         updated_at = excluded.updated_at, deleted_at = NULL,
+         synced_at = CASE WHEN excluded.synced_at > 0 THEN excluded.synced_at ELSE ideas.synced_at END
        WHERE excluded.updated_at >= ideas.updated_at`,
       id,
       bookId,
@@ -718,7 +828,8 @@ export class Library {
       createdAt,
       updatedAt,
       opts.syncedAt ?? 0,
-    )
+    ).changes
+    if (!opts.syncedAt && n > 0) this.changed('idea')
     return this.idea(id)
   }
 
@@ -740,14 +851,15 @@ export class Library {
 
   deleteIdea(id: string): boolean {
     const now = this.clock()
-    return (
+    const done =
       this.db.run(
         'UPDATE ideas SET deleted_at = ?, updated_at = max(updated_at, ?) WHERE id = ? AND deleted_at IS NULL',
         now,
         now,
         id,
       ).changes > 0
-    )
+    if (done) this.changed('idea')
+    return done
   }
 
   // ---- sync bookkeeping ----
@@ -767,12 +879,13 @@ export class Library {
   }
 
   /** Records that a row's state as of `at` (its updatedAt) is on the server. */
-  markSynced(table: 'annotations' | 'ideas', id: string, at: number): void {
-    this.db.run(`UPDATE ${table} SET synced_at = max(synced_at, ?) WHERE id = ?`, at, id)
+  markSynced(table: SyncTable, id: string, at: number): void {
+    const key = table === 'progress' ? 'book_id' : 'id'
+    this.db.run(`UPDATE ${table} SET synced_at = max(synced_at, ?) WHERE ${key} = ?`, at, id)
   }
 
   /** Forgets a row for good (a tombstone the server has, or a row deleted on the server). */
-  purge(table: 'annotations' | 'ideas', id: string): void {
+  purge(table: 'annotations' | 'ideas' | 'bookmarks', id: string): void {
     this.db.run(`DELETE FROM ${table} WHERE id = ?`, id)
   }
 

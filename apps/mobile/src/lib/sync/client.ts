@@ -7,10 +7,11 @@ import type { Book } from '@qingjian/api'
 import { Directory, File, Paths } from 'expo-file-system'
 import { create } from 'zustand'
 import { ApiError, apiFor, unwrap } from '../api'
-import { lib } from '../db/expo'
+import { lib, syncClock } from '../db/expo'
 import { useImports } from '../library/importer'
 import { useSession } from '../session'
 import { useSettings } from '../settings'
+import { runSyncV2, type SyncApi } from './engine'
 import { runSync, type SyncResult, type SyncServer } from './sync'
 
 type Client = ReturnType<typeof apiFor>
@@ -63,14 +64,51 @@ export function apiSyncServer(api: Client): SyncServer {
   }
 }
 
+/** The incremental sync API (M4); pull answers null on a server without it. */
+export function apiSyncApi(api: Client): SyncApi {
+  const base = apiSyncServer(api)
+  return {
+    matchBooks: base.matchBooks,
+    async pull(since, full) {
+      try {
+        return await unwrap(api.GET('/api/sync/pull', { params: { query: { since, full, limit: 500 } } }))
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return null
+        throw e
+      }
+    },
+    async push(deviceId, changes) {
+      return unwrap(api.POST('/api/sync/push', { body: { deviceId, changes } }))
+    },
+  }
+}
+
 const LAST_SYNC = 'sync.lastAt'
+
+/** The live connection to the server's event stream (see live.ts). */
+export type LiveState = 'off' | 'connecting' | 'connected' | 'offline' | 'unauthorized'
 
 interface SyncState {
   running: boolean
   lastAt: number | null
   result: SyncResult | null
   error: string | null
+  live: LiveState
+  setLive(live: LiveState): void
+  /** Runs a sync (or joins the one running). */
   run(): Promise<void>
+}
+
+let inflight: Promise<void> | null = null
+const listeners: (() => void)[] = []
+
+/** Called after every finished sync (live.ts refreshes the screens). */
+export function onSynced(fn: () => void): () => void {
+  listeners.push(fn)
+  return () => {
+    const i = listeners.indexOf(fn)
+    if (i >= 0) listeners.splice(i, 1)
+  }
 }
 
 export const useSync = create<SyncState>()((set, get) => ({
@@ -78,23 +116,33 @@ export const useSync = create<SyncState>()((set, get) => ({
   lastAt: null,
   result: null,
   error: null,
-  async run() {
+  live: 'off',
+  setLive: (live) => set({ live }),
+  run() {
+    if (inflight) return inflight
     const { server, token } = useSession.getState()
-    if (!server || !token || get().running) return
+    if (!server || !token) return Promise.resolve()
     set({ running: true, error: null })
-    try {
-      const result = await runSync(
-        lib(),
-        apiSyncServer(apiFor(server, token)),
-        server,
-        useSettings.getState().deviceId,
-      )
-      const now = Date.now()
-      lib().setSetting(LAST_SYNC, String(now))
-      set({ running: false, result, lastAt: now })
-    } catch (e) {
-      set({ running: false, error: e instanceof Error ? e.message : String(e) })
-    }
+    inflight = (async () => {
+      try {
+        const api = apiFor(server, token)
+        const deviceId = useSettings.getState().deviceId
+        const result =
+          (await runSyncV2(lib(), apiSyncApi(api), server, deviceId, syncClock)) ??
+          (await runSync(lib(), apiSyncServer(api), server, deviceId))
+        const now = Date.now()
+        lib().setSetting(LAST_SYNC, String(now))
+        // A live sync that found nothing new keeps the last result that moved something on screen.
+        const moved = result.up + result.down + result.linked > 0
+        set({ running: false, result: moved ? result : (get().result ?? result), lastAt: now })
+        for (const f of listeners) f()
+      } catch (e) {
+        set({ running: false, error: e instanceof Error ? e.message : String(e) })
+      } finally {
+        inflight = null
+      }
+    })()
+    return inflight
   },
 }))
 

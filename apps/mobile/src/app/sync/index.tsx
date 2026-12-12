@@ -27,7 +27,7 @@ export default function SyncScreen() {
   const token = useSession((s) => s.token)
   const user = useSession((s) => s.user)
   const expired = useSession((s) => s.expired)
-  const { running, result, error, lastAt, run } = useSync()
+  const { running, result, error, lastAt, run, live } = useSync()
   const connected = !!server && !!token
   const health = useQuery({
     queryKey: ['health', server],
@@ -65,10 +65,19 @@ export default function SyncScreen() {
       ? t('mobile.syncFailed', { detail: error })
       : result
         ? t('mobile.syncResult', { up: result.up, down: result.down }) +
-          (result.linked ? t('mobile.syncLinked', { count: result.linked }) : '')
+          (result.linked ? t('mobile.syncLinked', { count: result.linked }) : '') +
+          (result.conflicts ? t('mobile.syncConflicts', { count: result.conflicts }) : '')
         : last
           ? t('mobile.syncLast', { time: timeLabel(last, t) })
           : t('mobile.syncNever')
+
+  const liveLabel = {
+    off: t('mobile.liveOff'),
+    connecting: t('mobile.liveConnecting'),
+    connected: t('mobile.liveConnected'),
+    offline: t('mobile.liveOffline'),
+    unauthorized: t('mobile.liveUnauthorized'),
+  }[live]
 
   return (
     <ScrollView
@@ -111,6 +120,12 @@ export default function SyncScreen() {
             />
           </Group>
           <Group title={t('mobile.sync')}>
+            <Row title={t('mobile.syncLive')} value={liveLabel} testID="sync-live" />
+            <Row
+              title={t('mobile.syncLastLabel')}
+              value={last ? timeLabel(last, t) : t('mobile.syncNever')}
+              testID="sync-last"
+            />
             <View style={{ padding: 16, gap: 12 }}>
               <Text testID="sync-status" style={[type.footnote, { color: error ? p.dangerText : p.text2 }]}>
                 {status}

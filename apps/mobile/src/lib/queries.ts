@@ -4,7 +4,7 @@
  */
 import type { Book } from '@qingjian/api'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { lib } from './db/expo'
+import { lib, syncClock } from './db/expo'
 import type { LocalBook } from './db/repo'
 import { docUri } from './library/files'
 import { deleteBookFiles, useImports } from './library/importer'
@@ -85,7 +85,8 @@ export function usePages(id: string) {
 export function useSaveProgress(id: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (body: ProgressBody) => lib().saveProgress(id, body),
+    mutationFn: async (body: ProgressBody) =>
+      lib().saveProgress(id, { ...body, updatedAt: Math.max(body.updatedAt, syncClock.now()) }),
     // Reopening the book must start where it was left.
     onMutate: (body) => {
       qc.setQueryData(keys.book(id), (old: LocalBook | undefined) =>

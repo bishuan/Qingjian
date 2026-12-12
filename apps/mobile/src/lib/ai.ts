@@ -119,7 +119,7 @@ function loadExpoFetch(): FetchLike | null {
  * events (so the answer still arrives piece by piece). Whichever answered is
  * tried first next time. A response without a readable body is read whole.
  */
-const streamingFetch: FetchLike = fallbackFetch(
+export const streamingFetch: FetchLike = fallbackFetch(
   loadExpoFetch(),
   xhrFetch(XMLHttpRequest as unknown as new () => XhrLike),
 )

@@ -8,7 +8,7 @@ import { annotationsMarkdown, ideasMarkdown, newId, relativeTimeParts } from '@q
 import tokens from '@qingjian/tokens'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
-import { lib } from './db/expo'
+import { lib, syncClock } from './db/expo'
 
 export const noteKeys = {
   annotations: ['annotations'] as const,
@@ -54,7 +54,7 @@ export const annotationInput = (
   kind: p.kind ?? 'highlight',
   color: p.color ?? 'teal',
   id: newId(),
-  updatedAt: Date.now(),
+  updatedAt: syncClock.now(),
 })
 
 class SaveError extends Error {}
@@ -105,7 +105,7 @@ export function useSaveIdea() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (body: Omit<IdeaInput, 'kind'> & { kind?: IdeaInput['kind'] }) =>
-      must(lib().saveIdea({ ...body, id: newId(), updatedAt: Date.now() })),
+      must(lib().saveIdea({ ...body, id: newId(), updatedAt: syncClock.now() })),
     onSettled: () => refresh(qc, noteKeys.ideas),
   })
 }

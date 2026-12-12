@@ -48,6 +48,8 @@ export interface SyncResult {
   missing: number
   /** Books imported on the phone that were linked to the same file on the server in this run. */
   linked: number
+  /** Texts edited on both sides kept as conflict copies (incremental sync). */
+  conflicts?: number
 }
 
 /**
@@ -55,7 +57,11 @@ export interface SyncResult {
  * same content hash. Books already linked, even to another server, are left
  * alone: their notes carry sync state for that link.
  */
-export async function linkByHash(lib: Library, server: SyncServer, serverUrl: string): Promise<number> {
+export async function linkByHash(
+  lib: Library,
+  server: Pick<SyncServer, 'matchBooks'>,
+  serverUrl: string,
+): Promise<number> {
   const taken = new Set(
     lib
       .books()

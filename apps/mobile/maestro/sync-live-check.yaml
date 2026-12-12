@@ -1,0 +1,10 @@
+# Android E2E, live sync, second half: no launch, no tap. The note edited on
+# the server (curl, by scripts/android-e2e.sh) must show on the open 笔记 tab
+# within 20 s: the server's event stream told the App, which pulled it.
+appId: io.github.bishuan.qingjian
+---
+- extendedWaitUntil:
+    visible:
+      text: ".*server edit 4711.*"
+    timeout: 20000
+- takeScreenshot: 52-sync-live-updated

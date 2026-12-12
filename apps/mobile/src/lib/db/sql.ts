@@ -120,6 +120,10 @@ CREATE TABLE settings (
   value TEXT NOT NULL
 );
 `,
+  // 2: bookmarks sync too (M4).
+  `
+ALTER TABLE bookmarks ADD COLUMN synced_at INTEGER NOT NULL DEFAULT 0;
+`,
 ]
 
 /** Brings a database to the latest schema. */
