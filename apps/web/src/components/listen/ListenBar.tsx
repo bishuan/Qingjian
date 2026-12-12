@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { Icon } from '../Icon'
 import { useTtsSettings } from '../../lib/listen/api'
 import { hasWebSpeech } from '../../lib/listen/engines'
+import { bindMediaSession, type MediaBook } from '../../lib/listen/media'
 import {
   next,
   prev,
@@ -29,11 +30,16 @@ import s from './listen.module.css'
 /**
  * The 听书 player in the reader (PRD §4.5, DRD §7.5): 上一句 / 播放暂停 /
  * 下一句, the sentence being read with the chapter's progress, 语速, 音色
- * and 定时 (minutes or 本章结束), and 关闭听书.
+ * and 定时 (minutes or 本章结束), and 关闭听书. While it is open the system's
+ * media controls show the book too (Media Session API, where there is one).
  */
-export function ListenBar({ lang, onClose }: { lang: string; onClose(): void }) {
+export function ListenBar({ lang, book, onClose }: { lang: string; book?: MediaBook; onClose(): void }) {
   const { t } = useTranslation()
   const st = useListen()
+  const title = book?.title ?? ''
+  const author = book?.author
+  const cover = book?.cover
+  useEffect(() => bindMediaSession({ title, author, cover }), [title, author, cover])
   const setTTS = useSettings((x) => x.setTTS)
   const [menu, setMenu] = useState<null | 'voice' | 'timer'>(null)
   const cur = st.items[st.index]

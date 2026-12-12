@@ -20,10 +20,12 @@ export interface SelectionActions {
    * a handler is given, so the toolbar already has its place.
    */
   onAsk?: () => void
+  /** 朗读: 听书 from the sentence holding the selection (not for PDFs). */
+  onListen?: () => void
 }
 
-/** Width the toolbar needs on one row (six 56 px buttons and the colours). */
-const WIDE = 480
+/** Width the toolbar needs on one row (up to seven 56 px buttons and the colours). */
+const WIDE = 560
 
 /**
  * The selection toolbar (DRD §6): glass-strong, 56×52 buttons, a pointer to
@@ -54,7 +56,7 @@ export function SelectionBar({
   useLayoutEffect(() => {
     const el = ref.current
     if (el) setSize({ w: el.offsetWidth, h: el.offsetHeight })
-  }, [color, act.onDelete, act.onAsk, stacked, maxWidth])
+  }, [color, act.onDelete, act.onAsk, act.onListen, stacked, maxWidth])
   const gap = 12
   const above = rect.y - size.h - gap >= margin
   const top = above
@@ -93,6 +95,12 @@ export function SelectionBar({
         <button className={s.ai} onClick={act.onAsk} data-testid="sel-ask">
           <Icon name="sparkles" size={20} />
           {t('sel.ask')}
+        </button>
+      ) : null}
+      {act.onListen ? (
+        <button onClick={act.onListen} data-testid="sel-listen">
+          <Icon name="headphones" size={20} />
+          {t('tts.read')}
         </button>
       ) : null}
       <button onClick={act.onCopy} data-testid="sel-copy">

@@ -131,6 +131,23 @@ const start = (src: ListenSource, engine: 'system' | 'cloud' = 'system') =>
   })
 
 describe('listening session', () => {
+  it('starts at the sentence holding a selection (朗读 in the selection toolbar)', async () => {
+    const { src, calls, spoken } = book(1, 6)
+    const from = vi.fn(src.ttsBatch)
+    const sel: ListenSource = {
+      ...src,
+      ttsBatch: (req) => from(req.from ? { ...req, after: 3 } : req),
+    }
+    expect(
+      await startListening(sel, { bookId: 'b1', lang: 'zh', engine: 'system', speed: 1, from: 'cfi-0-3' }),
+    ).toBe(true)
+    await flush()
+    expect(from.mock.calls[0]![0]).toMatchObject({ from: 'cfi-0-3' })
+    expect(sys.current).toBe('s0-3')
+    expect(spoken.at(-1)).toBe('cfi-0-3')
+    expect(calls.length).toBeGreaterThan(0)
+  })
+
   it('reads sentence after sentence, highlighting each, across sections', async () => {
     const { src, spoken } = book(2, 3)
     expect(await start(src)).toBe(true)

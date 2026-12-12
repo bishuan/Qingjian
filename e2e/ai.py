@@ -334,8 +334,8 @@ with run(a) as r:
     box = bar.bounding_box()
     assert box and box['x'] >= 0 and box['y'] >= 0 and box['x'] + box['width'] <= 390 \
         and box['y'] + box['height'] <= 844, (box, got)
-    for tid in ('sel-highlight', 'sel-note', 'sel-idea', 'sel-ask', 'sel-copy', 'sel-color-teal', 'sel-color-amber',
-                'sel-color-blue', 'sel-color-rose'):
+    for tid in ('sel-highlight', 'sel-note', 'sel-idea', 'sel-ask', 'sel-listen', 'sel-copy', 'sel-color-teal',
+                'sel-color-amber', 'sel-color-blue', 'sel-color-rose'):
         el = bar.get_by_test_id(tid)
         expect(el).to_be_visible()
         b = el.bounding_box()

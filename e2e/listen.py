@@ -12,7 +12,10 @@ proxy (scripts/e2e.sh listen starts both):
   by itself → 暂停 writes the sentence heard as the reading progress →
   上一句 / 下一句 → 语速 1.25× reaches the voice → 定时 本章结束 and off →
   音色 lists the system voices and says the cloud voice is not set up →
-  关闭听书 brings the footer back → 书架 继续阅读卡片 听书 opens the book
+  the system's media controls (Media Session API) show the chapter and the
+  book, and their play / pause / 上一句 / 下一句 drive the player →
+  关闭听书 brings the footer back and clears them → 朗读 in the selection
+  toolbar starts listening at the selected sentence → 书架 继续阅读卡片 听书 opens the book
   already reading → 设置 › 听书: 测试 with a bad key and a good one, save,
   云端音色 → the book reads with the cloud voice (requests reach
   /audio/speech, nothing goes to speechSynthesis) → the cloud voice breaks
@@ -27,7 +30,7 @@ import re
 
 from playwright.sync_api import expect
 
-from common import covers_loaded, parse_args, progress_saved, reader_ready, report, run, setup_admin
+from common import covers_loaded, frame_with, parse_args, progress_saved, reader_ready, report, run, setup_admin
 
 a = parse_args('listen', lambda ap: (ap.add_argument('--ai-base', default='http://127.0.0.1:18181/v1'),
                                       ap.add_argument('--ai-log', default='')))
@@ -72,6 +75,52 @@ FAKE_SPEECH = """(() => {
 })()"""
 
 
+# Records the media session's action handlers, so the test can press the
+# system's media buttons (window.__media.nexttrack() …).
+MEDIA_SPY = """(() => {
+  window.__media = {}
+  const ms = navigator.mediaSession
+  if (!ms) return
+  const set = ms.setActionHandler.bind(ms)
+  ms.setActionHandler = (action, handler) => {
+    if (handler) window.__media[action] = handler
+    else delete window.__media[action]
+    return set(action, handler)
+  }
+})()"""
+
+# Selects `length` characters at the start of the `skip`-th paragraph fully on the page.
+SELECT = """([skip, length]) => {
+  const fr = window.frameElement.getBoundingClientRect()
+  const W = window.parent.innerWidth, H = window.parent.innerHeight
+  const shown = [...document.querySelectorAll('p')].filter(p => {
+    const r = p.getBoundingClientRect(), t = p.textContent.trim()
+    return t.length > length + 4 && fr.left + r.left >= 0 && fr.left + r.right <= W &&
+      fr.top + r.top >= 60 && fr.top + r.bottom <= H - 60
+  })
+  const p = shown[skip]
+  if (!p) return null
+  const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode()
+  while (node && node.textContent.trim().length < length + 2) node = walker.nextNode()
+  if (!node) return null
+  const start = node.textContent.search(/\\S/)
+  const range = document.createRange()
+  range.setStart(node, start)
+  range.setEnd(node, start + length)
+  const sel = getSelection()
+  sel.removeAllRanges()
+  sel.addRange(range)
+  return range.toString()
+}"""
+
+
+def media(page):
+    return page.evaluate("""() => { const m = navigator.mediaSession
+      return { state: m.playbackState, title: m.metadata && m.metadata.title, album: m.metadata && m.metadata.album,
+               actions: Object.keys(window.__media).sort() } }""")
+
+
 def requests():
     if not a.ai_log:
         return []
@@ -102,6 +151,7 @@ def open_book(page):
 with run(a) as r:
     page = r.page
     r.ctx.add_init_script(FAKE_SPEECH)
+    r.ctx.add_init_script(MEDIA_SPY)
     setup_admin(r)
     expect(page.get_by_test_id('book').first).to_be_visible(timeout=30_000)
     covers_loaded(page)
@@ -181,13 +231,51 @@ with run(a) as r:
     page.get_by_test_id('listen-voice').click()
     expect(vmenu).to_be_hidden()
 
-    # 7. 关闭听书: the footer is back, nothing reads.
+    # 6b. The system's media controls (Media Session API): the chapter, the
+    # book, and play / pause / 上一句 / 下一句 that drive the player.
+    m = media(page)
+    assert m['album'] and '呐喊' in m['album'] and m['title'], m
+    assert m['actions'] == ['nexttrack', 'pause', 'play', 'previoustrack'], m
+    assert m['state'] == 'playing', m
+    page.evaluate('() => window.__media.pause()')
+    expect(bar).to_have_attribute('data-status', 'paused')
+    assert media(page)['state'] == 'paused'
+    i = index(bar)
+    page.evaluate('() => window.__media.nexttrack()')
+    expect(bar).to_have_attribute('data-index', str(i + 1))
+    page.evaluate('() => window.__media.previoustrack()')
+    expect(bar).to_have_attribute('data-index', str(i))
+    page.evaluate('() => window.__media.play()')
+    expect(bar).to_have_attribute('data-status', 'playing')
+    page.wait_for_function("() => navigator.mediaSession.playbackState === 'playing'")
+
+    # 7. 关闭听书: the footer is back, nothing reads, the media controls are gone.
     page.get_by_test_id('listen-close').click()
     expect(bar).to_be_hidden()
     expect(page.get_by_test_id('page-label')).to_be_visible()
     n = spoken(page)
     page.wait_for_timeout(500)
     assert spoken(page) == n, 'still speaking after 关闭听书'
+    m = media(page)
+    assert m['album'] is None and m['actions'] == [] and m['state'] == 'none', m
+
+    # 7b. 朗读 in the selection toolbar: listening starts at the selected sentence.
+    quote = frame_with(page, 'p').evaluate(SELECT, [1, 6])
+    assert quote, 'no paragraph on screen to select'
+    sel_bar = page.get_by_test_id('selection-bar')
+    expect(sel_bar).to_be_visible()
+    expect(sel_bar.get_by_test_id('sel-listen')).to_have_text('朗读')
+    page.evaluate('() => { window.__spoken = [] }')
+    sel_bar.get_by_test_id('sel-listen').click()
+    expect(sel_bar).to_be_hidden()
+    expect(bar).to_have_attribute('data-status', 'playing')
+    page.wait_for_function('() => window.__spoken.length > 0')
+    first = page.evaluate('() => window.__spoken[0].text')
+    assert first.lstrip('“"「『 ').startswith(quote.lstrip('“"「『 ')[:4]), (quote, first)
+    expect(sentence).to_contain_text(quote.lstrip('“"「『 ')[:4])
+    r.shot('listen-from-selection')
+    page.get_by_test_id('listen-close').click()
+    expect(bar).to_be_hidden()
 
     # 8. 书架 → 继续阅读 card → 听书: the book opens already reading.
     page.goto(a.base + '/')

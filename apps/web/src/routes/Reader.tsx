@@ -753,6 +753,7 @@ export function ReaderPage() {
               onCopy={copy}
               onDelete={picked ? removeMarked : undefined}
               onAsk={() => openAi()}
+              onListen={fixed ? undefined : startListen}
             />
           ) : null}
           {editor ? (
@@ -785,7 +786,19 @@ export function ReaderPage() {
         </div>
 
         {listening ? (
-          <ListenBar lang={engineRef.current?.metadata.language || 'zh'} onClose={stopListening} />
+          <ListenBar
+            lang={engineRef.current?.metadata.language || 'zh'}
+            book={
+              book
+                ? {
+                    title: book.title,
+                    author: book.authors[0],
+                    cover: book.hasCover ? new URL(urls.cover(book.id), window.location.href).href : null,
+                  }
+                : undefined
+            }
+            onClose={stopListening}
+          />
         ) : null}
         <div className={s.foot} style={listening ? { display: 'none' } : undefined}>
           <span data-testid="page-label">
