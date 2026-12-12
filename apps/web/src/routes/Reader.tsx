@@ -510,7 +510,11 @@ export function ReaderPage() {
       voiceURI: prefs.voiceURI,
       speed: prefs.speed,
       from,
-      onProgress: (p) => save.mutate({ ...p, deviceId, readSeconds: 0 }),
+      // The position heard is this device's own save, not another device's (no 跳转 offer).
+      onProgress: (p) => {
+        ownSaves.current.add(p.locator)
+        save.mutate({ ...p, deviceId, readSeconds: 0 })
+      },
     })
   }
   const toggleListen = () => (listening ? stopListening() : startListen())
