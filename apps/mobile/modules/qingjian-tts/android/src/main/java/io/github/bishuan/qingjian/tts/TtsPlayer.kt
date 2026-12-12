@@ -27,21 +27,34 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 
-/** One sentence of audio, filled in by the synthesis thread while it plays. */
-class SentenceAudio(val sampleRate: Int) {
+/** One sentence (`chars` long) of audio, filled in by the synthesis thread while it plays. */
+class SentenceAudio(val sampleRate: Int, val chars: Int = 0) {
   private val chunks = ArrayList<FloatArray>()
   private var done = false
   @Volatile var failed: Throwable? = null
     private set
 
+  /** Samples made so far. */
+  @Volatile var frames = 0L
+    private set
+
+  /** All of it is made (or failed). */
+  @Volatile var complete = false
+    private set
+
+  /** Seconds of audio made so far. */
+  val seconds: Double get() = frames.toDouble() / sampleRate
+
   @Synchronized fun add(chunk: FloatArray) {
     if (chunk.isNotEmpty()) chunks.add(chunk)
+    frames += chunk.size
     (this as Object).notifyAll()
   }
 
   @Synchronized fun finish(error: Throwable?) {
     done = true
     failed = error
+    complete = true
     (this as Object).notifyAll()
   }
 
@@ -66,7 +79,11 @@ class SentenceAudio(val sampleRate: Int) {
  * Threads: callers (the Expo module, media buttons) only change state under
  * `lock`; `synth` makes audio; `play` writes it to the AudioTrack. The
  * `epoch` counter invalidates audio and work started before a seek, a voice
- * or a speed change.
+ * or a speed change. Synthesis keeps seconds of audio ready ahead, more the
+ * slower the engine is on this phone, and a sentence starts only once it
+ * will play through without waiting for the engine (Buffering): one
+ * AudioTrack plays sentence after sentence, so only the voice's own pause
+ * lies between them.
  */
 object TtsPlayer {
   private const val TAG = "QingjianTts"
@@ -91,6 +108,10 @@ object TtsPlayer {
   private var subtitle = ""
   private var cover: Bitmap? = null
   private val audio = HashMap<Int, SentenceAudio>()
+
+  // How fast the loaded engine is on this phone (lock held to read or change).
+  private var meter = Buffering.Meter()
+  private var meterKey = ""
 
   private var engine: PcmEngine? = null
   private var engineKey = ""
@@ -120,8 +141,17 @@ object TtsPlayer {
   fun init(context: Context) {
     if (::app.isInitialized) return
     app = context.applicationContext
-    Thread(::synthLoop, "qj-tts-synth").apply { isDaemon = true }.start()
-    Thread(::playLoop, "qj-tts-play").apply {
+    // The engine's own worker threads start from the synthesis thread and
+    // share its priority: above ordinary work, so the App's UI and JS do
+    // not starve it; playback runs at audio priority.
+    Thread({
+      android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY)
+      synthLoop()
+    }, "qj-tts-synth").apply { isDaemon = true }.start()
+    Thread({
+      android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+      playLoop()
+    }, "qj-tts-play").apply {
       isDaemon = true
       priority = Thread.MAX_PRIORITY
     }.start()
@@ -352,7 +382,7 @@ object TtsPlayer {
         // The session ended: free the model (hundreds of MB) on this thread.
         if (!active && engine != null) return@locked null
         if (active && pcm) {
-          val i = Prefetch.next(index, items.size, audio.keys)
+          val i = Buffering.next(index, items.size, aheadSecondsLocked(), meter.rtf)
           if (i >= 0) j = Job(epoch, i, items[i], voice, speed)
         }
         if (j == null) changed.await()
@@ -372,24 +402,67 @@ object TtsPlayer {
       voiceFailed(job.epoch, t)
       return
     }
-    val sa = SentenceAudio(eng.sampleRate)
+    val sa = SentenceAudio(eng.sampleRate, job.text.length)
     val current = locked {
       if (epoch != job.epoch) return@locked false
+      if (meterKey != engineKey) {
+        meter = Buffering.Meter()
+        meterKey = engineKey
+      }
       audio[job.index] = sa
       changed.signalAll()
       true
     }
     if (!current) return
+    val started = System.nanoTime()
+    var last = started
+    var going = true
     try {
-      eng.synthesize(job.text, job.voice.sid, job.speed) { chunk ->
-        sa.add(chunk)
-        locked { epoch == job.epoch }
+      // Long sentences go to the engine in pieces cut at punctuation, so
+      // audio comes a clause at a time; the cloud voice reads (and caches)
+      // whole sentences.
+      val pieces = if (eng is CloudEngine) listOf(job.text) else Buffering.pieces(job.text)
+      for (piece in pieces) {
+        if (!going) break
+        eng.synthesize(piece, job.voice.sid, job.speed) { chunk ->
+          val now = System.nanoTime()
+          val work = (now - last) / 1e9
+          last = now
+          sa.add(chunk)
+          going = locked {
+            if (epoch != job.epoch) return@locked false
+            meter.work(work, chunk.size.toDouble() / eng.sampleRate)
+            true
+          }
+          going
+        }
       }
       sa.finish(null)
     } catch (t: Throwable) {
       sa.finish(t)
     }
+    locked {
+      if (epoch != job.epoch || sa.failed != null) return@locked
+      meter.pace(job.text.length, sa.seconds, job.speed)
+      val took = (System.nanoTime() - started) / 1e9
+      Log.i(
+        TAG,
+        "sentence ${job.index}: %.1f s of audio in %.1f s (RTF %.2f, average %.2f), %.0f s ready ahead".format(
+          sa.seconds, took, if (sa.seconds > 0) took / sa.seconds else 0.0, meter.rtf,
+          aheadSecondsLocked().filterKeys { it > index }.values.sum(),
+        ),
+      )
+    }
   }
+
+  /** Seconds of each sentence ready or being made: known when made, estimated while it is. */
+  private fun aheadSecondsLocked(): Map<Int, Double> {
+    val out = HashMap<Int, Double>(audio.size * 2)
+    for ((i, a) in audio) out[i] = if (a.complete) a.seconds else maxOf(a.seconds, estimateLocked(a))
+    return out
+  }
+
+  private fun estimateLocked(a: SentenceAudio): Double = Buffering.estimate(a.chars, meter.secPerChar, speed)
 
   /** The engine for a voice, loading its model when it changes (seconds; not under the lock). */
   private fun engineFor(v: VoiceSpec): PcmEngine {
@@ -416,12 +489,22 @@ object TtsPlayer {
     engine = null
     if (!SherpaEngine.available()) throw IllegalStateException("the built-in engine is not available on this phone")
     val t0 = System.currentTimeMillis()
-    val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4).let { if (it > 2) it / 2 + 1 else it }
+    val threads = Buffering.threads(Runtime.getRuntime().availableProcessors(), maxFreqs())
     val e = SherpaEngine(v, threads)
     Log.i(TAG, "loaded ${v.kind} ${File(v.dir).name} in ${System.currentTimeMillis() - t0} ms ($threads threads, ${e.sampleRate} Hz)")
     engine = e
     engineKey = key
     return e
+  }
+
+  /** Each core's top clock (kHz), as far as the phone tells; empty when it does not. */
+  private fun maxFreqs(): List<Long> = try {
+    (0 until Runtime.getRuntime().availableProcessors()).map { c ->
+      File("/sys/devices/system/cpu/cpu$c/cpufreq/cpuinfo_max_freq").takeIf { it.canRead() }
+        ?.readText()?.trim()?.toLongOrNull() ?: 0L
+    }
+  } catch (_: Throwable) {
+    emptyList()
   }
 
   private fun synchronizedRelease(e: PcmEngine) {
@@ -492,15 +575,19 @@ object TtsPlayer {
       stopOnItsOwn(e)
       return
     }
-    // Its audio (the synthesis thread is on it).
+    // Its audio (the synthesis thread is on it), once enough is made to
+    // play the sentence through: a phone slower than real time waits here,
+    // between sentences, rather than in the middle of one.
     val sa = locked {
-      var a = audio[i]
-      while (a == null && epoch == e && playing) {
+      while (epoch == e && playing) {
+        val a = audio[i]
+        if (a != null && Buffering.canStart(a.seconds, a.complete, maxOf(a.seconds, estimateLocked(a)), meter.rtf)) {
+          return@locked a
+        }
         setState("loading")
-        changed.await(200, TimeUnit.MILLISECONDS)
-        a = audio[i]
+        changed.await(100, TimeUnit.MILLISECONDS)
       }
-      if (epoch == e) a else null
+      null
     } ?: return
     val t = trackFor(sa.sampleRate) ?: return
     var n = 0
@@ -557,7 +644,7 @@ object TtsPlayer {
     val end = locked {
       if (epoch != e) return@locked false
       audio.remove(i)
-      for (k in Prefetch.evict(i + 1, audio.keys)) audio.remove(k)
+      for (k in Buffering.evict(i + 1, audio.keys)) audio.remove(k)
       index = i + 1
       changed.signalAll()
       index >= items.size
@@ -613,7 +700,9 @@ object TtsPlayer {
           .build(),
       )
       .setTransferMode(AudioTrack.MODE_STREAM)
-      .setBufferSizeInBytes(maxOf(min, rate / 5 * 4))
+      // Half a second of float samples: room for a hiccup on a busy phone
+      // (pause and seek act on the track at once whatever its size).
+      .setBufferSizeInBytes(maxOf(min, rate / 2 * 4))
       .build()
     if (t.state != AudioTrack.STATE_INITIALIZED) {
       t.release()

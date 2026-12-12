@@ -8,31 +8,6 @@ import org.junit.Test
 
 class PrefetchTest {
   @Test
-  fun synthesizesTheCurrentSentenceThenTheNextThree() {
-    assertEquals(0, Prefetch.next(0, 10, emptySet()))
-    assertEquals(1, Prefetch.next(0, 10, setOf(0)))
-    assertEquals(3, Prefetch.next(0, 10, setOf(0, 1, 2)))
-    // Current and three ahead are ready: nothing to do.
-    assertEquals(-1, Prefetch.next(0, 10, setOf(0, 1, 2, 3)))
-    // A gap is filled first.
-    assertEquals(5, Prefetch.next(4, 10, setOf(4, 6)))
-  }
-
-  @Test
-  fun stopsAtTheEndOfTheQueue() {
-    assertEquals(9, Prefetch.next(8, 10, setOf(8)))
-    assertEquals(-1, Prefetch.next(8, 10, setOf(8, 9)))
-    assertEquals(-1, Prefetch.next(10, 10, emptySet()))
-    assertEquals(-1, Prefetch.next(0, 0, emptySet()))
-  }
-
-  @Test
-  fun dropsAudioBehindOrTooFarAhead() {
-    assertEquals(listOf(1, 2, 9), Prefetch.evict(3, setOf(1, 2, 3, 4, 6, 9)))
-    assertEquals(emptyList<Int>(), Prefetch.evict(0, setOf(0, 1, 2, 3)))
-  }
-
-  @Test
   fun stopsForTheSleepTimerAndTheEndOfTheChapter() {
     val now = 1_000_000L
     assertFalse(Prefetch.stopsBefore(5, -1, now, 0))
