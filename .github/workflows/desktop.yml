@@ -1,0 +1,183 @@
+name: Desktop
+
+# Builds, tests and packages the desktop app (apps/desktop) on every platform
+# and uploads each package as an artifact named qingjian-desktop-<platform>.
+# Called by ci.yml (every push / PR) and release.yml (tags, dry runs), so the
+# two never drift apart.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version stamped into the binaries (empty = git describe)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Desktop · ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # artifact: qingjian-desktop-<artifact>; e2e: Playwright on the
+          # headless server + lint/vuln checks (once is enough).
+          - { name: Linux, os: ubuntu-24.04, artifact: Linux, e2e: true }
+          - { name: Linux arm64, os: ubuntu-24.04-arm, artifact: Linux-arm64, e2e: false }
+          - { name: Windows, os: windows-latest, artifact: Windows, e2e: false }
+          - { name: macOS, os: macos-latest, artifact: macOS, e2e: false }
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      # Keep LF on Windows: the foliate-js patches match the sources byte for byte.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0 # git describe → version
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: |
+            server/go.sum
+            apps/desktop/go.sum
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: GTK 4 / WebKitGTK 6.0, Xvfb and CJK fonts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev bubblewrap \
+            xvfb xauth dbus-x11 x11-utils imagemagick fonts-noto-cjk >/dev/null
+      # Only the Web UI and the packages it uses (as in the Docker image).
+      - run: pnpm install --frozen-lockfile --filter "@qingjian/web..."
+      - name: Build the Web UI into the embed directory
+        run: |
+          pnpm turbo run build --filter "@qingjian/web..."
+          find server/internal/webui/dist -mindepth 1 ! -name .gitkeep -delete
+          cp -R apps/web/dist/. server/internal/webui/dist/
+      - name: go vet + unit tests (embedded server, data dir, local session, file arguments, single instance, sandbox check)
+        working-directory: apps/desktop
+        env:
+          CGO_CFLAGS: -O2 -Wno-deprecated-declarations
+        run: |
+          go vet ./...
+          if [[ "$RUNNER_OS" == Windows ]]; then go test -count=1 ./internal/...; else go test -race -count=1 ./internal/...; fi
+      - name: golangci-lint (desktop)
+        if: matrix.e2e
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
+          working-directory: apps/desktop
+          args: --config ../../server/.golangci.yml ./...
+      - name: govulncheck (desktop)
+        if: matrix.e2e
+        working-directory: apps/desktop
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Package
+        run: apps/desktop/scripts/package.sh
+      - uses: actions/setup-python@v5
+        if: matrix.e2e
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: e2e/requirements.txt
+      - name: Smoke test — Playwright on the headless desktop server
+        if: matrix.e2e
+        run: |
+          python3 -m pip install -q -r e2e/requirements.txt
+          python3 -m playwright install --with-deps chromium >/dev/null
+          mkdir -p "$RUNNER_TEMP/pw" desktop-e2e
+          tar -xzf apps/desktop/dist/qingjian-desktop-linux-*.tar.gz -C "$RUNNER_TEMP/pw" --strip-components=1
+          python3 e2e/desktop.py --bin "$RUNNER_TEMP/pw/qingjian-desktop" --out desktop-e2e --trace
+      # Ubuntu 24.04 (like the runners) sets kernel.apparmor_restrict_unprivileged_userns=1,
+      # so WebKitGTK's bubblewrap sandbox cannot start for an unconfined program.
+      # Prove the fix users get, with the restriction left on and WebKit's
+      # sandbox on: (1) without a profile the app exits with a readable error
+      # (not SIGTRAP); (2) install.sh installs and loads the AppArmor profile;
+      # (3) the installed app opens its real window under Xvfb.
+      - name: Smoke test — AppArmor profile from install.sh, then the real window under Xvfb
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/app" desktop-e2e
+          tar -xzf apps/desktop/dist/qingjian-desktop-linux-*.tar.gz -C "$RUNNER_TEMP/app" --strip-components=1
+          restrict="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"
+          echo "kernel.apparmor_restrict_unprivileged_userns=$restrict; AppArmor enabled: $(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo no)"
+          if [[ "$restrict" == 1 ]]; then
+            echo "::group::(1) no profile yet: a readable error, exit 1"
+            set +e
+            QINGJIAN_NO_DIALOG=1 timeout 90 xvfb-run -a dbus-run-session \
+              "$RUNNER_TEMP/app/qingjian-desktop" --data "$RUNNER_TEMP/no-profile" >desktop-e2e/no-profile.log 2>&1
+            code=$?
+            set -e
+            cat desktop-e2e/no-profile.log
+            echo "exit code: $code"
+            [[ $code == 1 ]] || { echo "::error::without the AppArmor profile the app should exit 1 with an explanation, got exit $code"; exit 1; }
+            grep -qF 'sudo apparmor_parser -r /etc/apparmor.d/qingjian-desktop' desktop-e2e/no-profile.log
+            grep -qF 'setting up uid map' desktop-e2e/no-profile.log
+            echo "::endgroup::"
+          else
+            echo "::warning::AppArmor does not restrict user namespaces on this runner ($restrict): the profile is installed but its effect is not proven here"
+          fi
+          echo "::group::(2) install.sh"
+          "$RUNNER_TEMP/app/install.sh"
+          BIN="$HOME/.local/bin/qingjian-desktop"
+          if [[ "$restrict" == 1 ]]; then
+            cat /etc/apparmor.d/qingjian-desktop
+            diff <("$BIN" --apparmor-profile) /etc/apparmor.d/qingjian-desktop
+            sudo grep -F 'qingjian-desktop (unconfined)' /sys/kernel/security/apparmor/profiles
+            [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" == 1 ]] # still restricted
+          fi
+          echo "::endgroup::"
+          echo "::group::(3) the installed app's real window"
+          xvfb-run -a -s "-screen 0 1440x960x24" dbus-run-session \
+            apps/desktop/scripts/gui-smoke.sh "$BIN" desktop-e2e
+          echo "::endgroup::"
+          "$RUNNER_TEMP/app/install.sh" --uninstall
+          [[ ! -e /etc/apparmor.d/qingjian-desktop ]]
+      - name: Smoke test — the packaged binary starts and serves the shelf
+        if: runner.os != 'Linux'
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z x -bd -bso0 apps/desktop/dist/qingjian-desktop-windows-*.zip -o"$RUNNER_TEMP/app"
+            BIN="$(ls "$RUNNER_TEMP"/app/*/qingjian-desktop.exe)"
+          else
+            ditto -x -k apps/desktop/dist/qingjian-desktop-macos-universal.zip "$RUNNER_TEMP/app"
+            BIN="$RUNNER_TEMP/app/Qingjian.app/Contents/MacOS/qingjian-desktop"
+            codesign --verify --deep --strict "$RUNNER_TEMP/app/Qingjian.app"
+            lipo -archs "$BIN"
+          fi
+          "$BIN" --data "$RUNNER_TEMP/data" --serve 127.0.0.1:18090 >"$RUNNER_TEMP/out.txt" 2>"$RUNNER_TEMP/err.txt" &
+          PID=$!
+          for i in $(seq 60); do grep -q QINGJIAN_URL "$RUNNER_TEMP/out.txt" && break; sleep 1; done
+          cat "$RUNNER_TEMP/out.txt"
+          URL="$(sed -n 's/^QINGJIAN_URL=//p' "$RUNNER_TEMP/out.txt" | tr -d '\r')"
+          [[ -n "$URL" ]] || { cat "$RUNNER_TEMP/err.txt"; exit 1; }
+          curl -fsS -c "$RUNNER_TEMP/jar" -b "$RUNNER_TEMP/jar" -L "$URL" | grep -q '/desktop/desktop.js'
+          curl -fsS -b "$RUNNER_TEMP/jar" http://127.0.0.1:18090/api/auth/me | grep -q '"name":"local"'
+          kill "$PID" || true
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: qingjian-desktop-${{ matrix.artifact }}
+          path: apps/desktop/dist/*
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload screenshots and logs
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-e2e-${{ matrix.artifact }}
+          path: desktop-e2e/
+          retention-days: 14

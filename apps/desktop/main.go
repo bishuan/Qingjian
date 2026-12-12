@@ -14,6 +14,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"syscall"
 
 	"github.com/bishuan/Qingjian/apps/desktop/internal/local"
@@ -22,6 +24,21 @@ import (
 
 //go:embed build/appicon.png
 var appIcon []byte
+
+// errSandbox: the explanation was already shown (ShowSandboxError).
+var errSandbox = errors.New("WebKit's sandbox cannot start (see above)")
+
+// executable is this program's path as AppArmor matches it (symlinks resolved).
+func executable() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "qingjian-desktop"
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	return exe
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -40,6 +57,14 @@ func run() error {
 	}
 	if args.Version {
 		fmt.Println("qingjian-desktop", engine.Version)
+		return nil
+	}
+	if args.AppArmorProfile {
+		p, err := local.AppArmorProfile(executable())
+		if err != nil {
+			return err
+		}
+		fmt.Print(p)
 		return nil
 	}
 	dir := args.DataDir
@@ -65,6 +90,16 @@ func run() error {
 		return err
 	}
 	defer inst.Close()
+
+	// The window needs WebKitGTK's sandbox: say so plainly (and how to fix
+	// it) when AppArmor will stop it, rather than crash with SIGTRAP.
+	if args.Serve == "" && runtime.GOOS == "linux" {
+		var sbErr *local.SandboxError
+		if err := local.CheckWebKitSandbox(local.SystemSandboxProbe(), executable()); errors.As(err, &sbErr) {
+			local.ShowSandboxError(sbErr)
+			return errSandbox
+		}
+	}
 
 	ctx := context.Background()
 	app, err := local.Start(ctx, local.Options{DataDir: dir, Log: log})

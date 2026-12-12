@@ -4,10 +4,27 @@ name: Release
 #   - ghcr.io/bishuan/qingjian:<0.1.0>, :<0.1> and :latest (amd64 + arm64)
 #   - a GitHub Release with single-file binaries (web UI embedded) for
 #     linux / darwin / windows × amd64 / arm64, plus SHA256SUMS
+#   - the desktop app (apps/desktop, built by desktop.yml as in CI):
+#     qingjian-desktop-<tag>-linux-amd64.tar.gz, -linux-arm64.tar.gz,
+#     -windows-amd64.zip and -macos-universal.zip, in the same SHA256SUMS
 #   - the Android APK (apps/mobile), attached to the same release
+#
+# Actions → Release → "Run workflow" is a dry run: everything is built and
+# tested and the files are uploaded as workflow artifacts, but no GitHub
+# Release is created and no image is pushed.
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Dry run — build and upload as workflow artifacts only; no Release, no Docker push (publishing happens only on a tag push)
+        type: boolean
+        default: true
+      version:
+        description: Version stamped into the dry-run builds and file names
+        type: string
+        default: v0.0.0-dryrun
 
 permissions:
   contents: read
@@ -17,9 +34,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  meta:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      dry_run: ${{ steps.v.outputs.dry_run }}
+    steps:
+      - id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            [[ "$DRY_RUN" == true ]] || { echo "::error::Only dry runs can be started by hand; push a v*.*.* tag to publish."; exit 1; }
+            version="$INPUT_VERSION" dry=true
+          else
+            version="$REF_NAME" dry=false
+          fi
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::bad version '$version'"; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "dry_run=$dry" >>"$GITHUB_OUTPUT"
+          echo "Release $version (dry run: $dry)"
+
+  desktop:
+    name: Desktop
+    needs: [meta]
+    uses: ./.github/workflows/desktop.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+
   docker:
     name: Docker · publish image
     runs-on: ubuntu-latest
+    needs: [meta]
     permissions:
       contents: read
       packages: write
@@ -30,11 +80,13 @@ jobs:
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
+        if: needs.meta.outputs.dry_run != 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
+        if: needs.meta.outputs.dry_run != 'true'
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/bishuan/qingjian
@@ -47,16 +99,17 @@ jobs:
           context: .
           file: deploy/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          push: ${{ needs.meta.outputs.dry_run != 'true' }}
+          tags: ${{ steps.meta.outputs.tags || 'ghcr.io/bishuan/qingjian:dry-run' }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ github.ref_name }}
+          build-args: VERSION=${{ needs.meta.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   binaries:
     name: Binaries · build & attach to the release
     runs-on: ubuntu-latest
+    needs: [meta, desktop]
     permissions:
       contents: write
     steps:
@@ -76,9 +129,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the web UI into the embed directory
         run: make web
+      - name: Desktop packages (from the Desktop jobs)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: qingjian-desktop-*
+          path: desktop-dist
+          merge-multiple: true
       - name: Cross-compile
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -97,11 +156,17 @@ jobs:
               tar -C build -czf "dist/$name.tar.gz" "$name"
             fi
           done
+          # qingjian-desktop-linux-amd64.tar.gz → qingjian-desktop-<tag>-linux-amd64.tar.gz
+          for want in linux-amd64.tar.gz linux-arm64.tar.gz windows-amd64.zip macos-universal.zip; do
+            f="desktop-dist/qingjian-desktop-$want"
+            [[ -f "$f" ]] || { echo "::error::missing desktop package $f"; ls -l desktop-dist; exit 1; }
+            mv "$f" "dist/qingjian-desktop-${VERSION}-$want"
+          done
           (cd dist && sha256sum * > SHA256SUMS)
           ls -l dist
       - name: Smoke-test the linux/amd64 binary
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
           set -euo pipefail
           bin="build/qingjian-${VERSION}-linux-amd64/qingjian"
@@ -110,7 +175,25 @@ jobs:
           curl -fsS http://127.0.0.1:18090/api/health | grep -F "\"version\":\"${VERSION}\""
           curl -fsS http://127.0.0.1:18090/ | grep -q '<title>青简</title>'
           kill %1
+      - name: Dry run — upload the release files as a workflow artifact
+        if: needs.meta.outputs.dry_run == 'true'
+        env:
+          TAG: ${{ needs.meta.outputs.version }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          scripts/changelog-section.sh "$TAG" >/dev/null ||
+            echo "::notice::CHANGELOG.md has no section for $TAG: a tag push would stop here (expected for a dry-run version)"
+          scripts/changelog-section.sh 未发布 >/dev/null
+      - name: Upload the release files (dry run)
+        if: needs.meta.outputs.dry_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run-${{ needs.meta.outputs.version }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
       - name: Create the GitHub Release
+        if: needs.meta.outputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -128,7 +211,7 @@ jobs:
   android:
     name: Android · attach the APK to the release
     runs-on: ubuntu-latest
-    needs: [binaries]
+    needs: [meta, binaries]
     timeout-minutes: 75
     permissions:
       contents: write
@@ -145,16 +228,30 @@ jobs:
       - id: build
         uses: ./.github/actions/android-apk
         with:
-          file-name: qingjian-${{ github.ref_name }}-android.apk
+          file-name: qingjian-${{ needs.meta.outputs.version }}-android.apk
           keystore-base64: ${{ secrets.QJ_KEYSTORE_BASE64 }}
           store-password: ${{ secrets.QJ_KEYSTORE_PASSWORD }}
           key-alias: ${{ secrets.QJ_KEY_ALIAS }}
           key-password: ${{ secrets.QJ_KEY_PASSWORD }}
-      - name: Upload to the GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+      - name: Checksum
         run: |
           apk="${{ steps.build.outputs.apk }}"
           (cd "$(dirname "$apk")" && sha256sum "$(basename "$apk")" >"$apk.sha256")
+      - name: Upload to the GitHub Release
+        if: needs.meta.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.meta.outputs.version }}
+        run: |
+          apk="${{ steps.build.outputs.apk }}"
           gh release upload "$TAG" "$apk" "$apk.sha256" --clobber
+      - name: Upload the APK (dry run)
+        if: needs.meta.outputs.dry_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run-android
+          path: |
+            ${{ steps.build.outputs.apk }}
+            ${{ steps.build.outputs.apk }}.sha256
+          if-no-files-found: error
+          retention-days: 7

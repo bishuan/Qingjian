@@ -19,6 +19,14 @@ Opening an unsigned build / 打开未签名的版本:
   macOS    Right-click Qingjian.app → Open, or: xattr -dr com.apple.quarantine Qingjian.app
   Linux    Needs GTK 4 and WebKitGTK 6.0 (Ubuntu 24.04+, Debian 13+, Fedora 39+):
            sudo apt install libgtk-4-1 libwebkitgtk-6.0-4
-           ./install.sh adds a menu entry and "open with" for books.
+           ./install.sh adds a menu entry and "open with" for books
+           (sudo ./install.sh: for all users, in /usr/local).
+           Ubuntu 23.10+/24.04: AppArmor restricts user namespaces, which
+           WebKit's sandbox needs; install.sh installs an AppArmor profile for
+           qingjian-desktop (asks for sudo). Without install.sh:
+             ./qingjian-desktop --apparmor-profile | sudo tee /etc/apparmor.d/qingjian-desktop >/dev/null
+             sudo apparmor_parser -r /etc/apparmor.d/qingjian-desktop
+           Ubuntu 23.10+/24.04 默认用 AppArmor 限制用户命名空间，WebKit 沙箱需要它：
+           install.sh 会（经 sudo）安装 AppArmor 配置；不用关闭沙箱，也不用改 sysctl。
 
 License: GPL-3.0-only. Source: https://github.com/bishuan/Qingjian

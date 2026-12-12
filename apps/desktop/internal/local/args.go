@@ -14,7 +14,10 @@ type Args struct {
 	// window (end-to-end tests and development in a browser).
 	Serve   string
 	Version bool
-	Paths   []string
+	// AppArmorProfile prints the AppArmor profile for this binary (Linux;
+	// see sandbox.go) and exits.
+	AppArmorProfile bool
+	Paths           []string
 }
 
 // ErrHelp is returned for -h / --help after the usage was written.
@@ -29,6 +32,7 @@ func ParseArgs(argv []string, usage io.Writer) (Args, error) {
 	fs.StringVar(&a.DataDir, "data", "", "data directory (default: the per-user Qingjian folder; env "+EnvDataDir+")")
 	fs.StringVar(&a.Serve, "serve", "", "headless: serve on this loopback address (e.g. 127.0.0.1:18090) instead of opening a window")
 	fs.BoolVar(&a.Version, "version", false, "print the version")
+	fs.BoolVar(&a.AppArmorProfile, "apparmor-profile", false, "Linux: print the AppArmor profile that lets WebKit's sandbox run on Ubuntu 23.10+ (for /etc/apparmor.d/"+AppArmorProfileName+")")
 	fs.Usage = func() {
 		_, _ = io.WriteString(usage, "usage: qingjian-desktop [flags] [book or folder ...]\n\nBooks (.epub .cbz .cbr .cb7 .pdf .txt .mobi .azw3 .fb2) are imported and opened;\nfolders are added as libraries.\n\n")
 		fs.PrintDefaults()
