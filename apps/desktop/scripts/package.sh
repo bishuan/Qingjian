@@ -155,6 +155,10 @@ contents:
     dst: /usr/share/doc/qingjian-desktop/changelog.gz
     file_info: { mode: 0644 }
     packager: deb
+  - src: $DESKTOP/packaging/linux/lintian-overrides
+    dst: /usr/share/lintian/overrides/qingjian-desktop
+    file_info: { mode: 0644 }
+    packager: deb
   - src: $ROOT/LICENSE
     dst: /usr/share/licenses/qingjian-desktop/LICENSE
     type: license

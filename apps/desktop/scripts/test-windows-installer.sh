@@ -50,7 +50,7 @@ powershell -NoProfile -Command "\$v = (Get-Item '$(cygpath -w "$INST/qingjian-de
 echo "::endgroup::"
 
 echo "::group::1. current user: the installed app serves the shelf (default data directory)"
-"$HERE/serve-smoke.sh" "$INST/qingjian-desktop.exe"
+SMOKE_PORT=18091 "$HERE/serve-smoke.sh" "$INST/qingjian-desktop.exe"
 [[ -d "$DATA" ]]
 echo "::endgroup::"
 

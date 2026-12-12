@@ -12,7 +12,17 @@ args=(--serve "127.0.0.1:$PORT")
 [[ -n "$DATA" ]] && args=(--data "$DATA" "${args[@]}")
 "$BIN" "${args[@]}" >"$TMP/out.txt" 2>"$TMP/err.txt" &
 PID=$!
-trap 'kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+stop() {
+  # Git Bash on Windows: kill may leave the native process running (and
+  # listening, and its exe locked), so end it with taskkill.
+  if [[ -r "/proc/$PID/winpid" ]]; then
+    MSYS2_ARG_CONV_EXCL='*' taskkill /F /T /PID "$(cat "/proc/$PID/winpid")" >/dev/null 2>&1 || true
+  fi
+  kill "$PID" 2>/dev/null || true
+  wait "$PID" 2>/dev/null || true
+  rm -rf "$TMP"
+}
+trap stop EXIT
 for _ in $(seq 60); do grep -q QINGJIAN_URL "$TMP/out.txt" && break; sleep 1; done
 cat "$TMP/out.txt"
 URL="$(sed -n 's/^QINGJIAN_URL=//p' "$TMP/out.txt" | tr -d '\r')"

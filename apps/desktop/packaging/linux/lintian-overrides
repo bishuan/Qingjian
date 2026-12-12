@@ -1,0 +1,4 @@
+# The Web UI embedded in the binary includes pdf.js, which ships its own
+# OpenJPEG build (compiled to WebAssembly / JavaScript) to decode JPEG 2000
+# images inside PDFs. It runs in the web view and cannot use libopenjp2.
+qingjian-desktop: embedded-library openjpeg [usr/bin/qingjian-desktop]
