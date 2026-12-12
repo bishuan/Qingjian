@@ -3,9 +3,15 @@
  * the built-in engine (sherpa-onnx), whose models come in voice packs
  * downloaded on demand from k2-fsa/sherpa-onnx's `tts-models` release (or a
  * mirror of it). Sizes, checksums and licences were checked against the
- * archives themselves (2026-12, docs/architecture.md §10).
+ * archives themselves (2026-12, docs/architecture.md §10). Optionally the
+ * cloud voice of the sync server (cloud.ts), only while it can read.
  */
-import type { NativeVoice, PackSpec } from '../../../modules/qingjian-tts'
+import type {
+  NativeVoice,
+  OfflineNativeVoice,
+  PackSpec,
+  SherpaNativeVoice,
+} from '../../../modules/qingjian-tts'
 
 export interface VoicePack {
   id: string
@@ -23,7 +29,7 @@ export interface VoicePack {
   source: string
   /** Archive paths not unpacked: files the engine does not use. */
   skip: string[]
-  model: Omit<Extract<NativeVoice, { engine: 'sherpa' }>, 'engine' | 'pack' | 'sid'>
+  model: Omit<SherpaNativeVoice, 'engine' | 'pack' | 'sid'>
   recommended?: boolean
 }
 
@@ -34,6 +40,8 @@ export interface Voice {
   label: string
   pack?: string
   sid?: number
+  /** The sync server's cloud voice. */
+  cloud?: boolean
 }
 
 export const PACKS: VoicePack[] = [
@@ -100,6 +108,9 @@ export const PACKS: VoicePack[] = [
 
 export const SYSTEM_VOICE: Voice = { id: 'system', label: 'system' }
 
+/** 云端音色（经同步服务器）: offered only while the sync server can read (cloud.ts). */
+export const CLOUD_VOICE: Voice = { id: 'cloud', label: 'cloud', cloud: true }
+
 /** Voices of the packs. Kokoro: zf_001 (female) and zm_014 (male, the lowest of its Chinese voices). */
 export const PACK_VOICES: Voice[] = [
   { id: 'melo', label: 'melo', pack: 'vits-melo-tts-zh_en', sid: 0 },
@@ -111,28 +122,64 @@ export const PACK_VOICES: Voice[] = [
 
 export const packById = (id: string): VoicePack | undefined => PACKS.find((p) => p.id === id)
 
-/** The voices that can read now: the system voice, then those of installed packs. */
-export function availableVoices(installed: ReadonlySet<string>, engine: boolean): Voice[] {
-  return [SYSTEM_VOICE, ...(engine ? PACK_VOICES.filter((v) => v.pack && installed.has(v.pack)) : [])]
+/**
+ * The voices that can read now: the system voice, then those of installed
+ * packs, then the cloud voice when the sync server can read (`cloud`).
+ */
+export function availableVoices(installed: ReadonlySet<string>, engine: boolean, cloud = false): Voice[] {
+  return [
+    SYSTEM_VOICE,
+    ...(engine ? PACK_VOICES.filter((v) => v.pack && installed.has(v.pack)) : []),
+    ...(cloud ? [CLOUD_VOICE] : []),
+  ]
 }
 
 /**
  * The voice to read with: the chosen one if it can read now; for 'auto' (the
  * default) the first installed pack voice, recommended pack first; the
- * system voice when no pack is installed (DRD §8).
+ * system voice when no pack is installed (DRD §8). 'auto' never picks the
+ * cloud voice, and a chosen cloud voice the server cannot serve now reads
+ * offline like 'auto'.
  */
-export function resolveVoice(choice: string, installed: ReadonlySet<string>, engine: boolean): Voice {
-  const voices = availableVoices(installed, engine)
+export function resolveVoice(
+  choice: string,
+  installed: ReadonlySet<string>,
+  engine: boolean,
+  cloud = false,
+): Voice {
+  const voices = availableVoices(installed, engine, cloud)
   const chosen = voices.find((v) => v.id === choice)
   if (chosen) return chosen
   return voices.find((v) => v.pack) ?? SYSTEM_VOICE
 }
 
-/** What the native player needs for a voice. */
-export function nativeVoice(v: Voice): NativeVoice {
+/** The offline voice the cloud voice falls back to: what 'auto' reads with. */
+export const offlineVoice = (installed: ReadonlySet<string>, engine: boolean): Voice =>
+  resolveVoice('auto', installed, engine)
+
+/** Where the cloud voice reads: the sync server, its login, and its settings' version. */
+export interface CloudLink {
+  server: string
+  token: string
+  tag: string
+}
+
+function offlineNative(v: Voice): OfflineNativeVoice {
   const pack = v.pack ? packById(v.pack) : undefined
   if (!pack) return { engine: 'system' }
   return { engine: 'sherpa', pack: pack.id, sid: v.sid ?? 0, ...pack.model }
+}
+
+/**
+ * What the native player needs for a voice. The cloud voice needs the link
+ * to the sync server and the offline voice to fall back to; without a link
+ * it is that offline voice.
+ */
+export function nativeVoice(v: Voice, link?: CloudLink | null, fallback: Voice = SYSTEM_VOICE): NativeVoice {
+  if (!v.cloud) return offlineNative(v)
+  const off = offlineNative(fallback.cloud ? SYSTEM_VOICE : fallback)
+  if (!link) return off
+  return { engine: 'cloud', server: link.server, token: link.token, tag: link.tag, fallback: off }
 }
 
 /** The upstream release (GitHub). */

@@ -29,6 +29,14 @@
 #   6. the server is asked (curl) whether the idea really arrived, and whether
 #      the highlights of 呐喊（选） (imported on the phone, the same file as in
 #      the server's library) reached the server's copy (linked by hash)
+#   7. maestro/listen-cloud.yaml  the cloud voice: the script sets up a speech
+#                                endpoint on the sync server (the fake service
+#                                above), 设置 → 听书 offers 云端音色, listening
+#                                reads through POST /api/tts/speak (checked in
+#                                the fake service's log); then the server's
+#                                voice is made "broken" (undecodable audio)
+#                                and maestro/listen-cloud-fallback.yaml sees
+#                                listening carry on with the offline voice
 #
 # Screenshots, Maestro reports and logcat go to $OUT; the run fails on any
 # flow failure and on any JavaScript error or crash in the log (nothing is
@@ -296,6 +304,38 @@ PY
     echo "::error::highlights of the book imported on the phone did not reach the server's copy"
     status=1
     failed+=("sync-hash-link")
+  fi
+  # 7: the cloud voice through the sync server (maestro/listen-cloud.yaml).
+  # The server reads with the fake speech service (silent WAVs); the App
+  # only talks to the server, with its sync login.
+  if [[ -n "$token" ]] && curl -sf -X PUT -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+    -d "{\"baseUrl\":\"http://127.0.0.1:$AI_PORT/v1\",\"model\":\"tts-1\",\"voice\":\"alloy\",\"apiKey\":\"sk-cloud-7070\"}" \
+    -o /dev/null "$SERVER/api/tts/settings"; then
+    run_flow listen-cloud
+    if python3 - "$OUT/fake-openai.jsonl" <<'PY'; then
+import json, sys
+reqs = [json.loads(l) for l in open(sys.argv[1], encoding='utf-8') if l.strip()]
+speech = [r for r in reqs if r.get('api') == 'speech' and r.get('voice') == 'alloy']
+assert len(speech) >= 2, f'{len(speech)} sentences reached the speech service through the server'
+assert all(r['key'] == '7070' for r in speech), [r['key'] for r in speech]
+print(f'[android-e2e] the cloud voice read {len(speech)} sentences through the sync server')
+PY
+      :
+    else
+      echo "::error::the cloud voice did not read through the sync server"
+      status=1
+      failed+=("cloud-check")
+    fi
+    # 8: the speech service goes wrong (undecodable audio): listening carries
+    # on with the offline voice (maestro/listen-cloud-fallback.yaml).
+    curl -sf -X PUT -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+      -d "{\"baseUrl\":\"http://127.0.0.1:$AI_PORT/v1\",\"model\":\"tts-1\",\"voice\":\"broken\"}" \
+      -o /dev/null "$SERVER/api/tts/settings" || echo "::warning::could not switch the cloud voice to broken"
+    run_flow listen-cloud-fallback
+  else
+    echo "::error::could not set up the cloud voice on the sync server"
+    status=1
+    failed+=("cloud-setup")
   fi
 elif [[ "$SYNC" == required ]]; then
   echo "::error::the sync server ($SERVER) is not running"

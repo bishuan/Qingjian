@@ -5,8 +5,9 @@ import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
  * The 听书 native module (apps/mobile/modules/qingjian-tts/index.ts): the
- * player (TtsPlayer: built-in sherpa-onnx engine or the system voice, media
- * session, foreground service) and the voice packs (VoicePacks).
+ * player (TtsPlayer: built-in sherpa-onnx engine, the system voice or the
+ * cloud voice through the sync server, media session, foreground service)
+ * and the voice packs (VoicePacks).
  */
 class QingjianTtsModule : Module() {
   private val context
@@ -83,6 +84,19 @@ class QingjianTtsModule : Module() {
 
   private fun voiceOf(v: Any?): VoiceSpec {
     val m = v as? Map<*, *> ?: return VoiceSpec.SYSTEM
+    if (m["engine"] == "cloud") {
+      val server = (m["server"] as? String)?.trimEnd('/') ?: ""
+      // The fallback is always an offline voice.
+      val fallback = voiceOf(m["fallback"]).takeIf { !it.cloud } ?: VoiceSpec.SYSTEM
+      if (!server.startsWith("http://") && !server.startsWith("https://")) return fallback
+      return VoiceSpec(
+        engine = "cloud",
+        server = server,
+        token = m["token"] as? String ?: "",
+        tag = m["tag"] as? String ?: "",
+        fallback = fallback,
+      )
+    }
     if (m["engine"] != "sherpa") return VoiceSpec.SYSTEM
     val pack = m["pack"] as? String ?: return VoiceSpec.SYSTEM
     return VoiceSpec(

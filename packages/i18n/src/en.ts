@@ -433,6 +433,29 @@ export const en: Messages = {
       calm: 'Calm male',
       lightFemale: 'Light female',
       lightMale: 'Light male',
+      cloud: 'Cloud voice (via the sync server)',
+      cloudDesc:
+        'Read by the speech service set up on your sync server; offline voices take over when it cannot be reached',
+    },
+    cloudChecking: 'Asking the sync server…',
+    cloudNeedsServer:
+      'Connect and sign in to a sync server under Settings › Sync first; its owner sets up the cloud voice there',
+    cloudOff: 'Not available: {{reason}}',
+    cloudReasons: {
+      noServer: 'no sync server connected',
+      offline: 'the sync server cannot be reached',
+      auth: 'the sync login has expired',
+      notConfigured: 'no cloud voice is set up on the sync server',
+      decode: 'the audio could not be played',
+      key: 'the speech service rejected its API key',
+      quota: 'the speech service quota is used up',
+      rate: 'too many requests',
+      timeout: 'the speech service timed out',
+      model: 'wrong model or voice for the speech service',
+      server: 'the speech service had an error',
+      bad_response: 'the speech service answered with something unexpected',
+      network: 'the sync server cannot reach the speech service',
+      unknown: 'unknown error',
     },
     packs: { standard: 'Standard', multi: 'Multi-voice', light: 'Light' },
     packDesc: {
@@ -524,6 +547,8 @@ export const en: Messages = {
       unavailable: 'Listening is not supported in this build',
       bookEnd: 'End of the book',
       sleepDone: 'Sleep timer: paused',
+      cloudUnavailable: 'Cloud voice not available ({{reason}}); reading with {{voice}} instead',
+      cloudFellBack: 'Cloud voice failed ({{reason}}); switched to {{voice}}',
     },
   },
   sel: {

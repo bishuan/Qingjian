@@ -1,29 +1,50 @@
 /**
  * 听书 native module (Android, android/src/main/java/…/tts): the built-in
- * offline TTS engine (sherpa-onnx) with the system voice as fallback, a
+ * offline TTS engine (sherpa-onnx) with the system voice as fallback, the
+ * optional cloud voice through the sync server (Cloud.kt), a
  * playback queue of sentences with prefetch, a media session and foreground
  * service for background / lock-screen playback, and voice-pack downloads.
  * Null where the module is not linked (unit tests, other platforms).
  */
 import { requireOptionalNativeModule, type EventSubscription } from 'expo'
 
-/** A voice for the native player: the system voice, or a voice of an installed pack. */
-export type NativeVoice =
-  | { engine: 'system' }
-  | {
-      engine: 'sherpa'
-      /** Pack id (its folder under files/tts). */
-      pack: string
-      kind: 'vits' | 'kokoro'
-      /** Files relative to the pack; lists are comma-separated. */
-      model: string
-      tokens: string
-      lexicon: string
-      voices?: string
-      ruleFsts: string
-      /** Speaker id in a multi-speaker model. */
-      sid: number
-    }
+/** A voice of an installed pack (the built-in engine). */
+export interface SherpaNativeVoice {
+  engine: 'sherpa'
+  /** Pack id (its folder under files/tts). */
+  pack: string
+  kind: 'vits' | 'kokoro'
+  /** Files relative to the pack; lists are comma-separated. */
+  model: string
+  tokens: string
+  lexicon: string
+  voices?: string
+  ruleFsts: string
+  /** Speaker id in a multi-speaker model. */
+  sid: number
+}
+
+/** An offline voice: the system voice, or a voice of an installed pack. */
+export type OfflineNativeVoice = { engine: 'system' } | SherpaNativeVoice
+
+/**
+ * The cloud voice of the sync server (POST {server}/api/tts/speak with the
+ * sync login's token; the AI key stays on the server). It falls back to an
+ * offline voice whenever the server cannot read.
+ */
+export interface CloudNativeVoice {
+  engine: 'cloud'
+  /** Sync server base URL. */
+  server: string
+  /** The sync login's bearer token. */
+  token: string
+  /** Changes when the server's speech settings do (their updatedAt): part of the App's audio cache key. */
+  tag: string
+  fallback: OfflineNativeVoice
+}
+
+/** A voice for the native player. */
+export type NativeVoice = OfflineNativeVoice | CloudNativeVoice
 
 export type PlayerState = 'idle' | 'loading' | 'playing' | 'paused' | 'ended'
 
@@ -66,7 +87,17 @@ export type DownloadEvent =
 export interface TtsEvents {
   onSentence: (e: { index: number }) => void
   onState: (e: { state: PlayerState; index: number }) => void
-  onError: (e: { code: 'engine' | 'system'; message: string; fellBack: boolean }) => void
+  /**
+   * `fellBack`: the player carries on with another voice (the system voice
+   * after the built-in engine failed; the cloud voice's offline fallback,
+   * with `reason`, after the server could not read).
+   */
+  onError: (e: {
+    code: 'engine' | 'system' | 'cloud'
+    reason?: string
+    message: string
+    fellBack: boolean
+  }) => void
   onQueueEnd: (e: { count: number }) => void
   onSleep: (e: { reason: 'timer' | 'chapter' }) => void
   onDownload: (e: DownloadEvent) => void

@@ -34,7 +34,12 @@ export function TtsHost({ queryClient }: { queryClient: QueryClient }) {
   }, [queryClient])
 
   useEffect(() => {
-    if (notice) ToastAndroid.show(t(`tts.notices.${notice.key}`), ToastAndroid.SHORT)
+    if (!notice) return
+    const text = t(`tts.notices.${notice.key}`, {
+      reason: notice.reason ? t(`tts.cloudReasons.${notice.reason}`) : '',
+      voice: notice.voice ? t(`tts.voices.${notice.voice}`) : '',
+    })
+    ToastAndroid.show(text, notice.reason ? ToastAndroid.LONG : ToastAndroid.SHORT)
   }, [notice, t])
 
   return <MiniBar />

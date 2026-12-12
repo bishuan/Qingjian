@@ -264,7 +264,10 @@ object TtsPlayer {
     }
   }
 
-  private val pcm: Boolean get() = fake || voice.builtIn
+  // The fake engine (E2E) stands in for the offline voices; the cloud voice
+  // still goes to the server, so an E2E run can test it against a fake
+  // speech service behind a real server.
+  private val pcm: Boolean get() = fake || voice.pcm
 
   private fun setState(s: String) {
     if (s == state) return
@@ -366,7 +369,7 @@ object TtsPlayer {
     val eng = try {
       engineFor(job.voice)
     } catch (t: Throwable) {
-      builtInFailed(job.epoch, t)
+      voiceFailed(job.epoch, t)
       return
     }
     val sa = SentenceAudio(eng.sampleRate)
@@ -390,6 +393,15 @@ object TtsPlayer {
 
   /** The engine for a voice, loading its model when it changes (seconds; not under the lock). */
   private fun engineFor(v: VoiceSpec): PcmEngine {
+    if (v.cloud) {
+      val key = v.modelKey
+      engine?.let { if (engineKey == key) return it }
+      engine?.let { synchronizedRelease(it) }
+      return CloudEngine(v, File(app.cacheDir, "tts-cloud")).also {
+        engine = it
+        engineKey = key
+      }
+    }
     if (fake) {
       engine?.takeIf { it is FakeEngine }?.let { return it }
       return FakeEngine().also {
@@ -420,18 +432,41 @@ object TtsPlayer {
     }
   }
 
-  /** The built-in engine failed: carry on with the system voice (DRD §8) and tell JS. */
-  private fun builtInFailed(e: Int, t: Throwable) {
-    Log.e(TAG, "built-in engine failed; falling back to the system voice", t)
-    val fellBack = locked {
-      if (epoch != e || !voice.builtIn) return@locked false
-      voice = VoiceSpec.SYSTEM
-      fake = false
+  /**
+   * The voice failed: the built-in engine carries on with the system voice
+   * (DRD §8); the cloud voice with its offline fallback (the built-in engine
+   * or the system voice), so listening never depends on the network. JS
+   * hears why (`reason` for the cloud voice).
+   */
+  private fun voiceFailed(e: Int, t: Throwable) {
+    val result = locked {
+      if (epoch != e || !voice.pcm) return@locked null
+      val wasCloud = voice.cloud
+      if (wasCloud) {
+        Log.w(TAG, "cloud voice failed; falling back to ${voice.fallback ?: VoiceSpec.SYSTEM}: ${t.message}")
+        voice = voice.fallback?.takeIf { !it.cloud } ?: VoiceSpec.SYSTEM
+      } else {
+        Log.e(TAG, "built-in engine failed; falling back to the system voice", t)
+        voice = VoiceSpec.SYSTEM
+        fake = false
+      }
       restartLocked()
       if (playing) resumeLocked()
-      true
+      wasCloud
+    } ?: return
+    if (result) {
+      emit(
+        "onError",
+        mapOf(
+          "code" to "cloud",
+          "reason" to ((t as? CloudException)?.reason ?: "unknown"),
+          "message" to (t.message ?: t.toString()),
+          "fellBack" to true,
+        ),
+      )
+    } else {
+      emit("onError", mapOf("code" to "engine", "message" to (t.message ?: t.toString()), "fellBack" to true))
     }
-    if (fellBack) emit("onError", mapOf("code" to "engine", "message" to (t.message ?: t.toString()), "fellBack" to true))
   }
 
   // ---- built-in engine: playback thread ----
@@ -491,7 +526,7 @@ object TtsPlayer {
       if (!write(t, chunk, e)) return
       n++
     }
-    sa.failed?.let { if (n == 0) return builtInFailed(e, it) }
+    sa.failed?.let { if (n == 0) return voiceFailed(e, it) }
     finished(e, i, sa.sampleRate)
   }
 

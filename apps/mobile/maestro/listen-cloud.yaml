@@ -1,0 +1,105 @@
+# Android E2E, part 3b — the cloud voice through the sync server, after
+# sync.yaml signed in. scripts/android-e2e.sh has set up a speech endpoint
+# on that server (PUT /api/tts/settings → scripts/fake-openai.mjs, silent
+# WAVs), so 设置 → 听书 offers 云端音色（经同步服务器）; listening then reads
+# every sentence through POST /api/tts/speak (the script checks the fake
+# service got them). files/tts/FAKE_ENGINE stands in for the offline voices
+# only: the cloud voice really goes to the server.
+appId: io.github.bishuan.qingjian
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: tab-settings
+    timeout: 60000
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-tts
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: settings-tts
+- extendedWaitUntil:
+    visible:
+      id: tts-settings
+    timeout: 10000
+# The server answered: the cloud voice can be chosen.
+- extendedWaitUntil:
+    visible:
+      id: tts-voice-cloud-desc
+      text: "由同步服务器.*"
+    timeout: 30000
+- takeScreenshot: 70-tts-cloud-offered
+- tapOn:
+    id: tts-voice-cloud
+- pressKey: back
+# Open the novel so it is the book to continue (sync.yaml opened a PDF last).
+- tapOn:
+    id: tab-shelf
+- scrollUntilVisible:
+    element:
+      id: filter-all
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: filter-novel
+- tapOn:
+    id: book-呐喊（选）
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- tapOn:
+    point: 50%,50%
+- extendedWaitUntil:
+    visible:
+      id: reader-back
+    timeout: 10000
+- tapOn:
+    id: reader-back
+- scrollUntilVisible:
+    element:
+      id: shelf-listen
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: shelf-listen
+- extendedWaitUntil:
+    visible:
+      id: listen
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 正在朗读
+    timeout: 45000
+- assertVisible:
+    id: listen-voice-value
+    text: "云端音色.*"
+# 下一句, still the cloud voice (the next sentences were fetched ahead).
+- tapOn:
+    id: listen-next
+- extendedWaitUntil:
+    visible:
+      id: listen-position
+      text: "([2-9]|[1-9][0-9]+) / [0-9]+"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 正在朗读
+    timeout: 30000
+- assertVisible:
+    id: listen-voice-value
+    text: "云端音色.*"
+- takeScreenshot: 71-listen-cloud
+- tapOn:
+    id: listen-stop
+- extendedWaitUntil:
+    notVisible:
+      id: tts-mini
+    timeout: 15000

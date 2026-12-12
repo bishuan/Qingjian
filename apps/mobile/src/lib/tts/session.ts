@@ -16,7 +16,9 @@ import { create } from 'zustand'
 import { QingjianTts, type PlayerState } from '../../../modules/qingjian-tts'
 import type { ProgressBody } from '../progress'
 import { useSettings } from '../settings'
-import { availableVoices, nativeVoice, resolveVoice, SYSTEM_VOICE, type Voice } from './catalog'
+import { availableVoices, nativeVoice, offlineVoice, SYSTEM_VOICE, type Voice } from './catalog'
+import { chooseVoice, cloudReason, type CloudReason } from './cloud'
+import { checkCloud, cloudFailed, cloudLink, cloudReady, useCloud } from './cloudState'
 import { installedPacks, refreshPacks, usePacks } from './packs'
 import { chapterEnd, nextRequest, sentencesOf, sleepDeadline, type Sentence, type SleepChoice } from './queue'
 
@@ -34,7 +36,26 @@ export interface SentenceProvider {
 }
 
 /** Messages for the user (shown as toasts by the TtsNotices component). */
-export type Notice = 'fellBack' | 'systemVoice' | 'noText' | 'unavailable' | 'bookEnd' | 'sleepDone'
+export type Notice =
+  | 'fellBack'
+  | 'systemVoice'
+  | 'noText'
+  | 'unavailable'
+  | 'bookEnd'
+  | 'sleepDone'
+  /** The cloud voice was chosen but cannot read now: reading offline instead. */
+  | 'cloudUnavailable'
+  /** The cloud voice failed while reading: carried on offline. */
+  | 'cloudFellBack'
+
+export interface NoticeState {
+  key: Notice
+  seq: number
+  /** Why the cloud voice did not read. */
+  reason?: CloudReason
+  /** The voice reading instead (its label). */
+  voice?: string
+}
 
 interface Tts {
   book: ListeningBook | null
@@ -49,7 +70,7 @@ interface Tts {
   /** The last section in the queue has no more sentences. */
   lastDone: boolean
   bookDone: boolean
-  notice: { key: Notice; seq: number } | null
+  notice: NoticeState | null
   /** A screen covers the bottom of the App (the reader's menu): no mini player. */
   miniHidden: boolean
 }
@@ -82,7 +103,8 @@ let noticeSeq = 0
 let saveProgress: ((bookId: string, body: ProgressBody) => void) | null = null
 let lastSaved = { section: -1, at: 0 }
 
-const notify = (key: Notice) => useTts.setState({ notice: { key, seq: ++noticeSeq } })
+const notify = (key: Notice, extra?: Pick<NoticeState, 'reason' | 'voice'>) =>
+  useTts.setState({ notice: { key, seq: ++noticeSeq, ...extra } })
 
 /** Where listening progress is written (the root layout passes the library). */
 export function setProgressSink(fn: typeof saveProgress): void {
@@ -101,12 +123,21 @@ export function registerProvider(p: SentenceProvider): () => void {
 /** Whether listening is available at all (the native module is linked). */
 export const ttsAvailable = (): boolean => !!native
 
-/** The voice to use now: the setting, if it can read on this phone. */
+/** The voice to use now: the setting, if it can read on this phone (and the cloud voice, on the server). */
 export function currentVoice(): Voice {
   if (native) refreshPacks()
   const { engine } = usePacks.getState()
-  return resolveVoice(useSettings.getState().tts.voice, installedPacks(), engine)
+  return chooseVoice(useSettings.getState().tts.voice, installedPacks(), engine, useCloud.getState().status)
+    .voice
 }
+
+/** The offline voice the cloud voice falls back to. */
+function fallbackVoice(): Voice {
+  return offlineVoice(installedPacks(), usePacks.getState().engine)
+}
+
+/** What the native player needs for a voice (the cloud voice with its link and fallback). */
+const toNative = (v: Voice) => nativeVoice(v, cloudLink(), fallbackVoice())
 
 /**
  * Starts listening to a book from a position: the sentence holding `from`
@@ -130,7 +161,11 @@ export async function startListening(
   }
   refreshPacks()
   const items = sentencesOf(batch)
-  const voice = currentVoice()
+  const choice = useSettings.getState().tts.voice
+  // The cloud voice: ask the server first (no request without a sync server).
+  const cloud = choice === 'cloud' ? await checkCloud() : useCloud.getState().status
+  const { voice, unavailable } = chooseVoice(choice, installedPacks(), usePacks.getState().engine, cloud)
+  if (unavailable) notify('cloudUnavailable', { reason: unavailable, voice: voice.label })
   const speed = useSettings.getState().tts.speed
   useTts.setState({
     ...IDLE,
@@ -145,7 +180,7 @@ export async function startListening(
   native.start(
     items.map((s) => s.text),
     0,
-    { voice: nativeVoice(voice), speed, title: book.title, chapter: items[0]!.chapter, cover: book.cover },
+    { voice: toNative(voice), speed, title: book.title, chapter: items[0]!.chapter, cover: book.cover },
   )
   void feed()
   return true
@@ -245,13 +280,13 @@ export function setSpeed(speed: number): void {
 export function setVoice(v: Voice, keep = true): void {
   useTts.setState({ voice: v })
   if (keep) useSettings.getState().setTts({ voice: v.id })
-  native?.setVoice(nativeVoice(v))
+  native?.setVoice(toNative(v))
 }
 
-/** The voices to choose from now. */
+/** The voices to choose from now (the cloud voice while the sync server can read). */
 export function voices(): Voice[] {
   const { engine } = usePacks.getState()
-  return availableVoices(installedPacks(), engine)
+  return availableVoices(installedPacks(), engine, cloudReady())
 }
 
 export function setSleep(choice: SleepChoice): void {
@@ -304,6 +339,16 @@ if (native) {
     notify('sleepDone')
   })
   native.addListener('onError', (e) => {
+    if (e.code === 'cloud') {
+      // The server could not read: the player carries on with the offline fallback.
+      const reason = cloudReason(e.reason)
+      console.warn(`[tts] cloud voice: ${reason} (${e.message}); reading offline`)
+      cloudFailed(reason)
+      const voice = fallbackVoice()
+      useTts.setState({ voice })
+      notify('cloudFellBack', { reason, voice: voice.label })
+      return
+    }
     console.warn(`[tts] ${e.code}: ${e.message}${e.fellBack ? ' (now the system voice)' : ''}`)
     if (e.fellBack) {
       useTts.setState({ voice: SYSTEM_VOICE })

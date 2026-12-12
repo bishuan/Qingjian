@@ -1,0 +1,44 @@
+# Android E2E, part 3c — the cloud voice fails, listening goes on offline.
+# scripts/android-e2e.sh switched the server's voice to "broken" (the fake
+# speech service answers 200 with bytes no player can decode): the App sees
+# the new settings when listening starts, the first sentence cannot be
+# played, and the player carries on with the offline voice (here the system
+# voice, read by the stand-in engine) instead of stopping.
+appId: io.github.bishuan.qingjian
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: tab-shelf
+    timeout: 60000
+- tapOn:
+    id: tab-shelf
+- scrollUntilVisible:
+    element:
+      id: shelf-listen
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: shelf-listen
+- extendedWaitUntil:
+    visible:
+      id: listen
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: listen-voice-value
+      text: 系统语音
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 正在朗读
+    timeout: 30000
+- takeScreenshot: 72-listen-cloud-fallback
+- tapOn:
+    id: listen-stop
+- extendedWaitUntil:
+    notVisible:
+      id: tts-mini
+    timeout: 15000

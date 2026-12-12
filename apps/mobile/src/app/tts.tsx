@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon } from '../components/Icon'
 import { Button, Field, Glass, Segmented } from '../components/ui'
 import {
+  CLOUD_VOICE,
   DEFAULT_MIRROR,
   PACKS,
   PACK_VOICES,
@@ -21,6 +22,7 @@ import {
   refreshPacks,
   usePacks,
 } from '../lib/tts/packs'
+import { checkCloud, useCloud } from '../lib/tts/cloudState'
 import { SPEEDS, speedLabel } from '../lib/tts/queue'
 import { setVoice, useTts } from '../lib/tts/session'
 import { useSettings } from '../lib/settings'
@@ -29,7 +31,9 @@ import { type, usePalette } from '../theme'
 /**
  * 设置 → 听书: the default voice, the voice packs of the built-in engine
  * (size, licence, download / progress / retry / delete; nothing ships in the
- * APK) and where they are downloaded from.
+ * APK) and where they are downloaded from. The cloud voice of the sync
+ * server is listed too, and can be chosen only while that server (connected
+ * and signed in under 设置 → 同步) has a speech endpoint set up.
  */
 export default function TtsSettingsScreen() {
   const { t } = useTranslation()
@@ -41,23 +45,40 @@ export default function TtsSettingsScreen() {
   const status = usePacks((s) => s.status)
   const [mirror, setMirror] = useState(prefs.mirror)
   const [mirrorError, setMirrorError] = useState('')
+  const cloud = useCloud((s) => s.status)
+  const cloudChecking = useCloud((s) => s.checking)
   useEffect(refreshPacks, [])
+  useEffect(() => {
+    void checkCloud()
+  }, [])
 
   const installed = installedPacks({ status })
+  const cloudDesc =
+    cloud.state === 'ready'
+      ? t('tts.voices.cloudDesc')
+      : cloudChecking || cloud.state === 'unknown'
+        ? t('tts.cloudChecking')
+        : cloud.reason === 'noServer'
+          ? t('tts.cloudNeedsServer')
+          : t('tts.cloudOff', { reason: t(`tts.cloudReasons.${cloud.reason}`) })
   const choices = [
-    { id: 'auto', label: 'auto', desc: t('tts.voices.autoDesc') },
-    { id: SYSTEM_VOICE.id, label: SYSTEM_VOICE.label, desc: t('tts.voices.systemDesc') },
+    { id: 'auto', label: 'auto', desc: t('tts.voices.autoDesc'), disabled: false },
+    { id: SYSTEM_VOICE.id, label: SYSTEM_VOICE.label, desc: t('tts.voices.systemDesc'), disabled: false },
     ...(engine ? PACK_VOICES.filter((v) => v.pack && installed.has(v.pack)) : []).map((v) => ({
       id: v.id,
       label: v.label,
       desc: t(`tts.packs.${PACKS.find((x) => x.id === v.pack)!.tier}`),
+      disabled: false,
     })),
+    { id: CLOUD_VOICE.id, label: CLOUD_VOICE.label, desc: cloudDesc, disabled: cloud.state !== 'ready' },
   ]
   const choose = (id: string) => {
     setTts({ voice: id })
     // Listening now: switch to it right away.
     const live = useTts.getState()
-    const v = PACK_VOICES.find((x) => x.id === id) ?? (id === 'system' ? SYSTEM_VOICE : null)
+    const v =
+      PACK_VOICES.find((x) => x.id === id) ??
+      (id === 'system' ? SYSTEM_VOICE : id === 'cloud' ? CLOUD_VOICE : null)
     if (live.book && v) setVoice(v)
   }
   const saveMirror = () => {
@@ -84,7 +105,8 @@ export default function TtsSettingsScreen() {
               key={c.id}
               testID={`tts-voice-${c.id}`}
               accessibilityRole="button"
-              accessibilityState={{ selected: on }}
+              accessibilityState={{ selected: on, disabled: c.disabled }}
+              disabled={c.disabled}
               onPress={() => choose(c.id)}
               style={({ pressed }) => [
                 styles.row,
@@ -97,11 +119,19 @@ export default function TtsSettingsScreen() {
             >
               <View style={{ flex: 1 }}>
                 <Text
-                  style={[type.body, { color: on ? p.primaryText : p.text1, fontWeight: on ? '600' : '400' }]}
+                  style={[
+                    type.body,
+                    {
+                      color: on ? p.primaryText : c.disabled ? p.text3 : p.text1,
+                      fontWeight: on ? '600' : '400',
+                    },
+                  ]}
                 >
                   {t(`tts.voices.${c.label}`)}
                 </Text>
-                <Text style={[type.caption, { color: p.text2 }]}>{c.desc}</Text>
+                <Text style={[type.caption, { color: p.text2 }]} testID={`tts-voice-${c.id}-desc`}>
+                  {c.desc}
+                </Text>
               </View>
               {on ? <Icon name="check" size={20} color={p.primaryText} /> : null}
             </Pressable>

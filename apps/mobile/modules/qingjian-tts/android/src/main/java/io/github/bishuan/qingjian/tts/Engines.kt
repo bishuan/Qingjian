@@ -12,7 +12,11 @@ import java.io.File
 /**
  * A voice to read with. `system` is Android's own TextToSpeech (offline, no
  * download); `sherpa` is the built-in sherpa-onnx engine over a voice pack
- * unpacked in the App's files (`dir`), its model files named relative to it.
+ * unpacked in the App's files (`dir`), its model files named relative to it;
+ * `cloud` is the speech endpoint configured on the user's sync server
+ * (`server`, signed in with the sync login's `token`; `tag` changes when the
+ * server's settings do), read through CloudEngine, with `fallback` the
+ * offline voice it hands over to when the server cannot read.
  */
 data class VoiceSpec(
   val engine: String,
@@ -24,11 +28,23 @@ data class VoiceSpec(
   val voices: String = "",
   val ruleFsts: String = "",
   val sid: Int = 0,
+  val server: String = "",
+  val token: String = "",
+  val tag: String = "",
+  val fallback: VoiceSpec? = null,
 ) {
   val builtIn: Boolean get() = engine == "sherpa"
 
+  val cloud: Boolean get() = engine == "cloud"
+
+  /** Voices the player plays as PCM through its AudioTrack (not TextToSpeech). */
+  val pcm: Boolean get() = builtIn || cloud
+
   /** Voices sharing one loaded model differ only in `sid`. */
-  val modelKey: String get() = "$kind|$dir|$model"
+  val modelKey: String get() = if (cloud) "cloud|$server|$tag|${token.hashCode()}" else "$kind|$dir|$model"
+
+  // Never print the sync token.
+  override fun toString(): String = if (cloud) "VoiceSpec(cloud, $server)" else "VoiceSpec($engine, $kind, $dir, $sid)"
 
   companion object {
     val SYSTEM = VoiceSpec(engine = "system")

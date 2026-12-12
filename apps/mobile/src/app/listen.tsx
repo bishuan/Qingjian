@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon'
 import { Sheet } from '../components/Sheet'
 import { Glass, Segmented } from '../components/ui'
 import { useBook } from '../lib/queries'
+import { checkCloud, useCloud } from '../lib/tts/cloudState'
 import {
   chapterProgress,
   SLEEP_CHOICES,
@@ -60,6 +61,12 @@ export default function ListenScreen() {
   const [sheet, setSheet] = useState<null | 'voice' | 'timer'>(null)
   const [now, setNow] = useState(Date.now())
 
+  // Whether the sync server's cloud voice can read (no request without a
+  // server); subscribing re-renders the voice list when that changes.
+  useCloud((s) => s.status.state)
+  useEffect(() => {
+    void checkCloud()
+  }, [])
   // The session ended (closed from the notification): nothing to show.
   useEffect(() => {
     if (!book && router.canGoBack()) router.back()
