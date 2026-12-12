@@ -157,7 +157,15 @@ Windows / macOS / Linux 桌面应用（[Wails v3](https://wails.io)），界面�
 | `QJ_TTS_CACHE_SIZE` | `512MB` | 听书云端音色的音频缓存上限（`<缓存目录>/tts`，最久没用的先删），`0` 关闭缓存 |
 | `QJ_SECRET_KEY` | 空 | 加密 AI / 听书 API Key 的主密钥（32 字节的 base64，`openssl rand -base64 32`）；留空时首次启动在数据目录生成 `secret.key`（权限 0600），请随数据目录一起备份 |
 
-HTTPS 建议交给反向代理，见 [`deploy/Caddyfile.example`](deploy/Caddyfile.example) 与 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)。
+HTTPS 建议交给反向代理，见 [`deploy/Caddyfile.example`](deploy/Caddyfile.example) 与 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)。实时同步走 `GET /api/sync/events`（Server-Sent Events，长连接）：示例里为它关掉了缓冲与压缩（nginx `proxy_buffering off`、`proxy_read_timeout 1h`；Caddy `flush_interval -1`、不 `encode`）。服务端自己也会发 `X-Accel-Buffering: no`、`Cache-Control: no-cache` 并每 25 秒发一次心跳；其他代理请同样关闭对这个路径的缓冲，空闲超时大于 25 秒即可。
+
+### 同步
+
+服务端是各端数据的汇合点：手机 App 的本地库（离线可用）和 Web / 桌面端经 `GET /api/sync/pull`、`POST /api/sync/push` 同步阅读进度、书签、划线笔记和灵感，书库里书的增删也会通知到各端。
+
+- **实时**：某台设备改了数据，服务端经 `GET /api/sync/events` 通知该账号所有在线的设备（只通知「有新游标」，设备再来拉取）。Web 页面自动刷新；Android App 在前台时保持连接，收到通知约 0.3 秒后拉取，本地改动约 1.5 秒后推送（翻页 4 秒），在后台或离线时断开，回到前台立即同步一次。
+- **阅读位置**：别的设备读到更后面时，正在读的页面不会被跳走，只提示「另一台设备读到 X，跳转？」。
+- **冲突**：每条记录按混合逻辑时钟（HLC）比较，后写者胜；同一条笔记 / 灵感的文字在两端都改过时，较新的留在原处，较旧的另存为一条「冲突副本」（笔记带 `冲突副本` 标签，灵感以「【冲突副本】」开头），不丢内容。删除以墓碑记录，比删除更晚的修改会让它恢复；墓碑保留 90 天。
 
 ## 开发
 

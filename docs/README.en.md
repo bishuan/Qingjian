@@ -157,7 +157,15 @@ Environment variables win over `<data dir>/config.yaml` (`/data/config.yaml` in 
 | `QJ_TTS_CACHE_SIZE` | `512MB` | Size cap of the cloud-voice audio cache for listening (`<cache dir>/tts`, least recently used first out); `0` disables it |
 | `QJ_SECRET_KEY` | empty | Master key that encrypts AI and listening API keys (32 bytes in base64, `openssl rand -base64 32`); when empty, `secret.key` (mode 0600) is generated in the data directory on first start — back it up with the data directory |
 
-Put HTTPS in a reverse proxy: [`deploy/Caddyfile.example`](../deploy/Caddyfile.example), [`deploy/nginx.conf.example`](../deploy/nginx.conf.example).
+Put HTTPS in a reverse proxy: [`deploy/Caddyfile.example`](../deploy/Caddyfile.example), [`deploy/nginx.conf.example`](../deploy/nginx.conf.example). Live sync uses `GET /api/sync/events` (Server-Sent Events, a long-lived connection): the examples turn buffering and compression off for it (nginx `proxy_buffering off`, `proxy_read_timeout 1h`; Caddy `flush_interval -1`, no `encode`). The server itself sends `X-Accel-Buffering: no` and `Cache-Control: no-cache` and a heartbeat every 25 s; with another proxy, disable buffering for that path and keep its idle timeout above 25 s.
+
+### Sync
+
+The server is where every client's data meets: the Android App's local library (works offline) and the Web / desktop clients sync reading progress, bookmarks, highlights, notes and ideas through `GET /api/sync/pull` and `POST /api/sync/push`; books added to or removed from a library are announced too.
+
+- **Live**: when one device changes something, the server tells every online device of that account over `GET /api/sync/events` (only "there is a newer cursor"; the device then pulls). Web pages refresh by themselves; the Android App keeps the connection while it is in the foreground, pulls about 0.3 s after a notification and pushes about 1.5 s after a local change (4 s for page turns), disconnects in the background or offline, and syncs once when it comes back.
+- **Reading position**: when another device is further on, the page you are reading does not move; you are asked "Another device is at X. Jump there?".
+- **Conflicts**: each record is compared on a hybrid logical clock (HLC), last writer wins; when the text of the same note or idea was edited on both sides, the newer text stays and the older one is kept as a separate conflict copy (a note tagged `冲突副本`, an idea starting with 【冲突副本】), so nothing is lost. Deletes are tombstones; an edit made after a delete brings the record back; tombstones are kept for 90 days.
 
 ## Development
 
