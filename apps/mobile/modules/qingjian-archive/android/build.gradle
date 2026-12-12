@@ -75,7 +75,9 @@ if (!aar.isFile() || !stamp.isFile() || stamp.text.trim() != want) {
   def bin = new File(layout.buildDirectory.get().asFile, 'gomobile-bin')
   bin.mkdirs()
   repoDir.mkdirs()
-  def env = [PATH: "${bin.path}${File.pathSeparator}${System.getenv('PATH')}".toString()]
+  // GOWORK=off: bind this module on its own (its replace directive), not
+  // through the repository's go.work.
+  def env = [PATH: "${bin.path}${File.pathSeparator}${System.getenv('PATH')}".toString(), GOWORK: 'off']
   def sdk = sdkDir()
   if (sdk) env.ANDROID_HOME = sdk.toString()
   run([go, 'build', '-o', bin.path + File.separator, 'golang.org/x/mobile/cmd/gomobile', 'golang.org/x/mobile/cmd/gobind'], goDir, env)

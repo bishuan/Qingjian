@@ -6,7 +6,7 @@ EMBED_DIR := server/internal/webui/dist
 BIN := bin/qingjian
 IMAGE ?= ghcr.io/bishuan/qingjian
 
-.PHONY: help deps dev web server build test test-go test-web lint lint-go lint-web sqlc openapi examples docker up down run e2e e2e-import e2e-fixtures clean
+.PHONY: help deps dev web server build test test-go test-web test-desktop lint lint-go lint-web lint-desktop sqlc openapi examples docker up down run e2e e2e-import e2e-fixtures desktop desktop-run desktop-package e2e-desktop clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
@@ -28,7 +28,22 @@ server: ## Build the single binary (embeds whatever is in the embed directory)
 
 build: web server ## Build Web UI + single binary into bin/qingjian
 
-test: test-go test-web ## Run all unit tests
+DESKTOP_BIN := apps/desktop/bin/qingjian-desktop
+
+desktop: web ## Build the desktop app (Wails v3; Linux needs libgtk-4-dev libwebkitgtk-6.0-dev) into apps/desktop/bin
+	cd apps/desktop && CGO_ENABLED=1 CGO_CFLAGS="-O2 -Wno-deprecated-declarations" go build -trimpath -ldflags "$(LDFLAGS)" -o $(CURDIR)/$(DESKTOP_BIN) .
+
+desktop-run: desktop ## Build and open the desktop app with a throwaway data directory (./data-desktop)
+	./$(DESKTOP_BIN) --data ./data-desktop
+
+desktop-package: web ## Package the desktop app for this OS into apps/desktop/dist (tar.gz / zip / .app zip)
+	apps/desktop/scripts/package.sh
+
+e2e-desktop: ## Desktop smoke test: Playwright on the headless desktop server, then the real window under Xvfb (output in screenshots/m4-desktop)
+	python3 e2e/desktop.py --bin $(DESKTOP_BIN) --out screenshots/m4-desktop --trace
+	xvfb-run -a -s "-screen 0 1440x960x24" dbus-run-session apps/desktop/scripts/gui-smoke.sh $(DESKTOP_BIN) screenshots/m4-desktop
+
+test: test-go test-web test-desktop ## Run all unit tests
 
 test-go:
 	cd server && { go test -race ./... 2>/dev/null || go test ./...; }
@@ -36,10 +51,16 @@ test-go:
 test-web:
 	pnpm test
 
+test-desktop:
+	cd apps/desktop && go test ./internal/...
+
 lint: lint-go lint-web ## Run linters
 
 lint-go:
 	cd server && golangci-lint run ./...
+
+lint-desktop:
+	cd apps/desktop && golangci-lint run --config ../../server/.golangci.yml ./...
 
 lint-web:
 	pnpm lint
@@ -75,5 +96,5 @@ down: ## Stop the docker compose stack
 	docker compose -f deploy/docker-compose.yml down
 
 clean:
-	rm -rf bin apps/web/dist packages/*/dist .turbo
+	rm -rf bin apps/web/dist packages/*/dist .turbo apps/desktop/bin apps/desktop/dist
 	find $(EMBED_DIR) -mindepth 1 ! -name .gitkeep -delete

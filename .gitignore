@@ -14,18 +14,19 @@ bin/
 coverage/
 .eslintcache
 
-# go: stray binaries from `go build` in server/, test/profile output,
-# local workspace files (server/ is a standalone module)
+# go: stray binaries from `go build` in server/, test/profile output.
+# go.work (server, apps/desktop, the Android archive module) is committed.
 /server/qingjian
 /server/cmd/qingjian/qingjian
+/apps/desktop/qingjian-desktop
+/apps/desktop/rsrc_windows_*.syso
 *.test
 *.out
 *.prof
-go.work
-go.work.sum
 
 # runtime data
 /data/
+/data-desktop/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal

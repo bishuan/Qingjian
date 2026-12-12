@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleName</key><string>Qingjian</string>
+  <key>CFBundleDisplayName</key><string>青简</string>
+  <key>CFBundleExecutable</key><string>qingjian-desktop</string>
+  <key>CFBundleIdentifier</key><string>io.github.bishuan.qingjian.desktop</string>
+  <key>CFBundleIconFile</key><string>icon</string>
+  <key>CFBundleShortVersionString</key><string>@SHORT_VERSION@</string>
+  <key>CFBundleVersion</key><string>@SHORT_VERSION@</string>
+  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.books</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>GPL-3.0-only</string>
+  <!-- The window loads the embedded server on http://127.0.0.1. -->
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>EPUB</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>org.idpf.epub-container</string><string>org.idpf.epub-folder</string></array>
+      <key>CFBundleTypeExtensions</key><array><string>epub</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Comic book archive</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>cbz</string><string>cbr</string><string>cb7</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>E-book</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>mobi</string><string>azw3</string><string>fb2</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>PDF or text</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>com.adobe.pdf</string><string>public.plain-text</string></array>
+      <key>CFBundleTypeExtensions</key><array><string>pdf</string><string>txt</string></array>
+    </dict>
+  </array>
+</dict>
+</plist>

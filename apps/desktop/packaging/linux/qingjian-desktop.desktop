@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=青简
+Name[en]=Qingjian
+GenericName=Reader
+GenericName[zh_CN]=阅读器
+Comment=小说与漫画阅读器
+Comment[en]=Reader for novels and comics
+Exec=qingjian-desktop %F
+Icon=qingjian
+Terminal=false
+Categories=Office;Viewer;Literature;
+MimeType=application/epub+zip;application/vnd.comicbook+zip;application/x-cbz;application/vnd.comicbook-rar;application/x-cbr;application/x-cb7;application/pdf;text/plain;application/x-mobipocket-ebook;application/x-fictionbook+xml;
+StartupWMClass=qingjian-desktop
+Keywords=ebook;epub;comic;manga;cbz;novel;

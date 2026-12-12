@@ -1,0 +1,11 @@
+// Go workspace: the server, the desktop app (which embeds server/pkg/engine)
+// and the Android CBR/CB7 module. Each module still builds on its own
+// (GOWORK=off, replace directives): Docker builds server/ alone, CI checks
+// server/ with GOWORK=off and gomobile binds the Android module the same way.
+go 1.27.5
+
+use (
+	./apps/desktop
+	./apps/mobile/modules/qingjian-archive/go
+	./server
+)
