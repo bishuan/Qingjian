@@ -7,7 +7,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./formats": "./src/formats/index.ts"
+    "./formats": "./src/formats/index.ts",
+    "./tts": "./src/tts/index.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

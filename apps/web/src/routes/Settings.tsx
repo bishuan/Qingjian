@@ -11,10 +11,11 @@ import { ApiError, api, errorMessage, unwrap } from '../lib/api'
 import { relativeTime } from '../lib/format'
 import { keys, setupQuery, useInvalidateShelf, useLibraries, useUploadSettings } from '../lib/queries'
 import { aiKeys, useDeleteAiSettings, useAiSettings, useSaveAiSettings, testAi } from '../lib/ai'
+import { TtsSettings } from '../components/listen/TtsSettings'
 import { useSettings, useUI, type ComicBg, type ComicFit } from '../lib/store'
 import s from './Settings.module.css'
 
-export type SettingsTab = 'libraries' | 'appearance' | 'comic' | 'ai' | 'account'
+export type SettingsTab = 'libraries' | 'appearance' | 'comic' | 'ai' | 'tts' | 'account'
 
 const settingsApi = getRouteApi('/auth/shell/settings')
 const authApi = getRouteApi('/auth')
@@ -24,6 +25,7 @@ const CATS: { k: SettingsTab; icon: string; color: string; label: string }[] = [
   { k: 'appearance', icon: 'type', color: '#C99545', label: 'settings.appearance' },
   { k: 'comic', icon: 'image', color: '#C46A4E', label: 'settings.comic' },
   { k: 'ai', icon: 'sparkles', color: '#6F8FC4', label: 'settings.ai' },
+  { k: 'tts', icon: 'headphones', color: '#5A9E96', label: 'settings.tts' },
   { k: 'account', icon: 'user', color: '#6C86B8', label: 'settings.account' },
 ]
 
@@ -56,6 +58,7 @@ export function SettingsPage() {
           {tab === 'appearance' ? <Appearance /> : null}
           {tab === 'comic' ? <ComicSettings /> : null}
           {tab === 'ai' ? <AiSettings /> : null}
+          {tab === 'tts' ? <TtsSettings /> : null}
           {tab === 'account' ? <Account /> : null}
         </div>
       </div>

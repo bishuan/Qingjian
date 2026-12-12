@@ -10,7 +10,7 @@ date: 2026-12-11
 | 项目 | 内容 |
 |---|---|
 | 文档类型 | 技术方案（架构与选型） |
-| 版本 / 日期 | v1.5 · 2026-12-11 |
+| 版本 / 日期 | v1.6 · 2026-12-12 |
 | 对应文档 | 青简-PRD v1.3、青简-DRD v1.2、UI 设计规范 v1.0 |
 | 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
 | 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
@@ -20,6 +20,7 @@ date: 2026-12-11
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.6 | 2026-12-12 | M3 第二阶段（第 10 章）：Web 听书（Web Speech API，复用 `Reader.ttsBatch()` / `speak()` 高亮翻页，队列规则移到 `@qingjian/core/tts` 与 App 共用）；服务端 tts 模块代理 OpenAI 兼容 `/audio/speech`（Key 用 secret.key 加密、按句磁盘 LRU 缓存、限流），`POST /api/tts/speak`；tts_providers 表；云端失败自动回退系统语音 |
 | v1.5 | 2026-12-11 | M2 AI 助读（文本）在 Web 与 Android 交付（第 9 章）：提示词与流式解析放进 `packages/core/src/ai`，两端共用；Web 经服务端 AI 代理（Key 用 AES-256-GCM 加密、按用户限流、SSE、缓存、测试连接）；Android 独立 App 在手机上保存配置（Key 在 expo-secure-store）并直接流式请求用户的接口，不依赖服务端；ai_providers / ai_cache 表（7.3） |
 | v1.4 | 2026-12-10 | Android App 改为独立应用（6.4）：打开即书架，书在手机上导入（`@qingjian/core/formats` 在设备上解析 EPUB / TXT / PDF / MOBI / AZW3 / FB2 / CBZ），本地库 expo-sqlite，阅读页作为 Android 资源从 `file:///android_asset` 离线加载；服务端只用于「设置 → 同步（可选）」；阅读页在 file:// 受限时自动退回桥接传书与 srcdoc 框架；Maestro 在飞行模式下走查，最后单独测试同步 |
 | v1.3 | 2026-12-10 | M2 划线 / 笔记 / 灵感（不含 AI 助读）在 Web 与 Android 交付：annotations / ideas 表与接口、Markdown 导出、阅读引擎的选区 / 高亮 / 闪烁接口、App 阅读页协议扩展（7.4） |
@@ -172,7 +173,7 @@ qingjian/
 | notes | 划线、笔记、灵感、标签、导出 Markdown |
 | sync | 增量同步接口、变更游标、墓碑记录 |
 | ai | 服务商配置、提示词模板、SSE 流式代理、漫画翻译任务与结果缓存 |
-| tts | 服务商适配、分句合成、音频缓存 |
+| tts | OpenAI 兼容 `/audio/speech` 代理、按句合成、音频磁盘缓存（LRU）、加密保存 Key |
 | jobs | 扫描、缩略图、OCR、批量翻译等后台任务；可重试，可看进度 |
 | opds | OPDS 1.2 / 2.0 目录，兼容 KOReader 等第三方阅读器 |
 | admin | 用户管理、系统设置、存储占用、日志 |
@@ -198,6 +199,7 @@ qingjian/
 | reading_sessions | user_id, book_id, started_at, seconds |
 | ai_providers | id, user_id（唯一）, base_url, model, api_key_enc（`v1:` + AES-256-GCM，绑定 user_id）, key_last4, vision_model（M5）, updated_at |
 | ai_cache | key（sha256：用户 + 接口地址 + 模型 + 完整消息）, result, created_at（30 天后清理） |
+| tts_providers | id, user_id（唯一）, base_url, model, voice, api_key_enc（同 ai_providers）, key_last4, updated_at（迁移 00006；音频缓存在文件里，见第 10 章） |
 | comic_translations | book_id, page, lang, bubbles_json, model |
 | changes | seq, user_id, entity, entity_id, op, at |
 | jobs | id, kind, payload, status, progress, error, attempts |
@@ -265,13 +267,13 @@ qingjian/
 
 # 10. TTS 方案
 
-听书分两个阶段交付。**第一阶段（Android App，完全离线）已实现**；云端音色和 Web 听书留到第二阶段。
+听书分两个阶段交付，**都已实现**：第一阶段是 Android App 的完全离线听书；第二阶段是 Web 听书（浏览器自带语音）和服务端的云端音色代理。
 
-| 来源 | 第一阶段（Android） | 第二阶段（规划） |
+| 来源 | 第一阶段（Android） | 第二阶段（Web 与服务端） |
 |---|---|---|
-| 系统语音（离线） | Android `TextToSpeech`，默认音色，无需下载 | Web / 桌面：Web Speech API |
+| 系统语音（离线） | Android `TextToSpeech`，默认音色，无需下载 | Web：Web Speech API（`speechSynthesis`），浏览器 / 系统自带的语音，默认 |
 | 内置离线引擎 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v2.0.4（Apache-2.0，官方 AAR，onnxruntime 静态链接版，构建时按固定 URL 下载并校验 SHA-256），只打 arm64-v8a 与 x86_64；32 位 ARM 手机用系统语音 | — |
-| 云端音色 | — | 服务端 tts 模块对接 OpenAI 兼容 TTS（再考虑 Azure 等）；按句合成并缓存，App 与 Web 共用 |
+| 云端音色 | —（App 仍只用本机引擎，保证完全离线） | 服务端 `internal/tts` 代理用户的 OpenAI 兼容 `POST {base}/audio/speech`，按句合成、磁盘缓存；Web 可选 |
 
 **音色包**（按需下载，不进 APK）：都来自 k2-fsa/sherpa-onnx 的 `tts-models` 发布，大小、校验和与许可证按归档本身核对（2026-12）。
 
@@ -287,7 +289,17 @@ qingjian/
 - 播放（`modules/qingjian-tts`，Kotlin Expo 模块）：内置引擎把 PCM 写进 AudioTrack，当前句之外预合成后 3 句；系统语音走 `TextToSpeech`。MediaSession + 前台服务（`mediaPlayback`）负责后台、锁屏和通知控制；语速 0.8×–2.0×；定时 15 / 30 / 60 分钟或「本章结束」。
 - 界面：播放页（封面、整句卡片、本章进度波形、上一句 / 播放 / 下一句、语速、音色、定时）、App 底部迷你播放条、「设置 → 听书」（默认音色、语速、音色包下载 / 删除、下载地址）。听到的位置写回阅读进度。
 - 测试：Vitest 覆盖队列、续取、本章结束、定时、音色选择与镜像地址；JUnit 覆盖预合成与停止规则（CI 跑 `:qingjian-tts:testReleaseUnitTest`）；Maestro `listen.yaml` 在模拟器上用替身引擎（`files/tts/FAKE_ENGINE`，静音 PCM，走同一条 AudioTrack 路径）跑完书架「听书」→ 播放 → 正文高亮 → 下一句 → 迷你播放条 → 暂停，CI 不下载任何音色包。
-- 第二阶段：Web 听书（Web Speech API，复用 `Reader.ttsBatch()` / 高亮），服务端 OpenAI 兼容 TTS 代理与按句缓存，App 可选用云端音色。
+
+**第二阶段：Web 听书与云端音色**
+
+- 共用规则：队列规则（`LOW_WATER` 续取、本章结束、定时、语速档位）从 App 移到 `packages/core/src/tts`（`@qingjian/core/tts`，不依赖阅读引擎，用结构类型 `TTSBatchLike`），App 的 `src/lib/tts/queue.ts` 只做 re-export。
+- Web 播放（`apps/web/src/lib/listen`）：`session.ts` 向 `Reader.ttsBatch()` 按节取句，`Reader.speak(cfi)` 高亮当前句并翻到该页，听到的句子（暂停、换节、读完时，其余每 15 秒最多一次）以 `readSeconds: 0` 写回阅读进度。入口：阅读页顶栏「听书」（有选区时从选区开始）和书架继续阅读卡片的「听书」（`/read/:id?listen=1`）；播放条替换阅读页底栏：上一句 / 播放暂停 / 下一句、当前句与本章进度、语速（点按循环 0.8×–2.0×）、音色、定时（15 / 30 / 60 分钟或本章结束）、关闭听书。PDF 不能听书。
+- Web Speech 的坑（`engines.ts` / `speech.ts`）：Chrome 的语音列表异步加载，先 `getVoices()`，为空时等 `voiceschanged`（最多 1.5 秒）；网络语音一段话超过约 15 秒会被截断，所以每句再按标点切成 ≤ 80 字（网络语音 ≤ 40 字）的多个 utterance，并在播放中每 10 秒 `pause()`/`resume()` 一次保活；utterance 对象保留引用，防止被回收后不触发 `end`；`cancel()` 后部分浏览器不触发事件，由引擎自己结束等待。语速只能从下一个 utterance 生效，改语速时重读当前句。音色按书的语言排序（同地区 > 同语言，默认 > 本地 > 名称），保存的音色不再可用时自动选最合适的。
+- 云端音色（服务端 `internal/tts` + `internal/api/tts.go`）：每个用户一份配置（`tts_providers`：接口地址、模型、音色、加密的 Key），Key 与 AI 助读一样用 `secret.key` 主密钥 AES-256-GCM 加密、绑定用户 id，接口只返回后四位；Key 留空且接口地址与 AI 助读相同时直接沿用 AI 的 Key。`POST /api/tts/speak {text, voice?, speed?}` 返回音频（上游给什么 `audio/*` 就转什么，默认请求 mp3），`X-TTS-Cache: hit|miss`；失败时返回 problem details，`detail` 是与 AI 助读相同的原因（not_configured 409、rate 429、timeout 504，其余 502）。`/api/tts/settings`（GET / PUT / DELETE）、`/api/tts/test`（读一句短语，失败返回 `ok: false` 与原因）。
+- 缓存：键是 sha256（规范化后的接口地址、模型、音色、语速、格式、文本），不含 Key，同一句在不同用户、不同设备间复用；音频存在 `<cache dir>/tts/<key>`（首行 Content-Type），命中时更新 mtime，总量超过 `tts_cache_size`（`QJ_TTS_CACHE_SIZE`，默认 512 MB，0 关闭）时按 mtime 从旧到新删到 90%；启动时重新统计大小并清理写到一半的临时文件。只有未命中的请求计入每用户限流（90 次 / 分钟，突发 30）。Web 端始终请求 1.0× 的音频，用 `<audio>.playbackRate`（保持音高）调语速，所以一段缓存服务所有语速；播放当前句时预取后两句。
+- 回退：云端请求或播放失败（Key 无效、额度、网络、无法解码的音频等）时提示原因，本次改用系统语音从当前句继续；「设置 → 听书」可选系统语音 / 云端音色、系统语音与默认语速（存在浏览器里），配置云端接口并「测试」「试听」。
+- App 与云端音色：App 必须完全离线可用，本阶段不接云端音色（可选项未做）；以后若做，只能在已配置同步服务器时作为额外音色，离线时回退本机引擎。
+- 测试：Go 单测覆盖代理（请求体、Content-Type、错误原因映射）、缓存命中 / 淘汰 / 重开、设置的加密保存与 AI Key 复用（`pkg/engine/tts_test.go`）；Vitest 覆盖切句、音色排序与异步语音列表、播放会话（顺读跨节、暂停续读、上一句 / 下一句、改语速、本章结束、定时、云端失败回退）；Playwright `e2e/listen.py` 给页面注入替身 `speechSynthesis`（语音延迟到达），用 `scripts/fake-openai.mjs` 的 `/audio/speech`（静音 WAV）走完系统语音与云端音色两条路径和回退。
 
 # 11. 部署
 
@@ -346,7 +358,7 @@ docker run -d -p 8080:8080 \
 |---|---|---|
 | M1 · 能读 | 书库扫描、元数据、文件服务、认证 | Web 书架与阅读、漫画三种模式、本地进度 |
 | M2 · 读懂（已交付） | 笔记 / 灵感 API、AI 代理（文本） | AI 助读、划线、笔记、灵感、导出（Web 与 Android） |
-| M3 · 能听 | TTS 代理与缓存（第二阶段） | 第一阶段：Android 离线听书（系统语音 + sherpa-onnx 音色包）、句子高亮；第二阶段：Web 听书、云端音色 |
+| M3 · 能听（已交付） | TTS 代理与缓存（OpenAI 兼容 `/audio/speech`） | 第一阶段：Android 离线听书（系统语音 + sherpa-onnx 音色包）、句子高亮；第二阶段：Web 听书（Web Speech API）、云端音色 |
 | M4 · 多端 | 同步接口、SSE、OPDS | Expo App（含后台播放）、Wails 桌面端、离线与同步 |
 | M5 · 进阶 | 漫画翻译任务、OCR Worker | 气泡翻译、框选问 AI、术语标注、语音灵感 |
 

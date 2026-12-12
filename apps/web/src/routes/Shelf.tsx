@@ -179,8 +179,15 @@ export function ShelfPage() {
                 </button>
                 <button
                   className="wbtn sec"
-                  onClick={() => showToast(t('nav.soon'))}
-                  disabled={hero.type === 'comic'}
+                  onClick={() =>
+                    void navigate({
+                      to: '/read/$bookId',
+                      params: { bookId: hero.id },
+                      search: { listen: 1 },
+                    })
+                  }
+                  disabled={hero.type === 'comic' || hero.format === 'pdf'}
+                  data-testid="shelf-listen"
                 >
                   <Icon name="headphones" size={18} />
                   {t('shelf.listen')}

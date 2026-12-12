@@ -21,6 +21,9 @@ export interface Settings {
   /** AI 助读 on this browser: the explanation style and 仅发送选中内容 (F-AI-05 / 07). */
   ai: { style: AiStyle; selectionOnly: boolean }
   setAI(p: Partial<Settings['ai']>): void
+  /** 听书 on this browser: system voices or the server's cloud voice, the system voice and the speed. */
+  tts: { engine: 'system' | 'cloud'; voiceURI: string; speed: number }
+  setTTS(p: Partial<Settings['tts']>): void
   setDarkMode(v: boolean): void
   setReader(p: Partial<ReaderTheme>): void
   setFlow(f: Flow): void
@@ -46,6 +49,8 @@ export const useSettings = create<Settings>()(
       deviceId: newDeviceId(),
       ai: { style: 'concise', selectionOnly: true },
       setAI: (p) => set((s) => ({ ai: { ...s.ai, ...p } })),
+      tts: { engine: 'system', voiceURI: '', speed: 1 },
+      setTTS: (p) => set((s) => ({ tts: { ...s.tts, ...p } })),
       setDarkMode: (darkMode) => set({ darkMode }),
       setReader: (p) => set((s) => ({ reader: { ...s.reader, ...p } })),
       setFlow: (flow) => set({ flow }),

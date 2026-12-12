@@ -95,7 +95,7 @@ const shelfRoute = createRoute({
 const notesRoute = createRoute({ getParentRoute: () => shellRoute, path: '/notes', component: NotesPage })
 const ideasRoute = createRoute({ getParentRoute: () => shellRoute, path: '/ideas', component: IdeasPage })
 
-const TABS: SettingsTab[] = ['libraries', 'appearance', 'comic', 'ai', 'account']
+const TABS: SettingsTab[] = ['libraries', 'appearance', 'comic', 'ai', 'tts', 'account']
 const settingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings',
@@ -109,9 +109,11 @@ const readRoute = createRoute({
   path: '/read/$bookId',
   // ?at=<CFI>: open at a note's passage and flash it (F-NT-04).
   // ?ai=guide: 让 AI 带读本章 from the shelf's continue card (F-AI-01).
-  validateSearch: (s: Record<string, unknown>): { at?: string; ai?: 'guide' } => ({
+  // ?listen=1: 听书 from the shelf's continue card (F-TT-01).
+  validateSearch: (s: Record<string, unknown>): { at?: string; ai?: 'guide'; listen?: 1 } => ({
     ...(typeof s.at === 'string' && s.at ? { at: s.at } : {}),
     ...(s.ai === 'guide' ? { ai: 'guide' as const } : {}),
+    ...(s.listen === 1 || s.listen === '1' || s.listen === true ? { listen: 1 as const } : {}),
   }),
   component: ReaderPage,
 })

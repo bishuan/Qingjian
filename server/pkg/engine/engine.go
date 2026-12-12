@@ -23,6 +23,7 @@ import (
 	"github.com/bishuan/Qingjian/server/internal/library"
 	"github.com/bishuan/Qingjian/server/internal/secret"
 	"github.com/bishuan/Qingjian/server/internal/store"
+	"github.com/bishuan/Qingjian/server/internal/tts"
 	"github.com/bishuan/Qingjian/server/internal/upload"
 	"github.com/bishuan/Qingjian/server/internal/webui"
 	"github.com/go-chi/chi/v5"
@@ -37,6 +38,13 @@ var Version = "0.1.0-dev"
 const (
 	AIRequestsPerMinute = 20
 	AIBurst             = 10
+)
+
+// 听书 cloud voice rate limit per user, for sentences not in the audio cache:
+// a sentence takes a few seconds to hear, so this leaves room for skipping.
+const (
+	TTSRequestsPerMinute = 90
+	TTSBurst             = 30
 )
 
 // Config is re-exported for embedders.
@@ -80,6 +88,10 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	ttsCache, err := tts.NewCache(filepath.Join(cfg.CacheDir, "tts"), int64(cfg.TTSCacheSize))
+	if err != nil {
+		return nil, fmt.Errorf("engine: tts cache: %w", err)
+	}
 	database, err := db.Open(ctx, filepath.Join(cfg.DataDir, "db.sqlite"))
 	if err != nil {
 		return nil, err
@@ -97,6 +109,7 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Engine, error) {
 	api.Register(r, &api.Deps{Config: cfg, Store: st, Auth: authSvc, Library: mgr,
 		Files: files.NewService(cfg.CacheDir), Uploads: uploads,
 		AI: ai.NewClient(), AILimit: ai.NewLimiter(AIRequestsPerMinute, AIBurst), Secrets: box,
+		TTS: tts.NewClient(), TTSCache: ttsCache, TTSLimit: ai.NewLimiter(TTSRequestsPerMinute, TTSBurst),
 		Covers: coversDir, Version: Version, Log: log})
 	r.NotFound(webui.Handler().ServeHTTP)
 	e.handler = r

@@ -53,6 +53,11 @@ type Config struct {
 	// at rest. Empty: <data dir>/secret.key, generated on first start.
 	SecretKey string `yaml:"secret_key"`
 
+	// TTSCacheSize caps the 听书 cloud-voice audio cache in <cache dir>/tts
+	// (least recently used audio is removed first); 0 disables it. Plain
+	// bytes or a unit suffix, like MaxUploadSize.
+	TTSCacheSize ByteSize `yaml:"tts_cache_size"`
+
 	// Path is the config file that was read (empty if none).
 	Path string `yaml:"-"`
 }
@@ -67,6 +72,7 @@ func Defaults() Config {
 		SessionTTL:    30 * 24 * time.Hour,
 		LogLevel:      "info",
 		MaxUploadSize: 2 << 30,
+		TTSCacheSize:  512 << 20,
 		BrowseRoot:    defaultBrowseRoot(),
 	}
 }
@@ -123,6 +129,13 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 			return fmt.Errorf("config: QJ_MAX_UPLOAD_SIZE: %w", err)
 		}
 		cfg.MaxUploadSize = n
+	}
+	if v := getenv("QJ_TTS_CACHE_SIZE"); v != "" {
+		n, err := ParseByteSize(v)
+		if err != nil {
+			return fmt.Errorf("config: QJ_TTS_CACHE_SIZE: %w", err)
+		}
+		cfg.TTSCacheSize = n
 	}
 	if v := getenv("QJ_LIBRARIES"); v != "" {
 		cfg.Libraries = nil
@@ -197,7 +210,7 @@ type ByteSize int64
 func (b *ByteSize) UnmarshalYAML(n *yaml.Node) error {
 	v, err := ParseByteSize(n.Value)
 	if err != nil {
-		return fmt.Errorf("max_upload_size: %w", err)
+		return fmt.Errorf("size: %w", err)
 	}
 	*b = v
 	return nil

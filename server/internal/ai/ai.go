@@ -636,3 +636,10 @@ func (c *Client) Test(ctx context.Context, p Provider) (time.Duration, string, e
 	}
 	return time.Since(start), api, err
 }
+
+// Detail is the message inside an OpenAI-style error body (for other
+// OpenAI-compatible endpoints the server proxies, such as 听书's /audio/speech).
+func Detail(body []byte) string { return detail(body) }
+
+// NetError turns a transport error into a reason (timeout or network).
+func NetError(err error) *Error { return netError(err) }

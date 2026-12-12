@@ -11,6 +11,7 @@ session_ttl: 720h
 secure_cookies: false
 log_level: info
 max_upload_size: 2GB # per imported file; also accepts 500MB, 1.5GiB or plain bytes
+tts_cache_size: 512MB # 听书 cloud-voice audio cache (<cache dir>/tts), oldest out first; 0 disables
 browse_root: / # the admin directory browser cannot leave this directory
 # Master key for AI API keys at rest (32 bytes, base64: openssl rand -base64 32).
 # Empty: <data_dir>/secret.key is generated on first start — back it up with the data.

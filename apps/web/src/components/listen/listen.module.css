@@ -1,0 +1,136 @@
+/* 听书 player: a frosted bar in place of the reader's footer. */
+.bar {
+  position: relative;
+  flex: none;
+  align-self: center;
+  margin: 4px 0 12px;
+  z-index: 20;
+  width: min(760px, calc(100% - 24px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--r-l);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--sh-glass);
+  color: var(--rd-text);
+}
+.bar :global(.icon-btn) {
+  color: var(--rd-text);
+}
+.bar :global(.icon-btn:disabled) {
+  opacity: 0.35;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.play {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-600);
+  color: #fff;
+  flex: none;
+}
+.play:hover {
+  background: var(--brand-700);
+}
+.now {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.meta {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--rd-text) 60%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.chapter {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.text {
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.opts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.chip {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-text);
+  background: rgba(127, 127, 127, 0.12);
+}
+.chip:hover,
+.chip.on {
+  background: color-mix(in srgb, var(--brand-500) 22%, transparent);
+}
+.menu {
+  bottom: calc(100% + 8px);
+  right: 8px;
+  width: 260px;
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  padding: 10px;
+  color: var(--text-1);
+  /* Solid: the book's iframe shows through a translucent menu unblurred. */
+  background: var(--surface);
+}
+.menu :global(.toc-item small) {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.voices {
+  width: 300px;
+}
+.hint {
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 4px 10px 8px;
+  margin: 0;
+}
+/* Phone width: two rows, the sentence on top. */
+@media (max-width: 640px) {
+  .bar {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin-bottom: 8px;
+  }
+  .now {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .controls {
+    flex: 1;
+  }
+  .chipText {
+    display: none;
+  }
+}

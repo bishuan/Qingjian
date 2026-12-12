@@ -161,6 +161,17 @@ type Setting struct {
 	Value string
 }
 
+type TtsProvider struct {
+	ID        string
+	UserID    string
+	BaseUrl   string
+	Model     string
+	Voice     string
+	ApiKeyEnc string
+	KeyLast4  string
+	UpdatedAt int64
+}
+
 type User struct {
 	ID           string
 	Name         string

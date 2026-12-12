@@ -614,6 +614,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tts/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 听书 cloud voice (the key is never returned) */
+        get: operations["getTTSSettings"];
+        /**
+         * Save the 听书 cloud voice
+         * @description The key is encrypted with AES-256-GCM before it is stored. An empty `apiKey` keeps the saved one, or takes the AI 助读 key when that provider has the same base URL.
+         */
+        put: operations["saveTTSSettings"];
+        post?: never;
+        /** Forget the 听书 cloud voice and its key */
+        delete: operations["deleteTTSSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tts/speak": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a sentence aloud with the cloud voice
+         * @description Returns the audio (audio/mpeg unless the service answers another audio type). Identical requests (endpoint, model, voice, speed, text) are served from a size-capped cache on disk; `X-TTS-Cache` says hit or miss. Failures are problem details whose `detail` is the reason: not_configured (409), rate (429), timeout (504), or key, quota, network, model, server, bad_response, unknown (502).
+         */
+        post: operations["ttsSpeak"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tts/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a speech endpoint (测试)
+         * @description Reads a short phrase. Empty fields use the saved settings (and the AI 助读 key for the same base URL), so the form can be tested before it is saved. Failures are `ok: false` with the reason.
+         */
+        post: operations["testTTS"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/uploads/settings": {
         parameters: {
             query?: never;
@@ -1352,6 +1414,94 @@ export interface components {
             todayMinutes: number;
             /** Format: int64 */
             weekMinutes: number;
+        };
+        TTSSettings: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/TTSSettings.json
+             */
+            readonly $schema?: string;
+            baseUrl: string;
+            /** @description A base URL, model, voice and key are saved */
+            configured: boolean;
+            /** @description Last four characters of the saved key, for ••••1234 */
+            keyLast4: string;
+            model: string;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            updatedAt?: number;
+            voice: string;
+        };
+        TTSSettingsInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/TTSSettingsInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Empty keeps the saved key, or uses the AI 助读 key when the base URL is the same */
+            apiKey?: string;
+            /** @description OpenAI-compatible base URL, e.g. https://api.openai.com/v1 (POST {baseUrl}/audio/speech) */
+            baseUrl: string;
+            /** @example gpt-4o-mini-tts */
+            model: string;
+            /** @example alloy */
+            voice: string;
+        };
+        TTSSpeakInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/TTSSpeakInputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: double
+             * @description 0.25–4; empty is 1. The Web player asks for 1 and speeds up playback itself, so one cached clip serves every speed
+             */
+            speed?: number;
+            /** @description The sentence (at most 1000 characters) */
+            text: string;
+            /** @description Empty: the saved voice */
+            voice?: string;
+        };
+        TTSTestInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/TTSTestInputBody.json
+             */
+            readonly $schema?: string;
+            apiKey?: string;
+            baseUrl?: string;
+            model?: string;
+            voice?: string;
+        };
+        TTSTestOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/TTSTestOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Size of the test audio
+             */
+            bytes: number;
+            /**
+             * @description Why it failed
+             * @enum {string}
+             */
+            kind?: "not_configured" | "key" | "quota" | "rate" | "network" | "timeout" | "model" | "server" | "bad_response" | "unknown";
+            /** Format: int64 */
+            latencyMs: number;
+            /** @description Detail from the speech service */
+            message?: string;
+            ok: boolean;
         };
         UpdateBookRequest: {
             /**
@@ -2872,6 +3022,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getTTSSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TTSSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    saveTTSSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TTSSettingsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TTSSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteTTSSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    ttsSpeak: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TTSSpeakInputBody"];
+            };
+        };
+        responses: {
+            /** @description Audio */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    testTTS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TTSTestInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TTSTestOutputBody"];
                 };
             };
             /** @description Error */

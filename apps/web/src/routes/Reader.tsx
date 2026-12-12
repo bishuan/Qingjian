@@ -11,11 +11,13 @@ import {
 } from '@qingjian/reader'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AiPanel, type AiTarget } from '../components/ai/AiPanel'
 import { AppearanceControls, ThemeControls } from '../components/AppearanceControls'
 import { Icon } from '../components/Icon'
+import { ListenBar } from '../components/listen/ListenBar'
 import { IdeaCard } from '../components/notes/IdeaCard'
 import { NoteCard } from '../components/notes/NoteCard'
 import { IdeaComposer, NoteEditor } from '../components/notes/NoteEditor'
@@ -34,6 +36,7 @@ import {
   useSaveIdea,
   useUpdateAnnotation,
 } from '../lib/notes'
+import { startListening, stopListening, useListen, type ListenNotice } from '../lib/listen/session'
 import { useSettings, useUI } from '../lib/store'
 import s from './Reader.module.css'
 
@@ -60,7 +63,7 @@ const COLUMN = 680
 export function ReaderPage() {
   const { t } = useTranslation()
   const { bookId } = routeApi.useParams()
-  const { at, ai: aiParam } = routeApi.useSearch()
+  const { at, ai: aiParam, listen: listenParam } = routeApi.useSearch()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { data: book, error: bookError } = useQuery(bookQuery(bookId))
@@ -188,6 +191,7 @@ export function ReaderPage() {
       })
     return () => {
       cancelled = true
+      stopListening()
       flushRef.current()
       engine.destroy()
       engineRef.current = null
@@ -464,6 +468,45 @@ export function ReaderPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiParam, state, loc])
 
+  // ---- 听书 (PRD §4.5) ----
+  const listening = useListen((x) => x.bookId === bookId && x.status !== 'idle')
+  const listenNotice = useListen((x) => x.notice)
+  const startListen = () => {
+    const engine = engineRef.current
+    if (!engine || state !== 'ready') return
+    if (engine.fixedLayout) return showToast(t('tts.web.pdf'))
+    const prefs = useSettings.getState().tts
+    const from = sel?.cfi ?? picked?.note.locator ?? null
+    if (sel || picked) {
+      setSel(null)
+      setPicked(null)
+      engine.clearSelection()
+    }
+    void startListening(engine, {
+      bookId,
+      lang: engine.metadata.language || 'zh',
+      engine: prefs.engine,
+      voiceURI: prefs.voiceURI,
+      speed: prefs.speed,
+      from,
+      onProgress: (p) => save.mutate({ ...p, deviceId, readSeconds: 0 }),
+    })
+  }
+  const toggleListen = () => (listening ? stopListening() : startListen())
+  useEffect(() => {
+    if (listenNotice) showToast(noticeText(listenNotice, t))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listenNotice?.seq])
+  // 听书 from the shelf: ?listen=1 starts once the book shows.
+  const listened = useRef(false)
+  useEffect(() => {
+    if (!listenParam || state !== 'ready' || !loc || listened.current) return
+    listened.current = true
+    startListen()
+    void navigate({ to: '/read/$bookId', params: { bookId }, search: {}, replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listenParam, state, loc])
+
   const openNote = (n: Annotation) => {
     setPanel(null)
     void engineRef.current?.flash(n.locator)
@@ -513,6 +556,17 @@ export function ReaderPage() {
             aria-pressed={marked}
           >
             <Icon name="bookmark" size={20} />
+          </button>
+          <button
+            className={`icon-btn ${listening ? 'on' : ''}`}
+            onClick={toggleListen}
+            aria-label={listening ? t('tts.close') : t('tts.listen')}
+            aria-pressed={listening}
+            title={listening ? t('tts.close') : t('tts.listen')}
+            disabled={fixed}
+            data-testid="listen-btn"
+          >
+            <Icon name="headphones" size={20} />
           </button>
           <button
             className={`icon-btn ${ai ? 'on' : ''}`}
@@ -730,7 +784,10 @@ export function ReaderPage() {
           ) : null}
         </div>
 
-        <div className={s.foot}>
+        {listening ? (
+          <ListenBar lang={engineRef.current?.metadata.language || 'zh'} onClose={stopListening} />
+        ) : null}
+        <div className={s.foot} style={listening ? { display: 'none' } : undefined}>
           <span data-testid="page-label">
             {!loc?.totalPages
               ? '\u00a0'
@@ -849,6 +906,19 @@ export function ReaderPage() {
       ) : null}
     </div>
   )
+}
+
+/** The toast for something the 听书 session wants the reader to know. */
+function noticeText(n: ListenNotice, t: TFunction): string {
+  switch (n.key) {
+    case 'cloudFailed':
+      return t('tts.web.cloudFailed', { reason: t(`ai.errors.${n.kind}`) })
+    case 'noSpeech':
+    case 'speechFailed':
+      return t(`tts.web.${n.key}`)
+    default:
+      return t(`tts.notices.${n.key}`)
+  }
 }
 
 /** The idea box at the top of the panel's 灵感 tab: Enter saves. */

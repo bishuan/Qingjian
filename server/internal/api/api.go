@@ -18,6 +18,7 @@ import (
 	"github.com/bishuan/Qingjian/server/internal/library"
 	"github.com/bishuan/Qingjian/server/internal/secret"
 	"github.com/bishuan/Qingjian/server/internal/store"
+	"github.com/bishuan/Qingjian/server/internal/tts"
 	"github.com/bishuan/Qingjian/server/internal/upload"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -46,9 +47,14 @@ type Deps struct {
 	AI      *ai.Client
 	AILimit *ai.Limiter
 	Secrets *secret.Box
-	Covers  string // covers directory
-	Version string
-	Log     *slog.Logger
+	// 听书 cloud voices: the speech proxy client, its audio cache and its
+	// per-user rate limit (requests that miss the cache).
+	TTS      *tts.Client
+	TTSCache *tts.Cache
+	TTSLimit *ai.Limiter
+	Covers   string // covers directory
+	Version  string
+	Log      *slog.Logger
 }
 
 type ctxKey int
@@ -96,6 +102,7 @@ func Register(r chi.Router, d *Deps) huma.API {
 	h.registerReading(a)
 	h.registerNotes(a)
 	h.registerAI(a)
+	h.registerTTS(a)
 	return a
 }
 

@@ -1817,6 +1817,216 @@
         ],
         "type": "object"
       },
+      "TTSSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/TTSSettings.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "configured": {
+            "description": "A base URL, model, voice and key are saved",
+            "type": "boolean"
+          },
+          "keyLast4": {
+            "description": "Last four characters of the saved key, for ••••1234",
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "Unix ms",
+            "format": "int64",
+            "type": "integer"
+          },
+          "voice": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "configured",
+          "baseUrl",
+          "model",
+          "voice",
+          "keyLast4"
+        ],
+        "type": "object"
+      },
+      "TTSSettingsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/TTSSettingsInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apiKey": {
+            "description": "Empty keeps the saved key, or uses the AI 助读 key when the base URL is the same",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "baseUrl": {
+            "description": "OpenAI-compatible base URL, e.g. https://api.openai.com/v1 (POST {baseUrl}/audio/speech)",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "model": {
+            "examples": [
+              "gpt-4o-mini-tts"
+            ],
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "voice": {
+            "examples": [
+              "alloy"
+            ],
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "baseUrl",
+          "model",
+          "voice"
+        ],
+        "type": "object"
+      },
+      "TTSSpeakInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/TTSSpeakInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "speed": {
+            "description": "0.25–4; empty is 1. The Web player asks for 1 and speeds up playback itself, so one cached clip serves every speed",
+            "format": "double",
+            "maximum": 4,
+            "minimum": 0,
+            "type": "number"
+          },
+          "text": {
+            "description": "The sentence (at most 1000 characters)",
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "voice": {
+            "description": "Empty: the saved voice",
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "TTSTestInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/TTSTestInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apiKey": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "baseUrl": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "voice": {
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TTSTestOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/schemas/TTSTestOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bytes": {
+            "description": "Size of the test audio",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Why it failed",
+            "enum": [
+              "not_configured",
+              "key",
+              "quota",
+              "rate",
+              "network",
+              "timeout",
+              "model",
+              "server",
+              "bad_response",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "latencyMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "description": "Detail from the speech service",
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "latencyMs",
+          "bytes"
+        ],
+        "type": "object"
+      },
       "UpdateBookRequest": {
         "additionalProperties": false,
         "properties": {
@@ -4325,6 +4535,225 @@
         "summary": "Reading time today, this week and the streak",
         "tags": [
           "reading"
+        ]
+      }
+    },
+    "/api/tts/settings": {
+      "delete": {
+        "operationId": "deleteTTSSettings",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Forget the 听书 cloud voice and its key",
+        "tags": [
+          "tts"
+        ]
+      },
+      "get": {
+        "operationId": "getTTSSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TTSSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "听书 cloud voice (the key is never returned)",
+        "tags": [
+          "tts"
+        ]
+      },
+      "put": {
+        "description": "The key is encrypted with AES-256-GCM before it is stored. An empty `apiKey` keeps the saved one, or takes the AI 助读 key when that provider has the same base URL.",
+        "operationId": "saveTTSSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TTSSettingsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TTSSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save the 听书 cloud voice",
+        "tags": [
+          "tts"
+        ]
+      }
+    },
+    "/api/tts/speak": {
+      "post": {
+        "description": "Returns the audio (audio/mpeg unless the service answers another audio type). Identical requests (endpoint, model, voice, speed, text) are served from a size-capped cache on disk; `X-TTS-Cache` says hit or miss. Failures are problem details whose `detail` is the reason: not_configured (409), rate (429), timeout (504), or key, quota, network, model, server, bad_response, unknown (502).",
+        "operationId": "ttsSpeak",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TTSSpeakInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Audio"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a sentence aloud with the cloud voice",
+        "tags": [
+          "tts"
+        ]
+      }
+    },
+    "/api/tts/test": {
+      "post": {
+        "description": "Reads a short phrase. Empty fields use the saved settings (and the AI 助读 key for the same base URL), so the form can be tested before it is saved. Failures are `ok: false` with the reason.",
+        "operationId": "testTTS",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TTSTestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TTSTestOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Test a speech endpoint (测试)",
+        "tags": [
+          "tts"
         ]
       }
     },

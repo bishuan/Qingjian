@@ -26,6 +26,8 @@ export type IdeaInput = Schemas['IdeaInput']
 export type AISettings = Schemas['AISettings']
 export type AIMessage = Schemas['AIMessage']
 export type AITestResult = Schemas['AITestOutputBody']
+export type TTSSettings = Schemas['TTSSettings']
+export type TTSTestResult = Schemas['TTSTestOutputBody']
 
 /** Options of the Markdown exports (F-NT-05). */
 export interface ExportOptions {
@@ -107,6 +109,8 @@ export const urls = {
   file: (id: string, base = '') => `${base}/api/books/${encodeURIComponent(id)}/file`,
   /** AI 助读 stream (POST, Server-Sent Events). */
   aiChat: (base = '') => `${base}/api/ai/chat`,
+  /** 听书 cloud voice: one sentence in, audio out (POST). */
+  ttsSpeak: (base = '') => `${base}/api/tts/speak`,
   page: (id: string, n: number, width?: number, base = '') =>
     `${base}/api/books/${encodeURIComponent(id)}/pages/${n}${width ? `?w=${width}` : ''}`,
   upload: (base = '') => `${base}/api/books/upload`,

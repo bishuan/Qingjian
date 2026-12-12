@@ -9,7 +9,11 @@
 //   anything else      → 200, text/event-stream
 //
 // It speaks both chat completions (POST /v1/chat/completions) and the
-// Responses API (POST /v1/responses, response.output_text.delta events).
+// Responses API (POST /v1/responses, response.output_text.delta events), and
+// reads aloud for 听书 (POST /v1/audio/speech): a silent 8 kHz WAV, 40 ms
+// per character of input (at least 0.3 s), divided by the speed asked for,
+// with the same key failures; the voice "broken" answers 200 with bytes no
+// player can decode (a gateway gone wrong).
 // Like a service that kept only the Responses API, under the path prefix
 // /responses-only (base URL http://host:port/responses-only/v1), or for every
 // request with --only responses, chat completions answers 400 "本站已停用
@@ -98,7 +102,9 @@ const server = createServer(async (req, res) => {
     ? 'chat'
     : /^(\/v1)?\/responses$/.test(path)
       ? 'responses'
-      : ''
+      : /^(\/v1)?\/audio\/speech$/.test(path)
+        ? 'speech'
+        : ''
   if (req.method !== 'POST' || !api) {
     res.writeHead(404, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: { message: `no route ${req.method} ${req.url}` } }))
@@ -131,6 +137,16 @@ const server = createServer(async (req, res) => {
     return fail(429, { message: 'You exceeded your current quota.', type: 'insufficient_quota' })
   if (key === 'sk-rate') return fail(429, { message: 'Rate limit reached for requests.', type: 'requests' })
 
+  if (api === 'speech') {
+    if (body.voice === 'broken') {
+      res.writeHead(200, { 'Content-Type': 'audio/wav' }).end('this is not audio')
+      return
+    }
+    const wav = silence(Math.max(0.3, ([...(body.input ?? '')].length * 0.04) / (Number(body.speed) || 1)))
+    res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length })
+    res.end(wav)
+    return
+  }
   if (api === 'responses') return responses(res, body)
   const text = body.max_tokens && body.max_tokens < 16 ? 'ok' : answerFor(body.messages ?? [])
   if (!body.stream) {
@@ -146,6 +162,27 @@ const server = createServer(async (req, res) => {
   send('[DONE]')
   res.end()
 })
+
+/** A silent mono 16-bit 8 kHz WAV of `seconds`. */
+function silence(seconds) {
+  const rate = 8000
+  const data = Math.round(seconds * rate) * 2
+  const b = Buffer.alloc(44 + data)
+  b.write('RIFF', 0)
+  b.writeUInt32LE(36 + data, 4)
+  b.write('WAVE', 8)
+  b.write('fmt ', 12)
+  b.writeUInt32LE(16, 16)
+  b.writeUInt16LE(1, 20) // PCM
+  b.writeUInt16LE(1, 22) // mono
+  b.writeUInt32LE(rate, 24)
+  b.writeUInt32LE(rate * 2, 28)
+  b.writeUInt16LE(2, 32)
+  b.writeUInt16LE(16, 34)
+  b.write('data', 36)
+  b.writeUInt32LE(data, 40)
+  return b
+}
 
 // The Responses API: instructions + input in, response.* events out.
 async function responses(res, body) {

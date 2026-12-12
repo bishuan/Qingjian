@@ -79,18 +79,19 @@ func TestUploadAndBrowseSettings(t *testing.T) {
 		t.Errorf("yaml: %d %q", cfg.MaxUploadSize, cfg.BrowseRoot)
 	}
 	cfg, err = load(func(k string) string {
-		return map[string]string{"QJ_DATA_DIR": dir, "QJ_MAX_UPLOAD_SIZE": "1.5GiB", "QJ_BROWSE_ROOT": "/mnt"}[k]
+		return map[string]string{"QJ_DATA_DIR": dir, "QJ_MAX_UPLOAD_SIZE": "1.5GiB", "QJ_BROWSE_ROOT": "/mnt",
+			"QJ_TTS_CACHE_SIZE": "64MB"}[k]
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.MaxUploadSize != 3<<29 || cfg.BrowseRoot != "/mnt" {
-		t.Errorf("env: %d %q", cfg.MaxUploadSize, cfg.BrowseRoot)
+	if cfg.MaxUploadSize != 3<<29 || cfg.BrowseRoot != "/mnt" || cfg.TTSCacheSize != 64<<20 {
+		t.Errorf("env: %d %q %d", cfg.MaxUploadSize, cfg.BrowseRoot, cfg.TTSCacheSize)
 	}
-	if d := Defaults(); d.MaxUploadSize != 2<<30 {
-		t.Errorf("default upload limit %d", d.MaxUploadSize)
+	if d := Defaults(); d.MaxUploadSize != 2<<30 || d.TTSCacheSize != 512<<20 {
+		t.Errorf("defaults %d %d", d.MaxUploadSize, d.TTSCacheSize)
 	}
-	for _, bad := range []map[string]string{{"QJ_MAX_UPLOAD_SIZE": "lots"}, {"QJ_MAX_UPLOAD_SIZE": "0"}, {"QJ_BROWSE_ROOT": "relative"}} {
+	for _, bad := range []map[string]string{{"QJ_MAX_UPLOAD_SIZE": "lots"}, {"QJ_TTS_CACHE_SIZE": "big"}, {"QJ_MAX_UPLOAD_SIZE": "0"}, {"QJ_BROWSE_ROOT": "relative"}} {
 		bad["QJ_DATA_DIR"] = t.TempDir()
 		if _, err := load(func(k string) string { return bad[k] }); err == nil {
 			t.Errorf("expected error for %v", bad)

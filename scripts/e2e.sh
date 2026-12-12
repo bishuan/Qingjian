@@ -2,10 +2,10 @@
 # Runs the Playwright walkthroughs against the built binary, each one on a
 # fresh server with an empty data directory (this is what CI runs).
 #
-#   scripts/e2e.sh [import|walkthrough|formats|notes|ai|app-reader ...] [-- extra args for the scripts]
+#   scripts/e2e.sh [import|walkthrough|formats|notes|ai|listen|app-reader ...] [-- extra args for the scripts]
 #
-# ai also starts scripts/fake-openai.mjs (a streaming OpenAI-compatible fake
-# on $E2E_AI_PORT, default 18181) for the AI 助读 walkthrough.
+# ai and listen also start scripts/fake-openai.mjs (an OpenAI-compatible fake
+# on $E2E_AI_PORT, default 18181) for AI 助读 and the 听书 cloud voice.
 #
 # app-reader needs no server: it opens the Android App's offline reading page
 # (apps/mobile/build/android-assets, made by `pnpm build`) from file://.
@@ -23,7 +23,7 @@ BASE="http://127.0.0.1:$PORT"
 suites=()
 while [[ $# -gt 0 && "$1" != "--" ]]; do suites+=("$1"); shift; done
 [[ "${1:-}" == "--" ]] && shift
-[[ ${#suites[@]} -eq 0 ]] && suites=(import walkthrough formats notes ai app-reader)
+[[ ${#suites[@]} -eq 0 ]] && suites=(import walkthrough formats notes ai listen app-reader)
 
 [[ -x "$BIN" ]] || { echo "e2e: $BIN not found; run 'make build' first" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -66,13 +66,13 @@ for suite in "${suites[@]}"; do
   case "$suite" in
     import | walkthrough) libs="" ;; # these add libraries through the UI
     formats) libs="$PWD/e2e/fixtures/library:$PWD/examples/library" ;;
-    notes | ai) libs="$PWD/e2e/fixtures/library:$PWD/examples/library" ;;
+    notes | ai | listen) libs="$PWD/e2e/fixtures/library:$PWD/examples/library" ;;
     *) echo "e2e: unknown suite $suite" >&2; exit 2 ;;
   esac
   echo "::group::e2e $suite"
   start "$libs"
   extra=()
-  if [[ "$suite" == ai ]]; then
+  if [[ "$suite" == ai || "$suite" == listen ]]; then
     : >"$OUT/fake-openai.jsonl"
     node scripts/fake-openai.mjs --port "$AI_PORT" --delay 120 --log "$OUT/fake-openai.jsonl" \
       >"$OUT/fake-openai.log" 2>&1 &
