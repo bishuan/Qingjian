@@ -45,6 +45,10 @@ type Config = config.Config
 // LoadConfig reads configuration from the environment and config.yaml.
 func LoadConfig() (Config, error) { return config.Load() }
 
+// DefaultConfig returns the built-in defaults (no file, no environment), for
+// embedders that configure the engine themselves.
+func DefaultConfig() Config { return config.Defaults() }
+
 // Engine is a running server core.
 type Engine struct {
 	cfg     Config
@@ -53,6 +57,7 @@ type Engine struct {
 	store   *store.Store
 	auth    *auth.Service
 	library *library.Manager
+	uploads *upload.Importer
 	handler http.Handler
 }
 
@@ -83,13 +88,14 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Engine, error) {
 	authSvc := auth.NewService(st, cfg.SessionTTL)
 	scanner := library.NewScanner(st, coversDir, log)
 	mgr := library.NewManager(st, scanner, log, library.Options{Interval: cfg.ScanInterval, Watch: cfg.Watch})
-	e := &Engine{cfg: cfg, log: log, db: database, store: st, auth: authSvc, library: mgr}
+	uploads := upload.NewImporter(st, mgr, cfg.DataDir, int64(cfg.MaxUploadSize), log)
+	e := &Engine{cfg: cfg, log: log, db: database, store: st, auth: authSvc, library: mgr, uploads: uploads}
 
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer, api.RemoteAddrMiddleware, requestLogger(log))
 	r.Use(middleware.Compress(5, "application/json", "text/html", "text/css", "application/javascript", "image/svg+xml"))
 	api.Register(r, &api.Deps{Config: cfg, Store: st, Auth: authSvc, Library: mgr,
-		Files: files.NewService(cfg.CacheDir), Uploads: upload.NewImporter(st, mgr, cfg.DataDir, int64(cfg.MaxUploadSize), log),
+		Files: files.NewService(cfg.CacheDir), Uploads: uploads,
 		AI: ai.NewClient(), AILimit: ai.NewLimiter(AIRequestsPerMinute, AIBurst), Secrets: box,
 		Covers: coversDir, Version: Version, Log: log})
 	r.NotFound(webui.Handler().ServeHTTP)
