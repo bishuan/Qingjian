@@ -4,6 +4,13 @@
 
 ## [未发布]
 
+### 新增
+- **桌面端安装包**：除原有便携包外，Release 新增各平台的正式安装包，并列入 `SHA256SUMS`（缺一个发版即失败）：
+  - Windows：`qingjian-desktop-vX.Y.Z-windows-amd64-setup.exe`（NSIS）。中英文界面随系统语言；默认仅为当前用户装到 `%LOCALAPPDATA%\Programs\Qingjian`，不需要管理员权限，也可选为所有用户安装到 Program Files（届时请求管理员权限）；开始菜单快捷方式、可选桌面快捷方式；把青简加入 .epub / .cbz / .cbr / .cb7 / .pdf / .txt / .mobi / .fb2 的「打开方式」，不改动默认打开程序；在「设置 → 应用」中可卸载，卸载默认保留书库 `%LOCALAPPDATA%\Qingjian`（可勾选删除）；缺少 WebView2 运行时时用微软的引导程序安装；版本号写入安装程序与 `qingjian-desktop.exe` 的版本信息。支持 `/S`、`/AllUsers`、`/NoDesktopShortcut`，卸载支持 `/S`、`/PURGE`。
+  - Debian / Ubuntu：`qingjian-desktop_X.Y.Z_amd64.deb`、`_arm64.deb`，装到 `/usr/bin`，带菜单项（含 MimeType）、hicolor 图标、AppStream 元数据和 man 手册，依赖由 `dpkg-shlibdeps` 生成（GTK 4、WebKitGTK 6.0 等）；在 AppArmor 限制用户命名空间的系统（Ubuntu 23.10+ / 24.04）上，安装时自动写入并加载指向 `/usr/bin/qingjian-desktop` 的 `/etc/apparmor.d/qingjian-desktop`，`apt purge` 时删除。另有 Fedora 的 `.rpm`（`x86_64` / `aarch64`）。
+  - macOS：`qingjian-desktop-vX.Y.Z-macos-universal.dmg`，打开后把 Qingjian 拖到「应用程序」（未签名）。
+  - CI 逐个验证：Windows 上静默安装 → 启动已安装的应用 → 静默卸载（当前用户与所有用户两种方式，确认保留 / 删除书库）；Ubuntu 24.04（保持 AppArmor 限制）上 `apt install` → 打开真实窗口截图 → `apt remove` / `purge`，lintian 无错误，并在干净的 Ubuntu 24.04、Debian 13、Fedora 42 容器中安装验证依赖完整；macOS 上挂载 .dmg、拖出 .app 并启动。README 的桌面端下载说明改为优先推荐安装包，便携包作为备选。
+
 ## [v0.3.0] - 2026-12-12
 
 **大版本：M3 · 能听 完成，M4 · 多端 主体落地。** Web 也能**听书**了（M3 第二阶段）：默认用浏览器自带的语音，也可以接入 OpenAI 兼容的语音接口用云端音色，由青简服务端代理并缓存；Android App 连接了同步服务器时也能选这个云端音色，离线时照旧用本机音色。另有 Windows / macOS / Linux **桌面端预览**（M4 第一阶段）：打开就是书架，免登录、不用服务器，完全离线。还有**实时同步**（M4）：手机、浏览器、桌面端的进度和笔记几秒内互相可见，两端同时改了同一条笔记也不丢内容。

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for software centres (GNOME Software, KDE Discover).
+     @VERSION@ and @DATE@ are filled in by scripts/package.sh. -->
+<component type="desktop-application">
+  <id>io.github.bishuan.Qingjian</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Qingjian</name>
+  <name xml:lang="zh-CN">青简</name>
+  <summary>Reader for novels and comics</summary>
+  <summary xml:lang="zh-CN">小说与漫画阅读器</summary>
+  <developer id="io.github.bishuan">
+    <name>bishuan</name>
+  </developer>
+  <description>
+    <p>
+      Qingjian opens straight to your bookshelf: no sign-in and no server to set up.
+      Books, reading progress, highlights and notes stay on this computer and work offline.
+    </p>
+    <p xml:lang="zh-CN">
+      青简打开就是书架：免登录、不用配置服务器，书、阅读进度、划线和笔记都保存在本机，完全离线可用。
+    </p>
+    <p>Reads EPUB, MOBI/AZW3, FB2, TXT and PDF, and comics in CBZ, CBR and CB7.</p>
+    <p xml:lang="zh-CN">支持 EPUB、MOBI/AZW3、FB2、TXT、PDF，以及 CBZ、CBR、CB7 漫画。</p>
+  </description>
+  <launchable type="desktop-id">qingjian-desktop.desktop</launchable>
+  <provides>
+    <binary>qingjian-desktop</binary>
+  </provides>
+  <categories>
+    <category>Office</category>
+    <category>Viewer</category>
+  </categories>
+  <keywords>
+    <keyword>ebook</keyword>
+    <keyword>epub</keyword>
+    <keyword>comic</keyword>
+    <keyword>manga</keyword>
+    <keyword>novel</keyword>
+  </keywords>
+  <url type="homepage">https://github.com/bishuan/Qingjian</url>
+  <url type="bugtracker">https://github.com/bishuan/Qingjian/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

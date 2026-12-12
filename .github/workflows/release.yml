@@ -4,9 +4,15 @@ name: Release
 #   - ghcr.io/bishuan/qingjian:<0.1.0>, :<0.1> and :latest (amd64 + arm64)
 #   - a GitHub Release with single-file binaries (web UI embedded) for
 #     linux / darwin / windows × amd64 / arm64, plus SHA256SUMS
-#   - the desktop app (apps/desktop, built by desktop.yml as in CI):
-#     qingjian-desktop-<tag>-linux-amd64.tar.gz, -linux-arm64.tar.gz,
-#     -windows-amd64.zip and -macos-universal.zip, in the same SHA256SUMS
+#   - the desktop app (apps/desktop, built and tested by desktop.yml as in CI),
+#     in the same SHA256SUMS:
+#       installers  qingjian-desktop-<tag>-windows-amd64-setup.exe,
+#                   qingjian-desktop-<tag>-macos-universal.dmg,
+#                   qingjian-desktop_<ver>_amd64.deb / _arm64.deb,
+#                   qingjian-desktop-<ver>-1.x86_64.rpm / .aarch64.rpm
+#       portable    qingjian-desktop-<tag>-linux-amd64.tar.gz, -linux-arm64.tar.gz,
+#                   -windows-amd64.zip and -macos-universal.zip
+#     (<ver> is the tag without "v")
 #   - the Android APK (apps/mobile), attached to the same release
 #
 # Actions → Release → "Run workflow" is a dry run: everything is built and
@@ -161,6 +167,14 @@ jobs:
             f="desktop-dist/qingjian-desktop-$want"
             [[ -f "$f" ]] || { echo "::error::missing desktop package $f"; ls -l desktop-dist; exit 1; }
             mv "$f" "dist/qingjian-desktop-${VERSION}-$want"
+          done
+          # The installers already carry the version in their names.
+          ver="${VERSION#v}"
+          for f in "qingjian-desktop-${VERSION}-windows-amd64-setup.exe" "qingjian-desktop-${VERSION}-macos-universal.dmg" \
+            "qingjian-desktop_${ver}_amd64.deb" "qingjian-desktop_${ver}_arm64.deb" \
+            "qingjian-desktop-${ver}-1.x86_64.rpm" "qingjian-desktop-${ver}-1.aarch64.rpm"; do
+            [[ -f "desktop-dist/$f" ]] || { echo "::error::missing desktop installer $f"; ls -l desktop-dist; exit 1; }
+            mv "desktop-dist/$f" dist/
           done
           (cd dist && sha256sum * > SHA256SUMS)
           ls -l dist

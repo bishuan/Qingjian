@@ -1,0 +1,40 @@
+.TH QINGJIAN-DESKTOP 1 "" "Qingjian" "User Commands"
+.SH NAME
+qingjian-desktop \- reader for novels and comics
+.SH SYNOPSIS
+.B qingjian-desktop
+[\fIoptions\fR] [\fIbook\fR|\fIfolder\fR ...]
+.SH DESCRIPTION
+.B qingjian-desktop
+is the Qingjian desktop app: the bookshelf in a window, with no sign-in and
+no server to set up. Books, reading progress, highlights and notes are kept
+on this computer.
+.PP
+Books given as arguments (.epub .cbz .cbr .cb7 .pdf .txt .mobi .azw3 .fb2)
+are imported and opened; folders are added as libraries. When the app is
+already open, the books are handed to its window.
+.SH OPTIONS
+.TP
+.BI \-data " dir"
+Keep the library in \fIdir\fR instead of the per-user data directory.
+.TP
+.BI \-serve " 127.0.0.1:PORT"
+Headless: serve the bookshelf on this loopback address instead of opening a window.
+.TP
+.B \-apparmor\-profile
+Print the AppArmor profile that lets the WebKit sandbox start where AppArmor
+restricts unprivileged user namespaces (Ubuntu 23.10 and later). The package
+installs it as /etc/apparmor.d/qingjian-desktop when needed.
+.TP
+.B \-version
+Print the version.
+.SH ENVIRONMENT
+.TP
+.B QINGJIAN_DESKTOP_DATA
+Data directory (same as \fB\-data\fR).
+.SH FILES
+.TP
+.I ~/.local/share/Qingjian
+The library: database, imported books and settings (\fB$XDG_DATA_HOME/Qingjian\fR when set).
+.SH SEE ALSO
+https://github.com/bishuan/Qingjian

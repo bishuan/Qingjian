@@ -1,7 +1,9 @@
 name: Desktop
 
 # Builds, tests and packages the desktop app (apps/desktop) on every platform
-# and uploads each package as an artifact named qingjian-desktop-<platform>.
+# and uploads each platform's files as an artifact named qingjian-desktop-<platform>:
+# the installers (.deb + .rpm, NSIS setup .exe, .dmg) and the portable packages
+# (tar.gz, zip). Each installer is installed, started and removed here.
 # Called by ci.yml (every push / PR) and release.yml (tags, dry runs), so the
 # two never drift apart.
 on:
@@ -58,7 +60,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev bubblewrap \
-            xvfb xauth dbus-x11 x11-utils imagemagick fonts-noto-cjk >/dev/null
+            xvfb xauth dbus-x11 x11-utils imagemagick fonts-noto-cjk dpkg-dev >/dev/null
       # Only the Web UI and the packages it uses (as in the Docker image).
       - run: pnpm install --frozen-lockfile --filter "@qingjian/web..."
       - name: Build the Web UI into the embed directory
@@ -146,7 +148,13 @@ jobs:
           echo "::endgroup::"
           "$RUNNER_TEMP/app/install.sh" --uninstall
           [[ ! -e /etc/apparmor.d/qingjian-desktop ]]
-      - name: Smoke test — the packaged binary starts and serves the shelf
+      # The .deb on the same restricted Ubuntu: postinst installs the AppArmor
+      # profile for /usr/bin/qingjian-desktop, the real window opens, remove /
+      # purge clean up; then clean containers prove Depends / Requires.
+      - name: Linux packages — lintian, apt install → real window → apt remove / purge, clean containers
+        if: runner.os == 'Linux'
+        run: apps/desktop/scripts/test-linux-packages.sh apps/desktop/dist desktop-e2e/deb
+      - name: Smoke test — the portable package starts and serves the shelf
         if: runner.os != 'Linux'
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
@@ -158,16 +166,22 @@ jobs:
             codesign --verify --deep --strict "$RUNNER_TEMP/app/Qingjian.app"
             lipo -archs "$BIN"
           fi
-          "$BIN" --data "$RUNNER_TEMP/data" --serve 127.0.0.1:18090 >"$RUNNER_TEMP/out.txt" 2>"$RUNNER_TEMP/err.txt" &
-          PID=$!
-          for i in $(seq 60); do grep -q QINGJIAN_URL "$RUNNER_TEMP/out.txt" && break; sleep 1; done
-          cat "$RUNNER_TEMP/out.txt"
-          URL="$(sed -n 's/^QINGJIAN_URL=//p' "$RUNNER_TEMP/out.txt" | tr -d '\r')"
-          [[ -n "$URL" ]] || { cat "$RUNNER_TEMP/err.txt"; exit 1; }
-          curl -fsS -c "$RUNNER_TEMP/jar" -b "$RUNNER_TEMP/jar" -L "$URL" | grep -q '/desktop/desktop.js'
-          curl -fsS -b "$RUNNER_TEMP/jar" http://127.0.0.1:18090/api/auth/me | grep -q '"name":"local"'
-          kill "$PID" || true
-      - name: Upload the package
+          apps/desktop/scripts/serve-smoke.sh "$BIN" "$RUNNER_TEMP/data"
+      - name: Installer — silent install, the installed app, silent uninstall (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          setup="$(ls apps/desktop/dist/qingjian-desktop-*-windows-amd64-setup.exe)"
+          ver="$(basename "$setup")"; ver="${ver#qingjian-desktop-}"; ver="${ver%-windows-amd64-setup.exe}"
+          apps/desktop/scripts/test-windows-installer.sh "$setup" "${ver#v}"
+      - name: Disk image — mount, drag to Applications, start (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          dmg="$(ls apps/desktop/dist/qingjian-desktop-*-macos-universal.dmg)"
+          ver="$(basename "$dmg")"; ver="${ver#qingjian-desktop-}"; ver="${ver%-macos-universal.dmg}"
+          short="$(echo "$ver" | sed -E 's/^v//; s/^([0-9]+(\.[0-9]+){0,2}).*/\1/')"
+          [[ "$short" =~ ^[0-9] ]] || short=0.0.0
+          apps/desktop/scripts/test-dmg.sh "$dmg" "$short"
+      - name: Upload the packages
         uses: actions/upload-artifact@v4
         with:
           name: qingjian-desktop-${{ matrix.artifact }}

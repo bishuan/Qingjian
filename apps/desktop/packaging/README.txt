@@ -8,6 +8,12 @@
   qingjian-desktop 文件夹/        把文件夹添加为书库
   qingjian-desktop --help         所有参数
 
+Installers / 安装包 (recommended / 推荐, same release page):
+  Windows  qingjian-desktop-vX.Y.Z-windows-amd64-setup.exe
+  macOS    qingjian-desktop-vX.Y.Z-macos-universal.dmg
+  Linux    qingjian-desktop_X.Y.Z_amd64.deb / _arm64.deb, or .rpm (Fedora)
+  This portable package needs no installation. / 本便携包免安装。
+
 Data / 数据目录:
   Linux    ~/.local/share/Qingjian
   macOS    ~/Library/Application Support/Qingjian

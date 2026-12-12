@@ -1,0 +1,13 @@
+#!/bin/sh
+# qingjian-desktop: after removal (.deb "purge" removes the AppArmor profile
+# postinst wrote; .rpm has no purge, so 0 = erase removes it too).
+# The library in ~/.local/share/Qingjian is left alone.
+set -e
+
+case "$1" in
+purge | 0)
+  rm -f /etc/apparmor.d/qingjian-desktop /etc/apparmor.d/qingjian-desktop.dpkg-tmp
+  ;;
+esac
+
+exit 0

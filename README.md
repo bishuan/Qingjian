@@ -118,19 +118,25 @@ App 是**独立的原生 Android 应用**（不是网页套壳），**不需要�
 
 Windows / macOS / Linux 桌面应用（[Wails v3](https://wails.io)），界面就是 Web 版，青简服务端的核心直接跑在应用里。**不需要服务器、不需要登录**：打开就是书架，书、进度、划线、笔记和 AI 助读的设置都存在本机，断网也能用。
 
-1. **下载**：在 [Releases](https://github.com/bishuan/Qingjian/releases) 下载对应平台的包（`vX.Y.Z` 为版本号）：`qingjian-desktop-vX.Y.Z-windows-amd64.zip`、`qingjian-desktop-vX.Y.Z-macos-universal.zip`（Apple 芯片与 Intel 通用）、`qingjian-desktop-vX.Y.Z-linux-amd64.tar.gz`、`qingjian-desktop-vX.Y.Z-linux-arm64.tar.gz`；校验值在同一 Release 的 `SHA256SUMS` 里（`sha256sum -c SHA256SUMS --ignore-missing`）。桌面端从 v0.3.0 起随 Release 发布；想试 main 分支的最新代码，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿运行底部的 Artifacts 里下载（需要登录 GitHub）：`qingjian-desktop-Windows`、`qingjian-desktop-macOS`、`qingjian-desktop-Linux`、`qingjian-desktop-Linux-arm64`。
-2. **打开**（安装包没有签名）：
-   - **Windows 10 / 11**：解压后运行 `qingjian-desktop.exe`；SmartScreen 提示时点「更多信息 → 仍要运行」。需要 WebView2 运行时（Windows 10/11 已自带）。
-   - **macOS 12+**：解压得到 `Qingjian.app`，第一次**右键 → 打开**（或执行 `xattr -dr com.apple.quarantine Qingjian.app`），之后可拖进「应用程序」。
+1. **下载安装包**（推荐）：在 [Releases](https://github.com/bishuan/Qingjian/releases) 下载对应平台的安装包（`vX.Y.Z` 为版本号，`X.Y.Z` 为去掉 `v` 的版本号）：
+   - **Windows 10 / 11**：`qingjian-desktop-vX.Y.Z-windows-amd64-setup.exe`。双击安装，界面随系统语言显示中文或英文；默认**仅为当前用户**装到 `%LOCALAPPDATA%\Programs\Qingjian`，**不需要管理员权限**（也可以选「为所有用户安装」，装到 Program Files，会请求管理员权限）。会添加开始菜单快捷方式、可选的桌面快捷方式，并把青简加入 .epub / .cbz / .cbr / .cb7 / .pdf / .txt / .mobi / .fb2 的「打开方式」（**不会改动默认打开程序**）。缺少 WebView2 运行时时会自动下载安装（Windows 10/11 一般已自带）。在「设置 → 应用」里可以卸载；卸载默认**保留书库**（`%LOCALAPPDATA%\Qingjian`），勾选后才删除。安装包未签名，SmartScreen 提示时点「更多信息 → 仍要运行」。静默安装：`setup.exe /S`（加 `/AllUsers` 为所有用户，需以管理员运行；`/NoDesktopShortcut` 不建桌面快捷方式），卸载：`uninstall.exe /S`（加 `/PURGE` 同时删除书库）。
+   - **macOS 12+**：`qingjian-desktop-vX.Y.Z-macos-universal.dmg`（Apple 芯片与 Intel 通用）。打开后把「Qingjian」拖到「应用程序」；应用未签名，第一次在「应用程序」里**右键 → 打开**（或执行 `xattr -dr com.apple.quarantine /Applications/Qingjian.app`）。
+   - **Debian 13+ / Ubuntu 24.04+**：`qingjian-desktop_X.Y.Z_amd64.deb` 或 `qingjian-desktop_X.Y.Z_arm64.deb`，用 `sudo apt install ./qingjian-desktop_X.Y.Z_amd64.deb` 安装（会自动装上 GTK 4、WebKitGTK 6.0 等依赖），装到 `/usr/bin/qingjian-desktop`，带菜单项、图标和「打开方式」；`sudo apt remove qingjian-desktop` 卸载，书库（`~/.local/share/Qingjian`）保留。Ubuntu 23.10+ / 24.04 默认用 AppArmor 限制非特权用户命名空间，WebKitGTK 的网页沙箱需要它：安装包检测到这一限制时自动安装并加载 AppArmor 配置 `/etc/apparmor.d/qingjian-desktop`（只对 `/usr/bin/qingjian-desktop` 生效，见下面的说明），`apt purge` 时删除。
+   - **Fedora 39+**：`qingjian-desktop-X.Y.Z-1.x86_64.rpm` 或 `.aarch64.rpm`，`sudo dnf install ./qingjian-desktop-X.Y.Z-1.x86_64.rpm`。
+
+   校验值在同一 Release 的 `SHA256SUMS` 里（`sha256sum -c SHA256SUMS --ignore-missing`）。桌面端从 v0.3.0 起随 Release 发布，安装包从下一个版本起提供；想试 main 分支的最新代码，可以在 [CI](https://github.com/bishuan/Qingjian/actions/workflows/ci.yml) 最新一次全绿运行底部的 Artifacts 里下载（需要登录 GitHub）：`qingjian-desktop-Windows`、`qingjian-desktop-macOS`、`qingjian-desktop-Linux`、`qingjian-desktop-Linux-arm64`，每个都同时含安装包和便携包。
+2. **便携包**（备选，免安装）：`qingjian-desktop-vX.Y.Z-windows-amd64.zip`、`qingjian-desktop-vX.Y.Z-macos-universal.zip`、`qingjian-desktop-vX.Y.Z-linux-amd64.tar.gz`、`qingjian-desktop-vX.Y.Z-linux-arm64.tar.gz`，同样未签名：
+   - **Windows**：解压后运行 `qingjian-desktop.exe`；SmartScreen 提示时点「更多信息 → 仍要运行」。需要 WebView2 运行时（Windows 10/11 已自带）。
+   - **macOS**：解压得到 `Qingjian.app`，第一次**右键 → 打开**（或执行 `xattr -dr com.apple.quarantine Qingjian.app`），之后可拖进「应用程序」。
    - **Linux**：需要 GTK 4 与 WebKitGTK 6.0（Ubuntu 24.04+、Debian 13+、Fedora 39+；`sudo apt install libgtk-4-1 libwebkitgtk-6.0-4`）。解压后执行 `./install.sh`：装到 `~/.local/bin` 并添加菜单项和「打开方式」（`sudo ./install.sh` 则为所有用户装到 `/usr/local`）；也可以直接运行 `./qingjian-desktop`。
-     **Ubuntu 23.10+ / 24.04 的 AppArmor**：这些版本默认限制非特权用户命名空间（`kernel.apparmor_restrict_unprivileged_userns=1`），而 WebKitGTK 的网页沙箱（bubblewrap）需要它，否则窗口打不开。`install.sh` 检测到这一限制时会请求 sudo，安装 AppArmor 配置 `/etc/apparmor.d/qingjian-desktop` 并用 `apparmor_parser -r` 加载：它只允许青简这个程序（以及它启动的沙箱进程）创建用户命名空间，其余不做任何限制，和 Ubuntu 给 Chrome、Epiphany 的配置一样；**不需要关闭 WebKit 沙箱，也不需要改 sysctl**。没装配置就运行时，应用启动会说明原因并给出修复命令（终端输出，桌面上同时弹出对话框），而不是直接崩溃：
+     **Ubuntu 23.10+ / 24.04 的 AppArmor**：这些版本默认限制非特权用户命名空间（`kernel.apparmor_restrict_unprivileged_userns=1`），而 WebKitGTK 的网页沙箱（bubblewrap）需要它，否则窗口打不开。`install.sh`（以及 .deb 安装包）检测到这一限制时会请求 sudo，安装 AppArmor 配置 `/etc/apparmor.d/qingjian-desktop` 并用 `apparmor_parser -r` 加载：它只允许青简这个程序（以及它启动的沙箱进程）创建用户命名空间，其余不做任何限制，和 Ubuntu 给 Chrome、Epiphany 的配置一样；**不需要关闭 WebKit 沙箱，也不需要改 sysctl**。没装配置就运行时，应用启动会说明原因并给出修复命令（终端输出，桌面上同时弹出对话框），而不是直接崩溃：
      ```sh
      ./qingjian-desktop --apparmor-profile | sudo tee /etc/apparmor.d/qingjian-desktop >/dev/null
      sudo apparmor_parser -r /etc/apparmor.d/qingjian-desktop
      ```
-     配置按程序的绝对路径生效，一台机器一份，指向最后一次安装的位置：移动了程序就重新运行 `install.sh`（或上面两条命令）；`./install.sh --uninstall` 会一并删除配置。`~/.local/bin` 是用户自己可写的目录，介意的话用 `sudo ./install.sh` 装到 `/usr/local/bin`。
+     配置按程序的绝对路径生效，一台机器一份，指向最后一次安装的位置：移动了程序就重新运行 `install.sh`（或上面两条命令）；`./install.sh --uninstall` 会一并删除配置。`~/.local/bin` 是用户自己可写的目录，多用户共用一台机器时也只能有一份配置，所以更推荐用 .deb 安装包（固定在 `/usr/bin`），或 `sudo ./install.sh` 装到 `/usr/local/bin`。**同一台机器上不要同时用 .deb 和 `install.sh`**：两者写的是同一份配置，后装的会覆盖先装的。
 3. **导入**：把文件拖进窗口，或点「导入书籍」用系统的文件选择对话框；格式与 Web 相同（EPUB、TXT、PDF、MOBI / AZW3 / FB2、CBZ / CBR / CB7）。导入的书复制到数据目录。也可以在「设置 → 书库管理」点「浏览」用系统的文件夹对话框选一个本机文件夹作为书库，书留在原处，青简会扫描并监听变化。
-4. **命令行与双击打开**：`qingjian-desktop 书.epub` 会导入并打开这本书，`qingjian-desktop 文件夹/` 把文件夹添加为书库；在文件管理器里用「打开方式」选择青简也一样（macOS 的 `.app` 声明了这些文件类型；Linux 用 `install.sh` 注册；Windows 便携版需要手动「打开方式 → 选择 qingjian-desktop.exe」）。应用已经打开时，再次打开的书会交给已经打开的窗口，不会开第二个实例。
+4. **命令行与双击打开**：`qingjian-desktop 书.epub` 会导入并打开这本书，`qingjian-desktop 文件夹/` 把文件夹添加为书库；在文件管理器里用「打开方式」选择青简也一样（Windows 安装包、.deb / .rpm 安装包和 `install.sh` 会注册这些文件类型，macOS 的 `.app` 自带声明；Windows 便携版需要手动「打开方式 → 选择 qingjian-desktop.exe」）。应用已经打开时，再次打开的书会交给已经打开的窗口，不会开第二个实例。
 5. **AI 助读**：在「设置 → AI 助读」填 OpenAI 兼容接口，请求经应用内置的服务端代理发出，API Key 用 AES-256-GCM 加密保存在本机。
 
 数据目录：Linux `~/.local/share/Qingjian`，macOS `~/Library/Application Support/Qingjian`，Windows `%LOCALAPPDATA%\Qingjian`（可用 `--data` 或环境变量 `QINGJIAN_DESKTOP_DATA` 改到别处）。应用内置的服务端只监听 `127.0.0.1` 的随机端口，并且只接受窗口打开时带的一次性密钥，局域网和本机其他程序都访问不到。连接远端服务端同步（连接模式）、系统托盘、自动更新和代码签名在后续版本提供。

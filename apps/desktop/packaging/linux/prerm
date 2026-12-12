@@ -1,0 +1,19 @@
+#!/bin/sh
+# qingjian-desktop: before removal (.deb "remove"; .rpm 0 = erase, 1 = upgrade).
+# Unload the AppArmor profile postinst loaded; the file goes on purge (postrm).
+set -e
+
+PROFILE=/etc/apparmor.d/qingjian-desktop
+
+case "$1" in
+remove | 0)
+  for p in /usr/sbin/apparmor_parser /sbin/apparmor_parser; do
+    if [ -x "$p" ] && [ -f "$PROFILE" ]; then
+      "$p" -R "$PROFILE" 2>/dev/null || true
+      break
+    fi
+  done
+  ;;
+esac
+
+exit 0

@@ -1,0 +1,46 @@
+#!/bin/sh
+# qingjian-desktop: after install (.deb "configure"; .rpm 1 = install, 2 = upgrade).
+#
+# Ubuntu 23.10+ (24.04 LTS included) restricts unprivileged user namespaces
+# through AppArmor, which WebKitGTK's sandbox (bubblewrap) needs. Where that
+# restriction is on, install and load an AppArmor profile that lets only
+# /usr/bin/qingjian-desktop create them (as Ubuntu does for Chrome and
+# Epiphany); WebKit's sandbox stays on and sysctl is left alone. The text is
+# `qingjian-desktop --apparmor-profile`. Removed on purge (postrm).
+set -e
+
+PROFILE=/etc/apparmor.d/qingjian-desktop
+BIN=/usr/bin/qingjian-desktop
+
+case "$1" in
+configure | 1 | 2) ;;
+*) exit 0 ;;
+esac
+
+PARSER=
+for p in /usr/sbin/apparmor_parser /sbin/apparmor_parser; do
+  if [ -x "$p" ]; then PARSER="$p"; break; fi
+done
+
+restricted() {
+  [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ] &&
+    [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]
+}
+
+# Refresh a profile installed earlier even if the restriction is off now.
+if [ -n "$PARSER" ] && [ -d /etc/apparmor.d ] && { restricted || [ -f "$PROFILE" ]; }; then
+  if "$BIN" --apparmor-profile >"$PROFILE.dpkg-tmp" 2>/dev/null; then
+    chmod 644 "$PROFILE.dpkg-tmp"
+    mv -f "$PROFILE.dpkg-tmp" "$PROFILE"
+    if "$PARSER" -r "$PROFILE" 2>/dev/null; then
+      echo "qingjian-desktop: AppArmor profile $PROFILE loaded (lets WebKit's sandbox start)"
+    else
+      echo "qingjian-desktop: could not load $PROFILE; run: sudo $PARSER -r $PROFILE" >&2
+    fi
+  else
+    rm -f "$PROFILE.dpkg-tmp"
+    echo "qingjian-desktop: could not write $PROFILE; see qingjian-desktop --apparmor-profile" >&2
+  fi
+fi
+
+exit 0
