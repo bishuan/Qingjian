@@ -15,6 +15,7 @@ import { Icon } from './Icon'
 import { Logo } from './Logo'
 import s from './Shell.module.css'
 import { UploadPanel } from './UploadPanel'
+import { UpdateNotice } from './UpdateNotice'
 
 const authApi = getRouteApi('/auth')
 
@@ -133,6 +134,7 @@ export function Shell() {
         <Outlet />
       </main>
       <UploadPanel />
+      {desktop ? <UpdateNotice /> : null}
     </div>
   )
 }

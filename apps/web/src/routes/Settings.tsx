@@ -5,6 +5,7 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppearanceControls } from '../components/AppearanceControls'
+import { DesktopSync, DesktopWindow } from '../components/DesktopSettings'
 import { DirPicker } from '../components/DirPicker'
 import { Icon } from '../components/Icon'
 import { ApiError, api, errorMessage, unwrap } from '../lib/api'
@@ -16,7 +17,7 @@ import { TtsSettings } from '../components/listen/TtsSettings'
 import { useSettings, useUI, type ComicBg, type ComicFit } from '../lib/store'
 import s from './Settings.module.css'
 
-export type SettingsTab = 'libraries' | 'appearance' | 'comic' | 'ai' | 'tts' | 'account'
+export type SettingsTab = 'libraries' | 'appearance' | 'comic' | 'ai' | 'tts' | 'sync' | 'desktop' | 'account'
 
 const settingsApi = getRouteApi('/auth/shell/settings')
 const authApi = getRouteApi('/auth')
@@ -30,6 +31,13 @@ const CATS: { k: SettingsTab; icon: string; color: string; label: string }[] = [
   { k: 'account', icon: 'user', color: '#6C86B8', label: 'settings.account' },
 ]
 
+/** Only in the desktop app (before 账号): connection mode, then tray and updates. */
+const DESKTOP_CATS: typeof CATS = [
+  { k: 'sync', icon: 'sync', color: 'var(--brand-600)', label: 'desktop.syncTab' },
+  { k: 'desktop', icon: 'panel', color: '#6C86B8', label: 'desktop.windowTab' },
+]
+const cats = desktop ? [...CATS.slice(0, -1), ...DESKTOP_CATS, ...CATS.slice(-1)] : CATS
+
 export function SettingsPage() {
   const { t } = useTranslation()
   const { tab = 'libraries' } = settingsApi.useSearch()
@@ -41,7 +49,7 @@ export function SettingsPage() {
       </header>
       <div className={s.wrap}>
         <nav className={s.cats}>
-          {CATS.map((c) => (
+          {cats.map((c) => (
             <button
               key={c.k}
               className={`${s.cat} ${tab === c.k ? s.on : ''}`}
@@ -60,6 +68,8 @@ export function SettingsPage() {
           {tab === 'comic' ? <ComicSettings /> : null}
           {tab === 'ai' ? <AiSettings /> : null}
           {tab === 'tts' ? <TtsSettings /> : null}
+          {desktop && tab === 'sync' ? <DesktopSync /> : null}
+          {desktop && tab === 'desktop' ? <DesktopWindow /> : null}
           {tab === 'account' ? <Account /> : null}
         </div>
       </div>

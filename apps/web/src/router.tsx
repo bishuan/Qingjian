@@ -102,7 +102,7 @@ const shelfRoute = createRoute({
 const notesRoute = createRoute({ getParentRoute: () => shellRoute, path: '/notes', component: NotesPage })
 const ideasRoute = createRoute({ getParentRoute: () => shellRoute, path: '/ideas', component: IdeasPage })
 
-const TABS: SettingsTab[] = ['libraries', 'appearance', 'comic', 'ai', 'tts', 'account']
+const TABS: SettingsTab[] = ['libraries', 'appearance', 'comic', 'ai', 'tts', 'sync', 'desktop', 'account']
 const settingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings',
