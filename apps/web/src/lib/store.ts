@@ -30,6 +30,24 @@ export interface Settings {
   setComic(p: Partial<Settings['comic']>): void
   setPDF(p: Partial<Settings['pdf']>): void
   setComicMode(bookId: string, m: ReadMode): void
+  /**
+   * Synced reader preferences (prefsSync.ts): when each key last changed
+   * here or was taken from the server, and the keys changed here that the
+   * server has not stored yet.
+   */
+  prefsAt: Record<string, number>
+  prefsPending: string[]
+  /** Applies the server's values (no new stamp, nothing to push). */
+  applyPrefs(reader: ReaderTheme, at: Record<string, number>): void
+  prefsPushed(keys: string[]): void
+}
+
+/** The reader settings that follow the user across devices, by sync key. */
+export const SYNCED_READER: Record<string, keyof ReaderTheme> = {
+  'reader.theme': 'name',
+  'reader.fontSize': 'fontSize',
+  'reader.font': 'font',
+  'reader.spacing': 'spacing',
 }
 
 const newDeviceId = (): string =>
@@ -52,7 +70,29 @@ export const useSettings = create<Settings>()(
       tts: { engine: 'system', voiceURI: '', speed: 1 },
       setTTS: (p) => set((s) => ({ tts: { ...s.tts, ...p } })),
       setDarkMode: (darkMode) => set({ darkMode }),
-      setReader: (p) => set((s) => ({ reader: { ...s.reader, ...p } })),
+      setReader: (p) =>
+        set((s) => {
+          const reader = { ...s.reader, ...p }
+          const changed = Object.entries(SYNCED_READER)
+            .filter(([, f]) => reader[f] !== s.reader[f])
+            .map(([k]) => k)
+          if (!changed.length) return { reader }
+          const now = Date.now()
+          return {
+            reader,
+            prefsAt: { ...s.prefsAt, ...Object.fromEntries(changed.map((k) => [k, now])) },
+            prefsPending: [...new Set([...s.prefsPending, ...changed])],
+          }
+        }),
+      prefsAt: {},
+      prefsPending: [],
+      applyPrefs: (reader, at) =>
+        set((s) => ({
+          reader,
+          prefsAt: { ...s.prefsAt, ...at },
+          prefsPending: s.prefsPending.filter((k) => !(k in at)),
+        })),
+      prefsPushed: (keys) => set((s) => ({ prefsPending: s.prefsPending.filter((k) => !keys.includes(k)) })),
       setFlow: (flow) => set({ flow }),
       setComic: (p) => set((s) => ({ comic: { ...s.comic, ...p } })),
       setPDF: (p) => set((s) => ({ pdf: { ...s.pdf, ...p } })),

@@ -12,6 +12,7 @@ import { Toast } from './components/Toast'
 import { isUnauthorized, setUnauthorizedHandler } from './lib/api'
 import { FILTERS, type ShelfFilter } from './lib/format'
 import { keys, meQuery, setupQuery } from './lib/queries'
+import { usePrefsSync } from './lib/prefsSync'
 import { useSyncEvents } from './lib/syncEvents'
 import { ComicPage } from './routes/Comic'
 import { LoginPage, SetupPage } from './routes/Auth'
@@ -79,6 +80,7 @@ const authRoute = createRoute({
 /** Every signed-in page: the splash, and live updates from other devices. */
 function SignedIn() {
   useSyncEvents()
+  usePrefsSync()
   return (
     <>
       <Splash />
@@ -92,10 +94,12 @@ const shellRoute = createRoute({ getParentRoute: () => authRoute, id: 'shell', c
 const shelfRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/',
-  validateSearch: (s: Record<string, unknown>): { filter?: ShelfFilter } =>
-    FILTERS.includes(s.filter as ShelfFilter) && s.filter !== 'all'
-      ? { filter: s.filter as ShelfFilter }
-      : {},
+  validateSearch: (s: Record<string, unknown>): { filter?: ShelfFilter; group?: string } =>
+    typeof s.group === 'string' && s.group
+      ? { group: s.group }
+      : FILTERS.includes(s.filter as ShelfFilter) && s.filter !== 'all'
+        ? { filter: s.filter as ShelfFilter }
+        : {},
   component: ShelfPage,
 })
 

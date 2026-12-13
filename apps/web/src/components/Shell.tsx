@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, getRouteApi, useNavigate, useRouterState } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FILTERS, matchFilter, type ShelfFilter } from '../lib/format'
+import { useGroupAction, useGroups } from '../lib/groups'
 import { useAnnotations, useIdeas } from '../lib/notes'
 import { keys, useBooks } from '../lib/queries'
 import { useUI } from '../lib/store'
@@ -27,7 +28,25 @@ export function Shell() {
   const { data } = useBooks()
   const loc = useRouterState({ select: (r) => r.location })
   const onShelf = loc.pathname === '/'
-  const filter = ((loc.search as { filter?: ShelfFilter }).filter ?? 'all') as ShelfFilter
+  const search = loc.search as { filter?: ShelfFilter; group?: string }
+  const filter = (search.filter ?? 'all') as ShelfFilter
+  const { data: groupsData } = useGroups()
+  const groupAction = useGroupAction()
+  const [newGroup, setNewGroup] = useState<string | null>(null)
+  const createGroup = () => {
+    const name = newGroup?.trim()
+    setNewGroup(null)
+    if (name)
+      groupAction.mutate(
+        { op: 'create', name },
+        {
+          onSuccess: (out) => {
+            const g = out.groups.find((x) => x.name === name.split(/\s+/).join(' '))
+            if (g) void navigate({ to: '/', search: { group: g.id } })
+          },
+        },
+      )
+  }
   const books = data?.books ?? []
   const name = desktop ? t('settings.localUser') : me.user.name
   const qc = useQueryClient()
@@ -110,13 +129,53 @@ export function Shell() {
         {FILTERS.map((f) => (
           <button
             key={f}
-            className={`${s.navItem} ${s.group} ${onShelf && filter === f ? s.on : ''}`}
+            className={`${s.navItem} ${s.group} ${onShelf && !search.group && filter === f ? s.on : ''}`}
             onClick={() => void navigate({ to: '/', search: f === 'all' ? {} : { filter: f } })}
           >
             <span>{t(`filters.${f}`)}</span>
             <em>{books.filter((b) => matchFilter(b, f)).length}</em>
           </button>
         ))}
+        <div className={s.groupTitle}>{t('groups.title')}</div>
+        {(groupsData?.groups ?? []).map((g) => (
+          <button
+            key={g.id}
+            className={`${s.navItem} ${s.group} ${onShelf && search.group === g.id ? s.on : ''}`}
+            onClick={() => void navigate({ to: '/', search: { group: g.id } })}
+            data-testid="group-nav"
+            title={g.name}
+          >
+            <span>{g.name}</span>
+            <em>{books.filter((b) => g.bookIds.includes(b.id)).length}</em>
+          </button>
+        ))}
+        {newGroup === null ? (
+          <button
+            className={`${s.navItem} ${s.group}`}
+            onClick={() => setNewGroup('')}
+            data-testid="group-new"
+            title={t('groups.new')}
+          >
+            <Icon name="plus" size={16} />
+            <span>{t('groups.new')}</span>
+          </button>
+        ) : (
+          <input
+            className={s.groupInput}
+            autoFocus
+            maxLength={64}
+            value={newGroup}
+            placeholder={t('groups.placeholder')}
+            aria-label={t('groups.new')}
+            data-testid="group-new-input"
+            onChange={(e) => setNewGroup(e.target.value)}
+            onBlur={createGroup}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') createGroup()
+              else if (e.key === 'Escape') setNewGroup(null)
+            }}
+          />
+        )}
         <div className={s.foot}>
           <div className={s.avatar}>{name.slice(0, 1).toUpperCase()}</div>
           <span>{name}</span>

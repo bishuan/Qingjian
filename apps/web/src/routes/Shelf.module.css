@@ -245,6 +245,24 @@
   font-size: 14px;
   color: var(--text-1);
 }
+.menuTitle {
+  display: block;
+  padding: 4px 10px 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.groupName {
+  height: 34px;
+  min-width: 160px;
+  padding: 0 10px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--line);
+  background: var(--fill);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+}
 .menu button:hover {
   background: rgba(127, 127, 127, 0.12);
 }

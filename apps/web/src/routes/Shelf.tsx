@@ -10,6 +10,7 @@ import { Cover } from '../components/Cover'
 import { Icon } from '../components/Icon'
 import { DropOverlay, ImportButton, useAddFiles, useFileDrop } from '../components/Import'
 import { FILTERS, coverColors, greetingKey, matchFilter, percent } from '../lib/format'
+import { movedPosition, useGroupAction, useGroups } from '../lib/groups'
 import { useBooks, useDeleteBook, useStats } from '../lib/queries'
 import { useUI } from '../lib/store'
 import { useUploads } from '../lib/uploads'
@@ -35,7 +36,13 @@ function status(b: Book, t: TFunction) {
 export function ShelfPage() {
   const { t } = useTranslation()
   const { me } = authApi.useRouteContext()
-  const { filter = 'all' } = shelfApi.useSearch()
+  const { filter = 'all', group: groupId } = shelfApi.useSearch()
+  const { data: groupsData } = useGroups()
+  const groupList = groupsData?.groups ?? []
+  const groupAction = useGroupAction()
+  const group = groupList.find((g) => g.id === groupId) ?? null
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [deletingGroup, setDeletingGroup] = useState(false)
   const navigate = useNavigate()
   const showToast = useUI((u) => u.showToast)
   const { data, isLoading } = useBooks()
@@ -94,12 +101,12 @@ export function ShelfPage() {
     const needle = q.trim().toLowerCase()
     return books.filter(
       (b) =>
-        matchFilter(b, filter) &&
+        (groupId ? !!group?.bookIds.includes(b.id) : matchFilter(b, filter)) &&
         (!needle ||
           b.title.toLowerCase().includes(needle) ||
           b.authors.some((a) => a.toLowerCase().includes(needle))),
     )
-  }, [books, filter, q])
+  }, [books, filter, q, groupId, group])
 
   // Bring the newest imported book into view once it is on the shelf, and
   // let its highlight fade after a few seconds.
@@ -253,17 +260,68 @@ export function ShelfPage() {
         ) : null}
 
         <div className={s.filter}>
-          <h3>{filter === 'all' ? t('shelf.allBooks') : t(`filters.${filter}`)}</h3>
-          {FILTERS.map((f) => (
-            <button
-              key={f}
-              className={`chip ${filter === f ? 'on' : ''}`}
-              onClick={() => void navigate({ to: '/', search: f === 'all' ? {} : { filter: f } })}
-            >
-              {t(`filters.${f}`)}
-              <em>{books.filter((b) => matchFilter(b, f)).length}</em>
-            </button>
-          ))}
+          {group ? (
+            renaming !== null ? (
+              <input
+                className={s.groupName}
+                autoFocus
+                maxLength={64}
+                value={renaming}
+                aria-label={t('groups.rename')}
+                data-testid="group-rename-input"
+                onChange={(e) => setRenaming(e.target.value)}
+                onBlur={() => setRenaming(null)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && renaming.trim()) {
+                    groupAction.mutate({ op: 'rename', id: group.id, name: renaming })
+                    setRenaming(null)
+                  } else if (e.key === 'Escape') setRenaming(null)
+                }}
+              />
+            ) : (
+              <h3 data-testid="group-title">{group.name}</h3>
+            )
+          ) : (
+            <h3>{filter === 'all' ? t('shelf.allBooks') : t(`filters.${filter}`)}</h3>
+          )}
+          {group ? (
+            <>
+              <button className="chip" data-testid="group-rename" onClick={() => setRenaming(group.name)}>
+                {t('groups.rename')}
+              </button>
+              {([-1, 1] as const).map((dir) => {
+                const i = groupList.findIndex((g) => g.id === group.id)
+                const position = movedPosition(groupList, i, dir)
+                return (
+                  <button
+                    key={dir}
+                    className="chip"
+                    data-testid={dir < 0 ? 'group-up' : 'group-down'}
+                    disabled={position === null}
+                    onClick={() =>
+                      position !== null && groupAction.mutate({ op: 'move', id: group.id, position })
+                    }
+                  >
+                    {t(dir < 0 ? 'groups.moveUp' : 'groups.moveDown')}
+                  </button>
+                )
+              })}
+              <button className="chip" data-testid="group-delete" onClick={() => setDeletingGroup(true)}>
+                {t('groups.delete')}
+              </button>
+            </>
+          ) : (
+            FILTERS.map((f) => (
+              <button
+                key={f}
+                className={`chip ${filter === f ? 'on' : ''}`}
+                onClick={() => void navigate({ to: '/', search: f === 'all' ? {} : { filter: f } })}
+              >
+                {t(`filters.${f}`)}
+                <em>{books.filter((b) => matchFilter(b, f)).length}</em>
+              </button>
+            ))
+          )}
           <span className={s.sp} />
           <button className="icon-btn on" aria-label="grid">
             <Icon name="grid" size={20} />
@@ -310,7 +368,6 @@ export function ShelfPage() {
                   className={`${s.book} ${fresh[b.id] ? s.fresh : ''}`}
                   onClick={() => open(b)}
                   onContextMenu={(e) => {
-                    if (!isAdmin) return
                     e.preventDefault()
                     setMenu(b.id)
                   }}
@@ -323,33 +380,51 @@ export function ShelfPage() {
                   <p>{b.title}</p>
                   {status(b, t)}
                 </button>
-                {isAdmin ? (
-                  <button
-                    className={s.more}
-                    aria-label={t('shelf.more')}
-                    title={t('shelf.more')}
-                    aria-haspopup="menu"
-                    aria-expanded={menu === b.id}
-                    data-testid="book-more"
-                    data-book-menu
-                    onClick={() => setMenu(menu === b.id ? null : b.id)}
-                  >
-                    <Icon name="more" size={18} />
-                  </button>
-                ) : null}
+                <button
+                  className={s.more}
+                  aria-label={t('shelf.more')}
+                  title={t('shelf.more')}
+                  aria-haspopup="menu"
+                  aria-expanded={menu === b.id}
+                  data-testid="book-more"
+                  data-book-menu
+                  onClick={() => setMenu(menu === b.id ? null : b.id)}
+                >
+                  <Icon name="more" size={18} />
+                </button>
                 {menu === b.id ? (
                   <div className={s.menu} role="menu" data-book-menu>
-                    <button
-                      role="menuitem"
-                      className={s.danger}
-                      onClick={() => {
-                        setMenu(null)
-                        setRemoving(b)
-                      }}
-                    >
-                      <Icon name="trash" size={18} />
-                      {t('shelf.remove')}
-                    </button>
+                    {groupList.length ? <small className={s.menuTitle}>{t('groups.addTo')}</small> : null}
+                    {groupList.map((g) => {
+                      const on = g.bookIds.includes(b.id)
+                      return (
+                        <button
+                          key={g.id}
+                          role="menuitemcheckbox"
+                          aria-checked={on}
+                          data-testid="book-group"
+                          onClick={() =>
+                            groupAction.mutate({ op: 'member', id: g.id, bookId: b.id, in: !on })
+                          }
+                        >
+                          <Icon name={on ? 'check' : 'plus'} size={18} />
+                          {g.name}
+                        </button>
+                      )
+                    })}
+                    {isAdmin ? (
+                      <button
+                        role="menuitem"
+                        className={s.danger}
+                        onClick={() => {
+                          setMenu(null)
+                          setRemoving(b)
+                        }}
+                      >
+                        <Icon name="trash" size={18} />
+                        {t('shelf.remove')}
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -357,6 +432,26 @@ export function ShelfPage() {
           </div>
         )}
       </div>
+      {deletingGroup && group ? (
+        <Confirm
+          title={t('groups.deleteTitle', { name: group.name })}
+          body={t('groups.deleteBody')}
+          action={t('common.delete')}
+          busy={groupAction.isPending}
+          onConfirm={() =>
+            groupAction.mutate(
+              { op: 'delete', id: group.id },
+              {
+                onSuccess: () => {
+                  setDeletingGroup(false)
+                  void navigate({ to: '/' })
+                },
+              },
+            )
+          }
+          onCancel={() => setDeletingGroup(false)}
+        />
+      ) : null}
       {removing ? (
         <Confirm
           title={t('shelf.removeTitle', { title: removing.title })}

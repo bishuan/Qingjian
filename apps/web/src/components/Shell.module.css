@@ -80,6 +80,17 @@
 .navItem.group {
   height: 34px;
 }
+.groupInput {
+  height: 34px;
+  margin: 0 4px;
+  padding: 0 10px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--line);
+  background: var(--fill);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 14px;
+}
 .groupTitle {
   font-size: 12px;
   color: var(--text-3);
@@ -138,6 +149,7 @@
   .navItem > span:not(:global(.ic)),
   .navItem em,
   .groupTitle,
+  .groupInput,
   .navItem.group,
   .foot > span:not(:global(.ic)) {
     display: none;

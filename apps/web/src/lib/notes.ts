@@ -94,6 +94,8 @@ export function useSaveAnnotation(bookId: string, bookTitle = '') {
         position: body.position ?? 0,
         createdAt: now,
         updatedAt: now,
+        textAt: now,
+        colorAt: now,
       })
     },
     onSuccess: (a) => putAnnotation(qc, a),
