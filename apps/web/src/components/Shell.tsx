@@ -156,7 +156,11 @@ export function Shell() {
             data-testid="group-new"
             title={t('groups.new')}
           >
-            <Icon name="plus" size={16} />
+            {/* A text mark, not an Icon: the collapsed rail hides this row, and
+                every .ic in the sidebar must stay laid out there. */}
+            <span className={s.plus} aria-hidden="true">
+              +
+            </span>
             <span>{t('groups.new')}</span>
           </button>
         ) : (

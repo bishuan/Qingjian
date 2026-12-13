@@ -80,6 +80,13 @@
 .navItem.group {
   height: 34px;
 }
+.plus {
+  width: 16px;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1;
+  text-align: center;
+}
 .groupInput {
   height: 34px;
   margin: 0 4px;
