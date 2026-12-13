@@ -1,26 +1,25 @@
 # Android E2E, the built-in engine fails (FAKE_ENGINE = "fail"): listening
 # carries on with the system voice, or pauses when the phone has none that
 # answers within 15 s; either way it never sits at 准备中 and the controls
-# still work.
+# still work. (It starts where listen-edge-run left the book, at its end, so
+# the queue may be a single sentence.)
 appId: io.github.bishuan.qingjian
 ---
 - runFlow: listen-edge-open.yaml
 - extendedWaitUntil:
     visible:
       id: listen-state
-      text: "(正在朗读|已暂停)"
+      text: "(正在朗读|已暂停|已读完)"
     timeout: 40000
 - takeScreenshot: 76-edge-system-voice
-- tapOn:
-    id: listen-next
-- extendedWaitUntil:
-    visible:
-      id: listen-position
-      text: "([2-9]|[1-9][0-9]+) / [0-9]+"
-    timeout: 10000
+# The controls answer: 关闭听书 closes the player and leaves the book open.
 - tapOn:
     id: listen-stop
 - extendedWaitUntil:
     notVisible:
-      id: tts-mini
-    timeout: 15000
+      id: listen
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+    timeout: 10000
