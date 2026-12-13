@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/bishuan/Qingjian/apps/desktop/internal/local"
 	"github.com/bishuan/Qingjian/server/pkg/engine"
@@ -128,6 +129,8 @@ func headless(app *local.App, inst *local.Instance, addr, route string) error {
 			fmt.Println("QINGJIAN_OPEN=" + srv.URL(r))
 		}
 	})
+	// The update check runs here too (tests point it at a mock with QINGJIAN_UPDATE_URL).
+	app.CheckUpdatesLater(context.Background(), time.Second)
 	fmt.Println("QINGJIAN_URL=" + srv.LaunchURL(route))
 	fmt.Println("QINGJIAN_DATA=" + app.DataDir)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

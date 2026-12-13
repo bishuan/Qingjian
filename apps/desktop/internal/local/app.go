@@ -10,6 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bishuan/Qingjian/apps/desktop/internal/credentials"
+	"github.com/bishuan/Qingjian/apps/desktop/internal/remote"
+	"github.com/bishuan/Qingjian/apps/desktop/internal/update"
 	"github.com/bishuan/Qingjian/server/pkg/engine"
 )
 
@@ -24,6 +27,12 @@ type Options struct {
 type App struct {
 	Engine  *engine.Engine
 	DataDir string
+	// Prefs are the desktop's own settings (tray, update check).
+	Prefs *PrefsStore
+	// Sync is the optional connection to a sync server (connection mode).
+	Sync *remote.Manager
+	// Updates checks GitHub for a newer release.
+	Updates *update.Checker
 	log     *slog.Logger
 	token   string
 	cancel  context.CancelFunc
@@ -84,13 +93,59 @@ func Start(ctx context.Context, o Options) (*App, error) {
 		}
 		return nil, err
 	}
-	return &App{Engine: e, DataDir: dir, log: log, token: token, cancel: cancel}, nil
+	prefs, err := openPrefs(dir)
+	if err != nil {
+		log.Warn("desktop: preferences unreadable; using the defaults", "err", err)
+	}
+	a := &App{Engine: e, DataDir: dir, Prefs: prefs, log: log, token: token, cancel: cancel,
+		Updates: update.New(engine.Version)}
+	a.Sync = remote.New(dir, e, token, engine.Version, credentials.Open(dir), log)
+	return a, nil
+}
+
+// CheckUpdatesLater checks for a newer release after delay, unless the user
+// turned the check off. The window shows the result as a notice.
+func (a *App) CheckUpdatesLater(ctx context.Context, delay time.Duration) {
+	if !a.Prefs.Get().CheckUpdates {
+		return
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		r := a.Updates.Check(ctx)
+		if r.Error != "" {
+			a.log.Info("desktop: update check failed", "err", r.Error)
+		} else if r.Newer {
+			a.log.Info("desktop: a newer release is out", "latest", r.Latest, "current", r.Current)
+		}
+	}()
+}
+
+// RecentBooks are the last n books read, most recent first.
+func (a *App) RecentBooks(ctx context.Context, n int) ([]engine.LocalBook, error) {
+	bs, err := a.Engine.LocalBooks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]engine.LocalBook, 0, n)
+	for _, b := range bs {
+		if b.ReadAt > 0 && len(out) < n {
+			out = append(out, b)
+		}
+	}
+	return out, nil
 }
 
 // Close stops background work and closes the database. Safe to call twice.
 func (a *App) Close() error {
 	var err error
 	a.once.Do(func() {
+		a.Sync.Close()
 		a.cancel()
 		err = a.Engine.Close()
 	})

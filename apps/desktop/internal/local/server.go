@@ -36,6 +36,11 @@ const (
 type Native interface {
 	// PickFolder shows the system folder dialog; "" means cancelled.
 	PickFolder() (string, error)
+	// OpenURL opens a web page in the system browser.
+	OpenURL(url string) error
+	// HasTray says whether a system tray icon is shown (not every Linux
+	// desktop has a tray); close-to-tray needs one.
+	HasTray() bool
 }
 
 // Server serves one App on loopback.
@@ -181,10 +186,13 @@ type Info struct {
 	// Native is false in the headless test server (no dialogs).
 	Native  bool   `json:"native"`
 	DataDir string `json:"dataDir"`
+	// Tray: a system tray icon is shown (close-to-tray can be offered).
+	Tray bool `json:"tray"`
 }
 
 func (s *Server) info() Info {
-	return Info{Version: s.version, Native: s.native != nil, DataDir: s.app.DataDir}
+	return Info{Version: s.version, Native: s.native != nil, DataDir: s.app.DataDir,
+		Tray: s.native != nil && s.native.HasTray()}
 }
 
 func (s *Server) script(w http.ResponseWriter) {
@@ -226,7 +234,7 @@ func (s *Server) desktopAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, PickResult{Cancelled: dir == "", Path: dir})
 	default:
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		s.moreAPI(w, r)
 	}
 }
 

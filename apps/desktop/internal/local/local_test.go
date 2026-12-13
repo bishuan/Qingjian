@@ -134,9 +134,19 @@ func TestStartBadDataDir(t *testing.T) {
 	}
 }
 
-type fakeNative struct{ folder string }
+type fakeNative struct {
+	folder string
+	opened *[]string
+}
 
 func (f fakeNative) PickFolder() (string, error) { return f.folder, nil }
+func (f fakeNative) HasTray() bool               { return true }
+func (f fakeNative) OpenURL(u string) error {
+	if f.opened != nil {
+		*f.opened = append(*f.opened, u)
+	}
+	return nil
+}
 
 func browser(t *testing.T) *http.Client {
 	jar, _ := cookiejar.New(nil)
