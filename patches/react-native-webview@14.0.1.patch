@@ -1,0 +1,43 @@
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+index 80c68034b193a47bedb56ca527352de9548e8ac6..a9fb40c084af3dfad3b081b7e844245cdfbcc2c5 100644
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+@@ -3,6 +3,8 @@ package com.reactnativecommunity.webview;
+ import android.annotation.SuppressLint;
+ import android.graphics.Rect;
+ import android.net.Uri;
++import android.os.Handler;
++import android.os.Looper;
+ import android.text.TextUtils;
+ import android.view.ActionMode;
+ import android.view.Menu;
+@@ -324,13 +326,19 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+       injectJavascriptObject();
+     }
+ 
++    private static final Handler MAIN = new Handler(Looper.getMainLooper());
++
+     public void onMessage(String message, String sourceUrl) {
+         ThemedReactContext reactContext = getThemedReactContext();
+         RNCWebView mWebView = this;
+ 
+         if (mRNCWebViewClient != null) {
+             WebView webView = this;
+-            webView.post(new Runnable() {
++            // Qingjian: the main looper, not View.post(): a view detached from
++            // its window (a screen covered by another in a native stack) holds
++            // View.post() runnables until it is attached again, so the page's
++            // messages would wait for the screen to come back.
++            MAIN.post(new Runnable() {
+                 @Override
+                 public void run() {
+                     if (mRNCWebViewClient == null) {
+@@ -446,7 +454,7 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+         public void postMessage(String message) {
+             if (mWebView.getMessagingEnabled()) {
+                 // Post to main thread because `mWebView.getUrl()` requires to be executed on main.
+-                mWebView.post(() -> mWebView.onMessage(message, mWebView.getUrl()));
++                MAIN.post(() -> mWebView.onMessage(message, mWebView.getUrl()));
+             } else {
+                 FLog.w(TAG, "ReactNativeWebView.postMessage method was called but messaging is disabled. Pass an onMessage handler to the WebView.");
+             }

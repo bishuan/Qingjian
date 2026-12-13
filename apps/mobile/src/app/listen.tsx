@@ -256,10 +256,9 @@ export default function ListenScreen() {
           </Pressable>
           <Pressable
             testID="listen-stop"
-            onPress={() => {
-              stopListening()
-              router.back()
-            }}
+            // The session ending takes the player away (the effect above): a
+            // second router.back() here closed the book behind it too.
+            onPress={stopListening}
             hitSlop={8}
             style={styles.link}
           >
