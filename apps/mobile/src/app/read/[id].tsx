@@ -696,7 +696,10 @@ export default function ReaderScreen() {
               send({ type: 'goTo', target: remote.locator })
               clearRemote(id)
             }}
-            style={({ pressed }) => [styles.remoteBtn, { backgroundColor: pressed ? '#24605A' : '#2F6E67' }]}
+            style={({ pressed }) => [
+              styles.remoteBtn,
+              { backgroundColor: palette(false).primaryText, opacity: pressed ? 0.85 : 1 },
+            ]}
           >
             <Text style={[type.footnote, { color: '#FFFFFF', fontWeight: '600' }]}>
               {t('reader.remoteJump')}
