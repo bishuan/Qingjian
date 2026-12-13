@@ -10,7 +10,7 @@ date: 2026-12-11
 | 项目 | 内容 |
 |---|---|
 | 文档类型 | 技术方案（架构与选型） |
-| 版本 / 日期 | v1.8 · 2026-12-12 |
+| 版本 / 日期 | v1.11 · 2026-12-13 |
 | 对应文档 | 青简-PRD v1.3、青简-DRD v1.2、UI 设计规范 v1.0 |
 | 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
 | 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
@@ -20,6 +20,7 @@ date: 2026-12-11
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.11 | 2026-12-13 | M4 桌面端第二阶段（6.5）：连接模式（可选同步服务器）——共用的 Go 同步客户端 `server/pkg/syncclient` 在本机内嵌引擎与远端服务端之间双向复制（同一套第 8 章协议，两端各自按 HLC / 冲突副本规则应用，本机书库为主库，书本身不传），`internal/remote` 管连接、SSE 实时同步与断网补齐，会话令牌存系统钥匙串（无钥匙串时 AES-256-GCM 加密文件）；系统托盘（Linux 检测 StatusNotifierWatcher）与「关闭到托盘」；启动时查询 GitHub 最新发布并提示更新（只提示，不自动安装）；`desktop.json` 偏好；Web 设置页「桌面」与更新提示条 |
 | v1.10 | 2026-12-13 | Android「AI 教学」第一版（9.1）：书的 AI 入口分「助读 / 教学」；备课在手机上经阅读页协议 `bookSection`（`Reader.sectionPlain`，PDF 用文本层）读出全书，按 6000 字分块写读书笔记、按 9000 字分组编排课程大纲，逐段落库可断点续跑；上课按讲稿逐环节讲解 → 提问 → 批改（选择 / 精确填空本机判，其余交 AI），进度、得分、错题本存本地库（迁移第 3 版 teach_* 表）；提示词与解析在 `@qingjian/core/teach` |
 | v1.9 | 2026-12-12 | M4 实时同步（第 8 章按实现重写）：变更日志 `sync_changes` 与 seq 游标、`GET /api/sync/pull` / `POST /api/sync/push`、HLC（折进毫秒）、记录级 LWW + 笔记 / 灵感正文冲突副本、墓碑 90 天与同步下限、`GET /api/sync/events`（SSE，进程内 Hub，可换 Broker）；App 前台实时同步、Web 订阅并提示远端进度 |
 | v1.8 | 2026-12-12 | M3 收尾（第 10 章）：Android 经同步服务器使用云端音色（`CloudEngine` 调 `POST /api/tts/speak`，解码后走内置引擎同一条 PCM 播放路径，离线 / 出错回退本机音色；不配置服务器不联网）；Web 选区工具条「朗读」；Web Media Session（章节、书名、封面与播放 / 暂停 / 上一句 / 下一句） |
@@ -159,7 +160,7 @@ qingjian/
 
 ## 6.5 桌面端（Wails v3）
 
-第一阶段（本机模式）已实现，代码在 `apps/desktop`（Go 模块 `github.com/bishuan/Qingjian/apps/desktop`，Wails **v3.1.0**，版本锁在 go.mod）。
+第一阶段（本机模式）与第二阶段（连接模式、系统托盘、更新提示）已实现，代码在 `apps/desktop`（Go 模块 `github.com/bishuan/Qingjian/apps/desktop`，Wails **v3.1.0**，版本锁在 go.mod）。
 
 **结构**
 
@@ -168,6 +169,8 @@ qingjian/
 | 窗口 | `apps/desktop/main.go`、`gui.go` | Wails 应用与一个 WebviewWindow（Linux GTK 4 + WebKitGTK 6.0，Windows WebView2，macOS WKWebView）；原生文件夹对话框；macOS 的「打开文件」Apple 事件 |
 | 本机核心 | `apps/desktop/internal/local` | 不含 GUI 代码，单元测试覆盖：数据目录、启动 / 关闭内嵌引擎、免登录本地会话、回环 HTTP 服务、文件参数导入、单实例转交、代理绕过 |
 | 服务端核心 | `server/pkg/engine` | 与服务端二进制同一个 `engine.New` / `Handler()`；为内嵌新增 `LocalSession`、`ImportFile`、`AddLibrary`、`DefaultConfig`，服务端二进制不调用它们 |
+| 连接模式 | `apps/desktop/internal/remote`、`server/pkg/syncclient` | 见下文「连接模式」；`internal/credentials` 存会话令牌，`internal/store` 原子写入数据目录里的小 JSON 文件（`desktop.json`、`sync.json`、`sync-state.json`） |
+| 托盘与更新 | `apps/desktop/tray*.go`、`internal/update` | 见下文「系统托盘与更新提示」 |
 | 前端 | `apps/web`（不另建前端） | 读到 `window.__QINGJIAN_DESKTOP__` 时：问候语不带用户名、侧栏显示「本机」、设置 → 账号显示本机模式与数据目录且不显示退出登录、书库「浏览」改用系统文件夹对话框 |
 
 **内置服务端的访问方式**：引擎的 Handler 挂在 `127.0.0.1:<随机端口>` 上（`local.Serve`），窗口打开 `http://127.0.0.1:<端口>/<路由>?qj_desktop=<本次启动的随机密钥>`，密钥换成 `HttpOnly`、`SameSite=Strict` 的 Cookie 后重定向；没有这个 Cookie 的请求一律 403，Host 不是回环地址的请求（DNS 重绑定）也拒绝，所以局域网、本机其他程序和浏览器里的网页都用不了它。每个请求由包装层加上本地会话的 `Authorization: Bearer`，`POST /api/auth/logout` 变成空操作；HTML 页面在 `</head>` 前插入 `<script src="/desktop/desktop.js">`（同源脚本，CSP 不变）。没有采用 Wails 资产处理器（不占端口）：v3.1.0 在 Windows 上把响应整个缓冲后才交给 WebView2（AI 助读的 SSE 无法流式），macOS 的 WKWebView 不给自定义协议传二进制请求体（Wails 用 base64 文本转发，大文件导入不可行）。WebKitGTK 会使用环境变量里的 `http_proxy`，所以启动时把 `127.0.0.1,localhost,::1` 加进 `no_proxy`。
@@ -182,7 +185,11 @@ qingjian/
 
 **打包**（`apps/desktop/scripts/package.sh`，CI 的 Desktop 任务三平台各跑一次）：Linux `qingjian-desktop-linux-<arch>.tar.gz`（含 .desktop 与 `install.sh`，注册「打开方式」）；Windows `qingjian-desktop-windows-<arch>.zip`（go-winres 写入图标与清单，`-H windowsgui`）；macOS `qingjian-desktop-macos-universal.zip`（arm64 + x86_64 的 `Qingjian.app`，Info.plist 声明文档类型与 `NSAllowsLocalNetworking`，ad-hoc 签名）。图标由 `scripts/desktop-icons.py` 从 `assets/brand` 生成。均未做代码签名 / 公证。
 
-**后续（第二阶段）**：**连接模式**（登录远端服务端，本地缓存加同步）——`local.Server` 只是在引擎 Handler 前加了一层，连接模式可以在同一窗口里换成指向远端的代理或切换起始地址，本机数据目录不受影响；系统托盘、全局快捷键、Windows 安装包里的文件关联、自动更新（Wails updater）与代码签名。
+**连接模式**（第二阶段）：本机书库始终是主库，可选连接一台自建青简服务端（「设置 → 同步」，`POST /desktop/api/sync/connect` / `disconnect`，`GET /desktop/api/sync` 查状态）。没有采用「窗口切到远端」或代理：两端都说第 8 章的同步协议，`syncclient.Replicate` 在本机引擎（进程内调用，用本地会话）与远端之间来回搬变更——按各自游标把本机的变更推到远端、远端的变更推到本机，两端各用自己的规则（HLC 后写者胜、正文冲突副本、墓碑）应用，客户端不做合并，只记住每条记录两边都有的版本（`synced`，作为推送的 base，并防止回声）。书不上传也不下载：进度、书签、划线笔记只同步两边都有的书（本机书按文件 SHA-256 经 `POST /api/books/match` 关联），灵感全部同步并映射来源书 id；关联的书变化时两边的变更日志从头重读一次。状态存 `sync-state.json`（游标只在一批应用成功后前移，出错也保持一致）。实时：连接期间保持远端 `GET /api/sync/events`（断线指数退避重连），本机写入经 `engine.LocalChanges` 通知；收到远端通知 300 ms、本机写入 1.5 s 后同步，每 5 分钟兜底一次，与 App 相同；断网照常使用，恢复后补齐。会话令牌（不存密码）放系统钥匙串（go-keyring：Windows 凭据管理器、macOS 钥匙串、Linux Secret Service），没有钥匙串时 AES-256-GCM 加密存数据目录（密钥文件仅本用户可读；`QINGJIAN_CREDENTIALS=file` 强制此方式）。「断开连接」停止同步、尽力退出远端登录并忘记服务器，本机数据不删；重连同一服务器与账号沿用同步状态。
+
+**系统托盘与更新提示**（第二阶段）：托盘菜单显示 / 隐藏窗口、最近读的书（`engine.LocalBooks`）、退出；`desktop.json` 的「关闭窗口时最小化到托盘」默认关闭。Linux 只有会话总线上有 `org.kde.StatusNotifierWatcher` 时才建托盘（否则不显示图标，该选项不可用），Windows / macOS 总是可用。启动时（可在「设置 → 桌面」关闭或手动检查）`internal/update` 请求 GitHub `releases/latest`，有更新的版本时窗口底部显示提示，只打开 GitHub 发布页链接，由用户自己下载安装（安装包未签名，不自动下载或替换自身）；`QINGJIAN_UPDATE_URL` 供测试改地址。`e2e/desktop.py --server-bin` 另起一个真实服务端，端到端覆盖连接、双向同步、断开与更新提示。
+
+**后续**：全局快捷键、自动安装更新（Wails updater）与代码签名 / 公证。
 
 # 7. 服务端设计
 
@@ -305,7 +312,7 @@ qingjian/
 |---|---|
 | Android App | `src/lib/sync/engine.ts`（`runSyncV2`）：先按内容哈希关联书（`POST /api/books/match`），再推送 `updatedAt > syncedAt` 的进度 / 书签 / 划线笔记 / 灵感（`base = syncedAt`，用户编辑不重置 syncedAt），然后从游标拉取并应用（`decidePull`）。服务器没有同步接口（404）时退回旧的逐条接口合并（`runSync`）。`src/lib/sync/live.ts`：App 在前台且已登录时用 `connectSyncEvents` 保持事件流（expo/fetch 读流，失败时退回 XMLHttpRequest 的 progress 事件；XHR 的 responseText 会一直增长，所以每 10 分钟换一条连接），收到通知 300 ms 后拉取，本地写入 1.5 s 后推送（进度 4 s），重连后补拉，每 5 分钟兜底同步一次；进入后台先推送待发的修改再断开，回到前台立即同步；`createSyncScheduler` 保证同一时间只有一个同步、运行中再请求只补跑一次。「设置 → 同步」显示实时连接状态（已连接 / 正在连接 / 连不上，稍后重试 / 登录已过期）、上次同步时间、上次结果与错误 |
 | Web | `src/lib/syncEvents.ts`：已登录的页面用 `EventSource` 订阅（同源 Cookie 鉴权，浏览器自带重连与 Last-Event-ID），收到 `changed` 300 ms 后 invalidate 书架、书、书签、统计、笔记、灵感的 TanStack Query；阅读页的远端进度提示见 8.3 |
-| 桌面端 | 内嵌同一服务端引擎，Web 界面同上；本机模式只有这一台设备，事件流照常工作 |
+| 桌面端 | 内嵌同一服务端引擎，Web 界面同上（本机事件流照常工作）。连接模式（6.5）：`server/pkg/syncclient`（Go，协议类型直接用服务端的 `api` 包）的 `Replicate` 在本机引擎与远端服务端之间双向复制，按内容哈希关联书；`apps/desktop/internal/remote` 保持远端 SSE，远端通知 300 ms、本机写入 1.5 s 后同步，每 5 分钟兜底；「设置 → 同步」显示连接状态、上次同步时间与结果 |
 
 WebDAV 作为**备份目标**保留（导出 / 导入完整数据包），不作为同步方式。
 
