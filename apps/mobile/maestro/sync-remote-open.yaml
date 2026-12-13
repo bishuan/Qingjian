@@ -37,7 +37,7 @@ appId: io.github.bishuan.qingjian
     visible:
       id: book-呐喊（选）
     timeout: 10000
-- takeScreenshot: 53-sync-group
+- takeScreenshot: 66-sync-group
 - tapOn:
     id: book-呐喊（选）
 - extendedWaitUntil:
@@ -46,4 +46,4 @@ appId: io.github.bishuan.qingjian
       text: ".*%"
     timeout: 45000
 - waitForAnimationToEnd
-- takeScreenshot: 54-sync-remote-open
+- takeScreenshot: 67-sync-remote-open

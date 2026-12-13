@@ -12,7 +12,7 @@ appId: io.github.bishuan.qingjian
     text: ".*另一台设备读到.*故乡.*"
 - assertVisible:
     id: remote-stay
-- takeScreenshot: 55-sync-remote-prompt
+- takeScreenshot: 68-sync-remote-prompt
 - tapOn:
     id: remote-jump
 - extendedWaitUntil:
@@ -25,4 +25,4 @@ appId: io.github.bishuan.qingjian
       id: reader-progress
       text: ".*([4-9][0-9]|100)%"
     timeout: 15000
-- takeScreenshot: 56-sync-remote-jumped
+- takeScreenshot: 69-sync-remote-jumped
