@@ -229,3 +229,83 @@ func TestNormalizeBase(t *testing.T) {
 		}
 	}
 }
+
+func TestReplicateGroupsPrefsReading(t *testing.T) {
+	s := setup(t)
+	s.run(t)
+	day := time.Now().Format("2006-01-02")
+
+	// A local group with the book in it, a preference and reading time on
+	// the desktop go up.
+	call(t, s.local, "POST", "/api/groups", `{"id":"g1","name":"在读"}`, nil)
+	call(t, s.local, "PUT", "/api/groups/g1/books/"+s.localBook, "", nil)
+	call(t, s.local, "PUT", "/api/prefs", `{"prefs":{"reader.fontSize":{"value":22}}}`, nil)
+	call(t, s.local, "PUT", "/api/books/"+s.localBook+"/progress",
+		`{"locator":"cfi(3)","percent":0.3,"deviceId":"desk","readSeconds":120,"day":"`+day+`"}`, nil)
+	// The phone read on the server.
+	call(t, s.remote, "PUT", "/api/books/"+s.remoteBook+"/progress",
+		`{"locator":"cfi(4)","percent":0.5,"deviceId":"phone","readSeconds":300,"day":"`+day+`"}`, nil)
+	s.run(t)
+	s.run(t)
+
+	type groups struct {
+		Groups []struct {
+			ID      string   `json:"id"`
+			Name    string   `json:"name"`
+			BookIDs []string `json:"bookIds"`
+		} `json:"groups"`
+	}
+	var rg groups
+	call(t, s.remote, "GET", "/api/groups", "", &rg)
+	if len(rg.Groups) != 1 || rg.Groups[0].Name != "在读" || len(rg.Groups[0].BookIDs) != 1 || rg.Groups[0].BookIDs[0] != s.remoteBook {
+		t.Fatalf("remote groups %+v", rg)
+	}
+	var prefs struct {
+		Prefs map[string]struct {
+			Value any `json:"value"`
+		} `json:"prefs"`
+	}
+	call(t, s.remote, "GET", "/api/prefs", "", &prefs)
+	if v, _ := prefs.Prefs["reader.fontSize"].Value.(float64); v != 22 {
+		t.Fatalf("remote prefs %+v", prefs)
+	}
+	// Each device counted once on both sides: 120 + 300.
+	for _, c := range []*syncclient.Client{s.local, s.remote} {
+		var st struct {
+			WeekSeconds int `json:"weekSeconds"`
+		}
+		call(t, c, "GET", "/api/stats", "", &st)
+		if st.WeekSeconds != 420 {
+			t.Fatalf("%s week seconds %d, want 420", c.Base, st.WeekSeconds)
+		}
+	}
+	if r := s.run(t); r.Up != 0 || r.Down != 0 {
+		t.Fatalf("echo %+v", r)
+	}
+
+	// Taken out of the group and the group renamed on the server: both come down.
+	time.Sleep(5 * time.Millisecond)
+	call(t, s.remote, "DELETE", "/api/groups/g1/books/"+s.remoteBook, "", nil)
+	call(t, s.remote, "PATCH", "/api/groups/g1", `{"name":"读完"}`, nil)
+	call(t, s.remote, "PUT", "/api/prefs", `{"prefs":{"reader.theme":{"value":"night"}}}`, nil)
+	if r := s.run(t); r.Down != 3 {
+		t.Fatalf("down %+v", r)
+	}
+	var lg groups
+	call(t, s.local, "GET", "/api/groups", "", &lg)
+	if len(lg.Groups) != 1 || lg.Groups[0].Name != "读完" || len(lg.Groups[0].BookIDs) != 0 {
+		t.Fatalf("local groups %+v", lg)
+	}
+	call(t, s.local, "GET", "/api/prefs", "", &prefs)
+	if v, _ := prefs.Prefs["reader.theme"].Value.(string); v != "night" {
+		t.Fatalf("local prefs %+v", prefs)
+	}
+
+	// A deleted group goes away on the other side.
+	call(t, s.local, "DELETE", "/api/groups/g1", "", nil)
+	s.run(t)
+	call(t, s.remote, "GET", "/api/groups", "", &rg)
+	if len(rg.Groups) != 0 {
+		t.Fatalf("remote groups after delete %+v", rg)
+	}
+}

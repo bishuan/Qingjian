@@ -20,9 +20,12 @@ import (
 // copies for text edited on both sides, tombstones), so nothing is merged
 // here; this only moves changes and remembers which version both sides have.
 //
-// Books are not copied. Progress, bookmarks and notes travel for the books
-// both sides have (matched by content hash); ideas all travel, their source
-// book mapped between the two ids.
+// Books are not copied. Progress, bookmarks, notes, group memberships and
+// reading time travel for the books both sides have (matched by content
+// hash); ideas all travel, their source book mapped between the two ids;
+// shelf groups and synced preferences travel as they are. Reading time is
+// per device: each row is pushed under the device that read it, so totals
+// add up on both sides without counting a device twice.
 
 // State is what replication remembers between runs. Keep it with the local
 // library, one per remote server and user.
@@ -120,6 +123,9 @@ type direction struct {
 type pending struct {
 	key  string
 	item PushItem
+	// device pushes the item under this device id instead of the
+	// replicator's (reading time keeps the device that read).
+	device string
 }
 
 func (d direction) run(ctx context.Context, deviceID string, cursor *int64, st *State, res *Result) error {
@@ -148,7 +154,11 @@ func (d direction) run(ctx context.Context, deviceID string, cursor *int64, st *
 			}
 			seen[key] = true
 			if it, ok := d.convert(c, st.Synced[key]); ok {
-				items = append(items, pending{key, it})
+				p := pending{key: key, item: it}
+				if c.Entity == store.EntityReading && c.Reading != nil {
+					p.device = c.Reading.DeviceID
+				}
+				items = append(items, p)
 			}
 		}
 		since = page.Cursor
@@ -161,12 +171,55 @@ func (d direction) run(ctx context.Context, deviceID string, cursor *int64, st *
 	if reset {
 		for key, at := range st.Synced {
 			entity, id, _ := strings.Cut(key, ":")
-			if seen[key] || entity == store.EntityProgress || at <= 0 {
+			if seen[key] || at <= 0 {
 				continue
 			}
-			items = append(items, pending{key, PushItem{Entity: entity, ID: id, Op: "delete", UpdatedAt: at, Base: at}})
+			switch entity {
+			case store.EntityProgress, store.EntityPref, store.EntityReading:
+				continue // never deleted on their own
+			}
+			id, ok := d.dstID(entity, id)
+			if !ok {
+				continue
+			}
+			items = append(items, pending{key: key, item: PushItem{Entity: entity, ID: id, Op: "delete", UpdatedAt: at, Base: at}})
 		}
 	}
+	// Everything but reading time goes in log order under the replicator's
+	// device (a group before the books put in it); reading time follows,
+	// one run of pushes per device that read.
+	var runs [][]pending
+	var ordered []pending
+	byDevice := map[string][]pending{}
+	var devices []string
+	for _, p := range items {
+		if p.device == "" {
+			ordered = append(ordered, p)
+			continue
+		}
+		if _, ok := byDevice[p.device]; !ok {
+			devices = append(devices, p.device)
+		}
+		byDevice[p.device] = append(byDevice[p.device], p)
+	}
+	runs = append(runs, ordered)
+	for _, dev := range devices {
+		runs = append(runs, byDevice[dev])
+	}
+	for _, run := range runs {
+		dev := deviceID
+		if len(run) > 0 && run[0].device != "" {
+			dev = run[0].device
+		}
+		if err := d.push(ctx, dev, run, st, res); err != nil {
+			return err
+		}
+	}
+	*cursor = since
+	return nil
+}
+
+func (d direction) push(ctx context.Context, deviceID string, items []pending, st *State, res *Result) error {
 	for k := 0; k < len(items); k += pushBatch {
 		batch := items[k:min(k+pushBatch, len(items))]
 		list := make([]PushItem, len(batch))
@@ -180,6 +233,11 @@ func (d direction) run(ctx context.Context, deviceID string, cursor *int64, st *
 		for j, r := range out.Results {
 			p := batch[j]
 			switch r.Status {
+			case "merged":
+				// The destination merged it with its own version field by
+				// field; the merge (newer) comes back the other way, based on
+				// the version the source has now.
+				st.Synced[p.key] = p.item.UpdatedAt
 			case "applied", "conflict":
 				if r.Status == "conflict" {
 					res.Conflicts++
@@ -204,21 +262,56 @@ func (d direction) run(ctx context.Context, deviceID string, cursor *int64, st *
 			// other way. invalid: nothing to retry.
 		}
 	}
-	*cursor = since
 	return nil
 }
 
-// key names a record the same way in both directions.
+// key names a record the same way in both directions: by the remote's ids.
 func (d direction) key(c *Change) (string, bool) {
 	id := c.ID
-	if c.Entity == store.EntityProgress && d.up {
-		rid, ok := d.books[id]
+	if d.up {
+		var ok bool
+		if id, ok = d.mapID(c.Entity, id); !ok {
+			return "", false
+		}
+	}
+	return c.Entity + ":" + id, true
+}
+
+// mapID turns a source record id into the destination's: the ids that
+// contain a book id (progress, member, reading) take the other side's book.
+// false: a book the destination does not have, or a malformed id.
+func (d direction) mapID(entity, id string) (string, bool) {
+	switch entity {
+	case store.EntityProgress:
+		return d.book(id)
+	case store.EntityMember:
+		g, b, ok := store.SplitMemberID(id)
 		if !ok {
 			return "", false
 		}
-		id = rid
+		if b, ok = d.book(b); !ok {
+			return "", false
+		}
+		return store.MemberID(g, b), true
+	case store.EntityReading:
+		b, day, dev, ok := store.SplitReadingID(id)
+		if !ok {
+			return "", false
+		}
+		if b, ok = d.book(b); !ok {
+			return "", false
+		}
+		return store.ReadingID(b, day, dev), true
 	}
-	return c.Entity + ":" + id, true
+	return id, true
+}
+
+// dstID is the destination's id for a record named by its key (remote ids).
+func (d direction) dstID(entity, id string) (string, bool) {
+	if d.up {
+		return id, true
+	}
+	return d.mapID(entity, id)
 }
 
 func (d direction) book(id string) (string, bool) {
@@ -240,6 +333,18 @@ func (d direction) convert(c *Change, synced int64) (PushItem, bool) {
 	if c.Deleted {
 		if synced == 0 || c.Entity == store.EntityProgress {
 			return it, false // never shared, or a book's progress gone with the book
+		}
+		switch c.Entity {
+		case store.EntityPref, store.EntityReading:
+			return it, false // never deleted on their own (a book's reading goes with the book)
+		case store.EntityMember:
+			id, ok := d.mapID(c.Entity, c.ID)
+			if !ok {
+				return it, false
+			}
+			it.ID = id
+			g, b, _ := store.SplitMemberID(id)
+			it.Member = &api.SyncMember{GroupID: g, BookID: b}
 		}
 		it.Op = "delete"
 		if it.UpdatedAt <= 0 {
@@ -293,6 +398,38 @@ func (d direction) convert(c *Change, synced int64) (PushItem, bool) {
 			in.BookID, in.Locator, in.Chapter, in.Quote = bid, i.Locator, i.Chapter, i.Quote
 		}
 		it.Idea = in
+	case store.EntityGroup:
+		g := c.Group
+		if g == nil || strings.TrimSpace(g.Name) == "" {
+			return it, false
+		}
+		v := *g
+		it.Group = &v
+	case store.EntityMember:
+		id, ok := d.mapID(c.Entity, c.ID)
+		if !ok {
+			return it, false
+		}
+		g, b, _ := store.SplitMemberID(id)
+		it.ID, it.Member = id, &api.SyncMember{GroupID: g, BookID: b}
+	case store.EntityPref:
+		if c.Pref == nil {
+			return it, false
+		}
+		it.Pref = &api.SyncPref{Value: c.Pref.Value}
+	case store.EntityReading:
+		r := c.Reading
+		// A row without a device (an old client's) cannot be pushed under
+		// its own device; leave it where it is rather than count it twice.
+		if r == nil || r.DeviceID == "" || strings.Contains(r.DeviceID, "|") || r.Seconds <= 0 {
+			return it, false
+		}
+		bid, ok := d.book(r.BookID)
+		if !ok {
+			return it, false
+		}
+		it.ID = bid
+		it.Reading = &api.SyncReading{BookID: bid, Day: r.Day, Seconds: min(r.Seconds, 86400)}
 	default:
 		// An entity added to the protocol after this client: not carried yet.
 		return it, false
