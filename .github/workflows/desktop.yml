@@ -68,7 +68,7 @@ jobs:
           pnpm turbo run build --filter "@qingjian/web..."
           find server/internal/webui/dist -mindepth 1 ! -name .gitkeep -delete
           cp -R apps/web/dist/. server/internal/webui/dist/
-      - name: go vet + unit tests (embedded server, data dir, local session, file arguments, single instance, sandbox check)
+      - name: go vet + unit tests (embedded server, data dir, local session, file arguments, single instance, sandbox check, connection mode, credentials, update check)
         working-directory: apps/desktop
         env:
           CGO_CFLAGS: -O2 -Wno-deprecated-declarations
@@ -94,14 +94,17 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: e2e/requirements.txt
-      - name: Smoke test — Playwright on the headless desktop server
+      - name: Smoke test — Playwright on the headless desktop server (+ connection mode, update check)
         if: matrix.e2e
         run: |
           python3 -m pip install -q -r e2e/requirements.txt
           python3 -m playwright install --with-deps chromium >/dev/null
           mkdir -p "$RUNNER_TEMP/pw" desktop-e2e
           tar -xzf apps/desktop/dist/qingjian-desktop-linux-*.tar.gz -C "$RUNNER_TEMP/pw" --strip-components=1
-          python3 e2e/desktop.py --bin "$RUNNER_TEMP/pw/qingjian-desktop" --out desktop-e2e --trace
+          # Connection mode syncs with a real server (built from this commit).
+          (cd server && go build -o "$RUNNER_TEMP/qingjian-server" ./cmd/qingjian)
+          python3 e2e/desktop.py --bin "$RUNNER_TEMP/pw/qingjian-desktop" --server-bin "$RUNNER_TEMP/qingjian-server" \
+            --out desktop-e2e --trace
       # Ubuntu 24.04 (like the runners) sets kernel.apparmor_restrict_unprivileged_userns=1,
       # so WebKitGTK's bubblewrap sandbox cannot start for an unconfined program.
       # Prove the fix users get, with the restriction left on and WebKit's
