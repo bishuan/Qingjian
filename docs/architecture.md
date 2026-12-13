@@ -10,7 +10,7 @@ date: 2026-12-11
 | 项目 | 内容 |
 |---|---|
 | 文档类型 | 技术方案（架构与选型） |
-| 版本 / 日期 | v1.11 · 2026-12-13 |
+| 版本 / 日期 | v1.12 · 2026-12-13 |
 | 对应文档 | 青简-PRD v1.3、青简-DRD v1.2、UI 设计规范 v1.0 |
 | 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
 | 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
@@ -20,6 +20,7 @@ date: 2026-12-11
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.12 | 2026-12-13 | 同步补齐（第 8 章）：书架分组与组内的书、阅读偏好（主题 / 字号 / 字体 / 行距）、按设备的阅读时长进入变更日志与 push / pull（迁移 `00008_sync_more.sql`，`/api/groups`、`/api/prefs`，`/api/stats` 加 `todaySeconds` / `weekSeconds`）；划线的颜色与正文按字段合并（`text_at` / `color_at`，push 结果 `merged`），去掉「只改颜色也生成冲突副本」的局限；App 本地库第 4 版、分组标签与「加入分组」、阅读页「另一台设备读到 …，跳转？」；Web 侧栏分组、偏好同步；桌面端连接模式（`syncclient.Replicate`）同样复制这些新记录 |
 | v1.11 | 2026-12-13 | M4 桌面端第二阶段（6.5）：连接模式（可选同步服务器）——共用的 Go 同步客户端 `server/pkg/syncclient` 在本机内嵌引擎与远端服务端之间双向复制（同一套第 8 章协议，两端各自按 HLC / 冲突副本规则应用，本机书库为主库，书本身不传），`internal/remote` 管连接、SSE 实时同步与断网补齐，会话令牌存系统钥匙串（无钥匙串时 AES-256-GCM 加密文件）；系统托盘（Linux 检测 StatusNotifierWatcher）与「关闭到托盘」；启动时查询 GitHub 最新发布并提示更新（只提示，不自动安装）；`desktop.json` 偏好；Web 设置页「桌面」与更新提示条 |
 | v1.10 | 2026-12-13 | Android「AI 教学」第一版（9.1）：书的 AI 入口分「助读 / 教学」；备课在手机上经阅读页协议 `bookSection`（`Reader.sectionPlain`，PDF 用文本层）读出全书，按 6000 字分块写读书笔记、按 9000 字分组编排课程大纲，逐段落库可断点续跑；上课按讲稿逐环节讲解 → 提问 → 批改（选择 / 精确填空本机判，其余交 AI），进度、得分、错题本存本地库（迁移第 3 版 teach_* 表）；提示词与解析在 `@qingjian/core/teach` |
 | v1.9 | 2026-12-12 | M4 实时同步（第 8 章按实现重写）：变更日志 `sync_changes` 与 seq 游标、`GET /api/sync/pull` / `POST /api/sync/push`、HLC（折进毫秒）、记录级 LWW + 笔记 / 灵感正文冲突副本、墓碑 90 天与同步下限、`GET /api/sync/events`（SSE，进程内 Hub，可换 Broker）；App 前台实时同步、Web 订阅并提示远端进度 |
@@ -261,11 +262,11 @@ qingjian/
 
 | 部分 | 实现 |
 |---|---|
-| 变更日志 | 表 `sync_changes`（迁移 `00007_sync.sql`）：`seq INTEGER PRIMARY KEY AUTOINCREMENT`、`user_id`、`entity`（progress / bookmark / annotation / idea / book）、`entity_id`、`changed_at`，`(user_id, entity, entity_id)` 唯一。每次写入把该记录的行删掉再插入，所以 seq 只增不减、每条记录只占一行。`user_id = ''` 表示所有用户都看得到的变化（书库里书的增删、文件缺失）。迁移时按时间把已有的进度 / 书签 / 划线 / 灵感各记一条 |
+| 变更日志 | 表 `sync_changes`（迁移 `00007_sync.sql`）：`seq INTEGER PRIMARY KEY AUTOINCREMENT`、`user_id`、`entity`（progress / bookmark / annotation / idea / book，迁移 `00008_sync_more.sql` 起加 group / member / pref / reading，见 8.7）、`entity_id`、`changed_at`，`(user_id, entity, entity_id)` 唯一。每次写入把该记录的行删掉再插入，所以 seq 只增不减、每条记录只占一行。`user_id = ''` 表示所有用户都看得到的变化（书库里书的增删、文件缺失）。迁移时按时间把已有的进度 / 书签 / 划线 / 灵感各记一条 |
 | 记录变更 | 在 store 层：`SaveProgress` / `SaveBookmark` / `SaveAnnotation` / `SaveIdea`（真的改了才记）、`Delete*At`、`UpsertBook` / `DeleteBook` / `SetMissing`。REST 接口、同步接口、桌面端内嵌引擎都经过 store，所以不会漏记。记完调用 `Store.OnChange` 钩子（通知 8.4 的 Hub） |
 | 游标 | 客户端保存拉到的最大 seq（App：设置表 `sync.cursor`，并记下是哪台服务器的游标，换服务器从 0 开始） |
 | `GET /api/sync/pull?since=&limit=&full=` | 返回 seq 之后的变化（每条记录读它**现在**的样子，删除的给墓碑 `deleted: true`），按 seq 升序；`more` 表示还有下一页；`limit` 默认 500、最多 1000 |
-| `POST /api/sync/push` | 一批（≤ 500 条）本地变化：`entity`、`id`（进度用书 id）、`op`（upsert / delete）、`updatedAt`（HLC）、`base`（这台设备上次同步这条记录时的 updatedAt）和记录内容；逐条返回 `applied` / `stale` / `conflict`（附 `conflictId`）/ `missing`（服务器没有这本书）/ `invalid`，以及推送后的最新游标 |
+| `POST /api/sync/push` | 一批（≤ 500 条）本地变化：`entity`、`id`（进度用书 id）、`op`（upsert / delete）、`updatedAt`（HLC）、`base`（这台设备上次同步这条记录时的 updatedAt）和记录内容；逐条返回 `applied` / `stale` / `merged`（划线按字段与服务器版本合并，见 8.3）/ `conflict`（附 `conflictId`）/ `missing`（服务器没有这本书）/ `invalid`，以及推送后的最新游标 |
 | 书 | `book` 变化只说「这本书新增 / 改了 / 删了 / 文件缺失」（标题、哈希、格式），书的文件不进同步，客户端按需下载；App 收到删除时保留本机的书和笔记，只是不再同步它们 |
 
 ## 8.2 混合逻辑时钟（HLC）
@@ -283,13 +284,14 @@ qingjian/
 
 | 情况 | 结果 |
 |---|---|
-| 进度 | 记录级 LWW。别的设备的位置被拉下来时，正在读的页面**不跳**：Web 阅读页提示「另一台设备读到 第 X 章 · N%，跳转？」（跳转 / 留在这里），自己保存的位置不提示；App 在下次打开该书时从新位置开始 |
+| 进度 | 记录级 LWW。别的设备的位置被拉下来时，正在读的页面**不跳**：Web 和 App 的阅读页都提示「另一台设备读到 第 X 章 · N%，跳转？」（跳转 / 留在这里），自己保存的位置（同一 `deviceId`）不提示；App 打开书之前拉到的位置不提示，书直接从新位置打开 |
 | 书签 | 记录级 LWW |
-| 笔记 / 灵感的正文两端都改了 | **保留较新、较旧的另存为冲突副本**（不采用「追加到历史」）：推送方的 `base` 早于服务器上这条记录的 updatedAt、且两边正文都非空且不同，就是两端都改过。较新的正文留在原记录；较旧的正文另存为一条新记录——笔记是同一段原文上的一条笔记，带 `冲突副本` 标签；灵感是一条新灵感，正文以「【冲突副本】」开头。副本 id 由（原 id，较旧版本的 updatedAt）确定性生成（服务端 UUIDv5，App 本地副本用 FNV 派生），重试推送不会产生第二份。颜色、标签等其他字段随记录级 LWW |
+| 笔记 / 灵感的正文两端都改了 | **保留较新、较旧的另存为冲突副本**（不采用「追加到历史」）：推送方的 `base` 早于服务器上这条记录的 updatedAt、且两边正文都非空且不同，就是两端都改过。较新的正文留在原记录；较旧的正文另存为一条新记录——笔记是同一段原文上的一条笔记，带 `冲突副本` 标签；灵感是一条新灵感，正文以「【冲突副本】」开头。副本 id 由（原 id，较旧版本的 updatedAt）确定性生成（服务端 UUIDv5，App 本地副本用 FNV 派生），重试推送不会产生第二份 |
+| 划线的颜色与正文 | **按字段合并**：每条划线另有两个字段戳 `text_at`（正文 / 类型 / 标签）与 `color_at`（颜色），两端各改一个字段时都保留——服务端 `mergeAnnotation` 逐字段取较新的，结果与推送方不同时返回 `merged`（合并结果以新的 updatedAt 保存，各设备再拉取）；App 拉取时用 `@qingjian/core` 的 `mergeAnnotationPull` 做同样的合并。只有两端都在 `base` 之后改了正文才生成冲突副本。旧数据与旧客户端没有字段戳时取 updatedAt |
 | 删除 vs 修改 | 删除是墓碑（`deleted_at`，并把 updated_at 设为删除时间）。删除时间 ≥ 修改时间：删除胜；修改晚于删除：记录复活（`deleted_at` 清空）；更早的修改不会复活已删除的记录 |
-| 推送失败的条目 | `stale` / `conflict`（本机输了）：本机把同步点设为服务器的 updatedAt，随后的 pull 拿到服务器版本；`missing` / `invalid`：标记为已同步，不再反复推送 |
-
-已知局限：没有保存「上次同步时的正文」，所以一端只改了颜色、另一端改了正文时，也会按「正文不同」生成一份冲突副本（内容不丢，只是多一条）。
+| 分组、组内的书、偏好 | 记录级 LWW（组内的书按「分组 + 书」一条记录，移出是墓碑；删除分组是分组的墓碑，组内记录留在表里但不再列出，之后的修改让分组带着它们复活）；偏好每个键一条，只增不删 |
+| 阅读时长 | 不比较时间：每台设备一行（书 + 日期 + 设备），push 带这台设备的当天累计，服务端取较大值，重复推送不重复计数；合计是各设备之和 |
+| 推送失败的条目 | `stale` / `conflict`（本机输了）：本机把同步点设为服务器的 updatedAt，随后的 pull 拿到服务器版本；`merged`：同样等 pull 拿合并结果；`missing` / `invalid`：标记为已同步，不再反复推送 |
 
 ## 8.4 实时通知（SSE）
 
@@ -311,8 +313,18 @@ qingjian/
 | 客户端 | 实现 |
 |---|---|
 | Android App | `src/lib/sync/engine.ts`（`runSyncV2`）：先按内容哈希关联书（`POST /api/books/match`），再推送 `updatedAt > syncedAt` 的进度 / 书签 / 划线笔记 / 灵感（`base = syncedAt`，用户编辑不重置 syncedAt），然后从游标拉取并应用（`decidePull`）。服务器没有同步接口（404）时退回旧的逐条接口合并（`runSync`）。`src/lib/sync/live.ts`：App 在前台且已登录时用 `connectSyncEvents` 保持事件流（expo/fetch 读流，失败时退回 XMLHttpRequest 的 progress 事件；XHR 的 responseText 会一直增长，所以每 10 分钟换一条连接），收到通知 300 ms 后拉取，本地写入 1.5 s 后推送（进度 4 s），重连后补拉，每 5 分钟兜底同步一次；进入后台先推送待发的修改再断开，回到前台立即同步；`createSyncScheduler` 保证同一时间只有一个同步、运行中再请求只补跑一次。「设置 → 同步」显示实时连接状态（已连接 / 正在连接 / 连不上，稍后重试 / 登录已过期）、上次同步时间、上次结果与错误 |
-| Web | `src/lib/syncEvents.ts`：已登录的页面用 `EventSource` 订阅（同源 Cookie 鉴权，浏览器自带重连与 Last-Event-ID），收到 `changed` 300 ms 后 invalidate 书架、书、书签、统计、笔记、灵感的 TanStack Query；阅读页的远端进度提示见 8.3 |
-| 桌面端 | 内嵌同一服务端引擎，Web 界面同上（本机事件流照常工作）。连接模式（6.5）：`server/pkg/syncclient`（Go，协议类型直接用服务端的 `api` 包）的 `Replicate` 在本机引擎与远端服务端之间双向复制，按内容哈希关联书；`apps/desktop/internal/remote` 保持远端 SSE，远端通知 300 ms、本机写入 1.5 s 后同步，每 5 分钟兜底；「设置 → 同步」显示连接状态、上次同步时间与结果 |
+| Web | `src/lib/syncEvents.ts`：已登录的页面用 `EventSource` 订阅（同源 Cookie 鉴权，浏览器自带重连与 Last-Event-ID），收到 `changed` 300 ms 后 invalidate 书架、书、书签、统计、笔记、灵感、分组的 TanStack Query，并重新读取偏好（`src/lib/prefsSync.ts`：阅读设置改动后推到 `/api/prefs`，服务器上更新的值写回本地设置）；侧栏「书架分组」可新建 / 重命名 / 删除分组，书架按分组筛选，书的菜单「加入分组」；阅读页的远端进度提示见 8.3 |
+| 桌面端 | 内嵌同一服务端引擎，Web 界面同上（本机事件流照常工作）。连接模式（6.5）：`server/pkg/syncclient`（Go，协议类型直接用服务端的 `api` 包）的 `Replicate` 在本机引擎与远端服务端之间双向复制，按内容哈希关联书，复制进度、书签、划线、灵感以及 8.7 的分组、组内的书（书 id 两端换算）、偏好和阅读时长（按读的那台设备分别推送，不会把各设备合成一台）；`apps/desktop/internal/remote` 保持远端 SSE，远端通知 300 ms、本机写入 1.5 s 后同步，每 5 分钟兜底；「设置 → 同步」显示连接状态、上次同步时间与结果 |
+
+## 8.7 分组、偏好与阅读时长（同步补齐）
+
+| 记录 | 实现 |
+|---|---|
+| `group` | 表 `shelf_groups`（id 可由客户端生成，名称、位置、墓碑）；`GET/POST /api/groups`、`PATCH/DELETE /api/groups/{id}` |
+| `member` | 表 `shelf_members`，id 为 `分组id\|书id`；`PUT/DELETE /api/groups/{id}/books/{bookId}`。一本书可在多个分组里 |
+| `pref` | 表 `user_prefs`，id 为键。只同步白名单：`reader.theme`、`reader.fontSize`、`reader.font`、`reader.spacing`（`GET/PUT /api/prefs`，每个键带 updatedAt）；AI 密钥、服务器地址、音色、设备 id 等留在各自设备 |
+| `reading` | 表 `reading_time` 按（用户、设备、书、日期）一行，id 为 `书id\|日期\|设备id`；REST 保存进度时的 `readSeconds` 记到请求的 `deviceId`，push 用请求的 `deviceId`；`/api/stats` 的 `todaySeconds` / `weekSeconds` 为各设备之和 |
+| App | 本地库第 4 版：`shelf_groups`、`shelf_members`（书不在手机上时记 `srv:` + 服务器书 id）、`prefs`、`reading_time.synced_seconds` 与 `reading_remote`（别的设备的时长，只用于统计）、划线的 `text_at` / `color_at`；书架分组标签与管理面板，长按菜单「加入分组」；阅读设置变化写入 `prefs` 并同步 |
 
 WebDAV 作为**备份目标**保留（导出 / 导入完整数据包），不作为同步方式。
 
