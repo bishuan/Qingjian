@@ -998,10 +998,13 @@ export class Library {
         'SELECT max(position) AS p FROM shelf_groups WHERE deleted_at IS NULL',
       )?.p ?? 0
     this.db.run(
-      'INSERT INTO shelf_groups (id, name, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      `INSERT INTO shelf_groups (id, name, position, created_at, updated_at, name_at, position_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       id,
       clean,
       max + 1,
+      now,
+      now,
       now,
       now,
     )
@@ -1012,11 +1015,15 @@ export class Library {
   renameGroup(id: string, name: string): boolean {
     const clean = name.trim().split(/\s+/).filter(Boolean).join(' ').slice(0, 64)
     if (!clean) return false
+    const now = this.clock()
+    // Only the name takes the new stamp: a reorder elsewhere survives the rename (§8.3).
     const done =
       this.db.run(
-        'UPDATE shelf_groups SET name = ?, updated_at = max(updated_at + 1, ?) WHERE id = ? AND deleted_at IS NULL',
+        `UPDATE shelf_groups SET name = ?, updated_at = max(updated_at + 1, ?), name_at = max(updated_at + 1, ?)
+         WHERE id = ? AND deleted_at IS NULL`,
         clean,
-        this.clock(),
+        now,
+        now,
         id,
       ).changes > 0
     if (done) this.changed('group')
@@ -1035,8 +1042,10 @@ export class Library {
     const pa = b.position === a.position ? a.position + dir : b.position
     const now = this.clock()
     this.db.transaction(() => {
-      this.db.run('UPDATE shelf_groups SET position = ?, updated_at = ? WHERE id = ?', pa, now, a.id)
-      this.db.run('UPDATE shelf_groups SET position = ?, updated_at = ? WHERE id = ?', a.position, now, b.id)
+      // Only the position takes the new stamp: a rename elsewhere survives the move (§8.3).
+      const move = 'UPDATE shelf_groups SET position = ?, updated_at = ?, position_at = ? WHERE id = ?'
+      this.db.run(move, pa, now, now, a.id)
+      this.db.run(move, a.position, now, now, b.id)
     })
     this.changed('group')
     return true
@@ -1079,6 +1088,8 @@ export class Library {
     updatedAt: number
     deletedAt: number | null
     syncedAt: number
+    nameAt: number
+    positionAt: number
   }[] {
     return this.db
       .all<{
@@ -1089,6 +1100,8 @@ export class Library {
         updated_at: number
         deleted_at: number | null
         synced_at: number
+        name_at: number
+        position_at: number
       }>('SELECT * FROM shelf_groups')
       .map((r) => ({
         id: r.id,
@@ -1098,35 +1111,55 @@ export class Library {
         updatedAt: r.updated_at,
         deletedAt: r.deleted_at,
         syncedAt: r.synced_at,
+        nameAt: r.name_at || r.updated_at,
+        positionAt: r.position_at || r.updated_at,
       }))
   }
 
-  group(id: string): { updatedAt: number; deletedAt: number | null; syncedAt: number } | null {
-    const r = this.db.get<{ updated_at: number; deleted_at: number | null; synced_at: number }>(
-      'SELECT updated_at, deleted_at, synced_at FROM shelf_groups WHERE id = ?',
-      id,
-    )
-    return r ? { updatedAt: r.updated_at, deletedAt: r.deleted_at, syncedAt: r.synced_at } : null
-  }
-
-  /** A group as the server has it (a pull). */
-  saveSyncedGroup(g: {
-    id: string
+  /** A group with its sync state and field stamps, tombstoned or not. */
+  group(id: string): {
     name: string
     position: number
-    createdAt: number
     updatedAt: number
-  }): void {
+    deletedAt: number | null
+    syncedAt: number
+    nameAt: number
+    positionAt: number
+  } | null {
+    return this.groupSyncRows().find((g) => g.id === id) ?? null
+  }
+
+  /**
+   * A group as the server has it (a pull), or merged with it field by field:
+   * updatedAt is the record's stamp here, syncedAt the server version it
+   * builds on (updatedAt > syncedAt: a merge that still has local fields to push).
+   */
+  saveSyncedGroup(
+    g: {
+      id: string
+      name: string
+      position: number
+      createdAt: number
+      updatedAt: number
+      nameAt?: number
+      positionAt?: number
+    },
+    syncedAt: number = g.updatedAt,
+  ): void {
     this.db.run(
-      `INSERT INTO shelf_groups (id, name, position, created_at, updated_at, synced_at) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO shelf_groups (id, name, position, created_at, updated_at, synced_at, name_at, position_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, position = excluded.position,
-         updated_at = excluded.updated_at, deleted_at = NULL, synced_at = excluded.synced_at`,
+         updated_at = excluded.updated_at, deleted_at = NULL, synced_at = excluded.synced_at,
+         name_at = excluded.name_at, position_at = excluded.position_at`,
       g.id,
       g.name,
       g.position,
       g.createdAt || g.updatedAt,
       g.updatedAt,
-      g.updatedAt,
+      syncedAt,
+      g.nameAt || g.updatedAt,
+      g.positionAt || g.updatedAt,
     )
   }
 

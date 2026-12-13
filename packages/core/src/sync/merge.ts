@@ -137,3 +137,41 @@ export function mergeAnnotationPull(
     (text === 'remote' || local.body === remote.body) && (color === 'remote' || local.color === remote.color)
   return { text, color, copy, remoteOnly }
 }
+
+/**
+ * Shelf groups merge field by field too (技术方案 §8.3): the name and the
+ * position carry their own stamps, so a rename on one device and a reorder
+ * on another both survive. Used when a pull brings a newer version of a
+ * group that was also edited here (decidePull said apply on a dirty, live
+ * record). On a tie the remote field is taken (the server's version).
+ */
+export interface GroupSide {
+  name: string
+  position: number
+  nameAt: number
+  positionAt: number
+}
+
+export interface GroupMerge {
+  /** The merged fields with their stamps. */
+  name: string
+  nameAt: number
+  position: number
+  positionAt: number
+  /** The merged record is the remote one (nothing of ours is left to push). */
+  remoteOnly: boolean
+}
+
+export function mergeGroupPull(local: GroupSide, remote: GroupSide): GroupMerge {
+  const name = local.nameAt > remote.nameAt ? local : remote
+  const pos = local.positionAt > remote.positionAt ? local : remote
+  return {
+    name: name.name,
+    nameAt: name.nameAt,
+    position: pos.position,
+    positionAt: pos.positionAt,
+    remoteOnly:
+      (name === remote || local.name === remote.name) &&
+      (pos === remote || local.position === remote.position),
+  }
+}

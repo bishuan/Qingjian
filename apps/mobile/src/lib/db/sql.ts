@@ -245,6 +245,13 @@ ALTER TABLE annotations ADD COLUMN text_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE annotations ADD COLUMN color_at INTEGER NOT NULL DEFAULT 0;
 UPDATE annotations SET text_at = updated_at, color_at = updated_at;
 `,
+  // 5: shelf groups merge field by field (M4): the name and the position each carry
+  // their own stamp, so a rename here and a reorder on another device both survive.
+  `
+ALTER TABLE shelf_groups ADD COLUMN name_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shelf_groups ADD COLUMN position_at INTEGER NOT NULL DEFAULT 0;
+UPDATE shelf_groups SET name_at = updated_at, position_at = updated_at;
+`,
 ]
 
 /** Brings a database to the latest schema. */

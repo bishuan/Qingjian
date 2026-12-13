@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { FetchLike, StreamResponse } from '../ai/stream'
 import { connectSyncEvents, type SyncEvent, type SyncStreamState } from './events'
 import { Hlc, MAX_DRIFT_MS } from './hlc'
-import { conflictCopyId, decidePull, type LocalVersion, mergeAnnotationPull } from './merge'
+import { conflictCopyId, decidePull, type LocalVersion, mergeAnnotationPull, mergeGroupPull } from './merge'
 import { createSyncScheduler } from './scheduler'
 
 describe('Hlc', () => {
@@ -250,5 +250,29 @@ describe('mergeAnnotationPull', () => {
     )
     expect(m.remoteOnly).toBe(true)
     expect(m.copy).toBeNull()
+  })
+})
+
+describe('mergeGroupPull', () => {
+  it('keeps a local rename and a remote reorder', () => {
+    const m = mergeGroupPull(
+      { name: '正在读', position: 1, nameAt: 3000, positionAt: 1000 },
+      { name: '在读', position: 7, nameAt: 1000, positionAt: 2000 },
+    )
+    expect(m).toEqual({ name: '正在读', nameAt: 3000, position: 7, positionAt: 2000, remoteOnly: false })
+  })
+  it('keeps a local reorder and a remote rename', () => {
+    const m = mergeGroupPull(
+      { name: '在读', position: 4, nameAt: 1000, positionAt: 3000 },
+      { name: '读完', position: 1, nameAt: 2000, positionAt: 1000 },
+    )
+    expect(m).toEqual({ name: '读完', nameAt: 2000, position: 4, positionAt: 3000, remoteOnly: false })
+  })
+  it('is the remote record when nothing local is newer (a tie goes to the server)', () => {
+    const m = mergeGroupPull(
+      { name: 'a', position: 1, nameAt: 2000, positionAt: 1000 },
+      { name: 'b', position: 2, nameAt: 2000, positionAt: 2000 },
+    )
+    expect(m).toMatchObject({ name: 'b', position: 2, remoteOnly: true })
   })
 })

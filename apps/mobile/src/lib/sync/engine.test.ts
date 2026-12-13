@@ -97,6 +97,7 @@ class FakeSyncServer implements SyncApi {
         return res
       }
       if (it.entity === 'annotation' && cur && !cur.deleted && !del) return this.mergeAnnotation(it, cur, res)
+      if (it.entity === 'group' && cur && !cur.deleted && !del) return this.mergeGroup(it, cur, res)
       if (it.entity !== 'idea' && !del && 'bookId' in data && !this.books.has(String(data.bookId))) {
         return { ...res, status: 'missing' }
       }
@@ -136,6 +137,37 @@ class FakeSyncServer implements SyncApi {
       return res
     })
     return { results, cursor: this.seq }
+  }
+
+  /** The server's per-field merge of a live group (name and position stamps). */
+  private mergeGroup(it: SyncPushItem, cur: Rec, res: SyncPushResult): SyncPushResult {
+    type G = { name: string; position: number; nameAt?: number; positionAt?: number; createdAt?: number }
+    const st = cur.data as G
+    const inn = it.group as G
+    const sName = st.nameAt ?? cur.updatedAt
+    const sPos = st.positionAt ?? cur.updatedAt
+    const iName = inn.nameAt ?? it.updatedAt
+    const iPos = inn.positionAt ?? it.updatedAt
+    const merged: G = {
+      ...st,
+      ...(iName > sName ? { name: inn.name, nameAt: iName } : { name: st.name, nameAt: sName }),
+      ...(iPos > sPos
+        ? { position: inn.position, positionAt: iPos }
+        : { position: st.position, positionAt: sPos }),
+    }
+    const same = (x: G) => x.name === merged.name && x.position === merged.position
+    if (same(st)) {
+      res.status = 'stale'
+      res.updatedAt = cur.updatedAt
+    } else if (same(inn) && it.updatedAt > cur.updatedAt) {
+      this.write('group', it.id, { updatedAt: it.updatedAt, deleted: false, data: merged })
+    } else {
+      const at = ++this.clock
+      this.write('group', it.id, { updatedAt: at, deleted: false, data: merged })
+      res.status = 'merged'
+      res.updatedAt = at
+    }
+    return res
   }
 
   /** The server's per-field merge of a live annotation (text and colour stamps). */
@@ -413,6 +445,60 @@ describe('runSyncV2', () => {
     await sync(a, s)
     await sync(b, s)
     expect(b.lib.groups().map((x) => x.name)).toEqual(['在读'])
+  })
+
+  it('a rename on one phone and a reorder on another both survive (field-level merge on push)', async () => {
+    const s = new FakeSyncServer()
+    const a = device(1000)
+    const b = device(1000)
+    const g = a.lib.createGroup('在读')!
+    a.lib.createGroup('读完')
+    await sync(a, s)
+    await sync(b, s)
+    // A renames at 5000; B, still on the old name, moves it down at 3000 and syncs after A.
+    a.at(5000)
+    a.lib.renameGroup(g.id, '正在读')
+    b.at(3000)
+    b.lib.moveGroup(g.id, 1)
+    await sync(a, s)
+    await sync(b, s)
+    await sync(a, s)
+    for (const d of [a, b]) expect(d.lib.groups().map((x) => x.name)).toEqual(['读完', '正在读'])
+    expect(s.recs.get(`group:${g.id}`)!.data).toMatchObject({ name: '正在读', nameAt: 5000 })
+  })
+
+  it('a reorder made here while a pull brings a rename merges on pull and is pushed again', async () => {
+    const s = new FakeSyncServer()
+    const a = device(1000)
+    const b = device(1000)
+    const g = a.lib.createGroup('在读')!
+    a.lib.createGroup('读完')
+    await sync(a, s)
+    await sync(b, s)
+    a.at(5000)
+    a.lib.renameGroup(g.id, '正在读')
+    await sync(a, s)
+    // B moves the group while its sync runs (after its push, before its pull),
+    // stamped before A's rename: the pull brings a newer record over a dirty one.
+    let pulls = 0
+    const api: SyncApi = {
+      matchBooks: () => s.matchBooks(),
+      push: (dev, items) => s.push(dev, items),
+      pull: (since, full) => {
+        if (++pulls === 2) {
+          b.at(4000)
+          b.lib.moveGroup(g.id, 1)
+        }
+        return s.pull(since, full)
+      },
+    }
+    b.lib.createGroup('另一个') // something to push, so the pull runs again after it
+    const r = await runSyncV2(b.lib, api, URL, 'dev', b.clock)
+    expect(r?.again).toBe(true)
+    expect(b.lib.groups().map((x) => x.name)).toEqual(['读完', '正在读', '另一个'])
+    await sync(b, s)
+    await sync(a, s)
+    expect(a.lib.groups().map((x) => x.name)).toEqual(['读完', '正在读', '另一个'])
   })
 
   it('a group member for a book the phone does not have yet links up when the book arrives', async () => {

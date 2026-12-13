@@ -19,6 +19,7 @@ import {
   type Hlc,
   isDirty,
   mergeAnnotationPull,
+  mergeGroupPull,
 } from '@qingjian/core'
 import { type Library, SERVER_BOOK, type SyncTable } from '../db/repo'
 import { linkByHash, type SyncResult, type SyncServer } from './sync'
@@ -219,7 +220,17 @@ export async function runSyncV2(
         op: del ? 'delete' : 'upsert',
         updatedAt: g.updatedAt,
         base: g.syncedAt,
-        ...(del ? {} : { group: { name: g.name, position: g.position, createdAt: g.createdAt } }),
+        ...(del
+          ? {}
+          : {
+              group: {
+                name: g.name,
+                position: g.position,
+                createdAt: g.createdAt,
+                nameAt: g.nameAt,
+                positionAt: g.positionAt,
+              },
+            }),
       },
     })
   }
@@ -518,7 +529,32 @@ function applyChange(
         lib.purge('shelf_groups', c.id)
         return 1
       }
-      lib.saveSyncedGroup({ id: c.id, ...c.group, createdAt: c.group.createdAt ?? 0, updatedAt: c.updatedAt })
+      const remoteGroup = {
+        name: c.group.name,
+        position: c.group.position,
+        nameAt: c.group.nameAt || c.updatedAt,
+        positionAt: c.group.positionAt || c.updatedAt,
+      }
+      const createdAt = c.group.createdAt ?? 0
+      if (local && local.deletedAt === null && isDirty(local)) {
+        // Renamed here and moved there (or the other way): merge by field stamps (§8.3).
+        const m = mergeGroupPull(local, remoteGroup)
+        lib.saveSyncedGroup(
+          {
+            id: c.id,
+            createdAt,
+            name: m.name,
+            nameAt: m.nameAt,
+            position: m.position,
+            positionAt: m.positionAt,
+            updatedAt: m.remoteOnly ? c.updatedAt : clock.now(),
+          },
+          c.updatedAt,
+        )
+        if (!m.remoteOnly) res.again = true
+        return 1
+      }
+      lib.saveSyncedGroup({ id: c.id, ...remoteGroup, createdAt, updatedAt: c.updatedAt })
       return 1
     }
     case 'member': {
