@@ -13,7 +13,8 @@ Needs a server with an EMPTY data directory and the example library, e.g.
   跳转 takes B there → an idea written by B shows on A's 灵感 page → the event
   stream answers 401 without a session and carries proxy-friendly headers →
   a shelf group made on A (sidebar) with 呐喊 in it shows on B by itself; a
-  rename on B reaches A → A's font size (设置 → 外观) follows on B → reading
+  rename on B reaches A; a phone's reorder made before that rename merges
+  with it (name from B, place from the phone) → A's font size (设置 → 外观) follows on B → reading
   time of the browser and of a phone (a sync push) add up once in /api/stats →
   a phone's colour-only change and B's text change to the same highlight
   merge, no 冲突副本.
@@ -162,6 +163,26 @@ with run(a) as r:
     B.get_by_test_id('group-rename-input').fill('鲁迅')
     B.get_by_test_id('group-rename-input').press('Enter')
     expect(A.get_by_test_id('group-nav').filter(has_text='鲁迅')).not_to_contain_text('作品', timeout=LIVE_MS)
+
+    # 5b. A phone that still had the old name moved the group (after a second
+    # group) before B's rename reached it: name and position merge field by
+    # field, so A shows B's name at the phone's place.
+    res = A.request.post(a.base + '/api/groups', data={'name': '在读'})
+    assert res.ok, res.text()
+    groups = res.json()['groups']
+    g = next(x for x in groups if x['name'] == '鲁迅')
+    last = max(x['position'] for x in groups)
+    stamp = g['positionAt'] + 1
+    assert stamp < g['nameAt'], g
+    out = A.request.post(a.base + '/api/sync/push', data={'deviceId': 'e2e-phone', 'changes': [{
+        'entity': 'group', 'id': g['id'], 'op': 'upsert', 'updatedAt': stamp, 'base': g['positionAt'],
+        'group': {'name': '鲁迅 作品', 'position': last + 1, 'nameAt': g['positionAt'], 'positionAt': stamp}}]}).json()
+    assert out['results'][0]['status'] == 'merged', out
+    navs = A.get_by_test_id('group-nav')
+    expect(navs.last).to_contain_text('鲁迅', timeout=LIVE_MS)
+    expect(navs.last).not_to_contain_text('作品')
+    expect(navs.first).to_contain_text('在读')
+    r.shot('m4-sync-a-group-merged', A)
 
     # 6. Reader preferences: A's font size (synced) reaches B's open settings.
     for p in (A, B):
