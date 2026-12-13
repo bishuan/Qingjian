@@ -88,6 +88,7 @@ type Manager struct {
 	errMsg  string
 	live    *live
 	runMu   sync.Mutex // one replication at a time
+	tr      transfers  // book files on their way (transfer.go)
 }
 
 // New loads the connection of dir and, when there is one, starts it live.
@@ -189,6 +190,7 @@ func (m *Manager) Connect(ctx context.Context, server, name, password string) (S
 // forgets it. The local library keeps everything.
 func (m *Manager) Disconnect(ctx context.Context) error {
 	m.stopLive()
+	m.stopTransfers()
 	m.runMu.Lock()
 	defer m.runMu.Unlock()
 	m.mu.Lock()
@@ -211,8 +213,11 @@ func (m *Manager) SyncNow(ctx context.Context) (Status, error) {
 	return m.Status(), err
 }
 
-// Close stops the live connection.
-func (m *Manager) Close() { m.stopLive() }
+// Close stops the live connection and any transfer.
+func (m *Manager) Close() {
+	m.stopLive()
+	m.stopTransfers()
+}
 
 func (m *Manager) setState(s string) {
 	m.mu.Lock()

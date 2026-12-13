@@ -46,6 +46,10 @@ export interface DesktopPrefs {
   closeToTray: boolean
   checkUpdates: boolean
   dismissedUpdate?: string
+  /** Connection mode: download books only on the server without asking (off by default). */
+  autoDownload?: boolean
+  /** Connection mode: upload books only here without asking (off by default). */
+  autoUpload?: boolean
 }
 
 export const getPrefs = () => call<DesktopPrefs>('prefs')
@@ -100,3 +104,49 @@ export const connectSync = (server: string, name: string, password: string) =>
   call<SyncStatus>('sync/connect', 'POST', { server, name, password })
 export const disconnectSync = () => call<SyncStatus>('sync/disconnect', 'POST')
 export const syncNow = () => call<SyncStatus>('sync/now', 'POST')
+
+/** A book file on its way between this computer and the sync server. */
+export interface Transfer {
+  /** The book on the side it comes from (the server's id for a download, the local one for an upload). */
+  id: string
+  direction: 'download' | 'upload'
+  title: string
+  state: 'queued' | 'running' | 'done' | 'failed'
+  done: number
+  /** -1 while unknown. */
+  total: number
+  error?: string
+  /** The book in the local library once a download is done. */
+  localId?: string
+  auto: boolean
+  at: number
+}
+
+/** A book only on the sync server. */
+export interface ServerBook {
+  id: string
+  title: string
+  authors: string[] | null
+  type: 'novel' | 'pro' | 'comic'
+  format: string
+  hash: string
+  hasCover: boolean
+}
+
+/** Which books are where (GET /desktop/api/sync/books), matched by content hash. */
+export interface SyncBooks {
+  connected: boolean
+  remote: ServerBook[]
+  localOnly: string[]
+  linked: string[]
+  transfers: Transfer[]
+  error?: string
+}
+
+export const getSyncBooks = () => call<SyncBooks>('sync/books')
+export const startDownload = (id: string) => call<Transfer>('sync/download', 'POST', { id })
+export const startUpload = (id: string) => call<Transfer>('sync/upload', 'POST', { id })
+
+/** A transfer's progress, 0–100 (0 while the size is unknown). */
+export const transferPercent = (t: Pick<Transfer, 'done' | 'total'>) =>
+  t.total > 0 ? Math.min(100, Math.floor((t.done / t.total) * 100)) : 0

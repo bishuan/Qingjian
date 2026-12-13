@@ -272,6 +272,55 @@ with run(a) as r:
     expect(panel.get_by_test_id('ai-answer').last).to_have_attribute('data-status', 'done', timeout=30_000)
     expect(panel.get_by_test_id('ai-answer').last).to_contain_text('带读')
     shot(r, 'ai-guide')
+    guide_url = page.url
+
+    # 8b. The book menu of any novel has 让 AI 带读本章 too; a comic's does not.
+    #     Every item but 删除 shows for a reader who is not the admin.
+    page.keyboard.press('Escape')
+    page.goto(a.base + '/')
+    books = page.request.get(a.base + '/api/books').json()['books']
+    novel_b = next(b for b in books if b['type'] != 'comic' and b['format'] in ('epub', 'txt') and b['title'] != '呐喊（选）')
+    comic_b = next(b for b in books if b['type'] == 'comic')
+
+    def book_menu(book):
+        page.goto(a.base + '/')
+        cell = page.locator('[data-book-id="%s"]' % book['id']).locator('xpath=..')
+        cell.scroll_into_view_if_needed()
+        cell.hover()
+        cell.get_by_test_id('book-more').click()
+        return cell.get_by_role('menu')
+
+    menu = book_menu(comic_b)
+    expect(menu).to_be_visible()
+    expect(menu.get_by_test_id('book-ai-guide')).to_have_count(0)
+    page.keyboard.press('Escape')
+    menu = book_menu(novel_b)
+    expect(menu.get_by_test_id('book-ai-guide')).to_have_text('让 AI 带读本章')
+    expect(menu.get_by_test_id('book-remove')).to_be_visible()
+    shot(r, 'ai-guide-book-menu')
+    menu.get_by_test_id('book-ai-guide').click()
+    page.wait_for_url(re.compile(r'.*/read/%s$' % novel_b['id']))
+    reader_ready(page)
+    expect(panel).to_be_visible()
+    expect(panel.get_by_test_id('ai-ask').first).to_have_text('带读本章')
+    expect(panel.get_by_test_id('ai-answer').last).to_have_attribute('data-status', 'done', timeout=30_000)
+    page.keyboard.press('Escape')
+
+    def as_member(route):
+        res = route.fetch()
+        body = res.json()
+        body['user']['role'] = 'member'
+        route.fulfill(response=res, json=body)
+
+    page.route('**/api/auth/me', as_member)
+    menu = book_menu(novel_b)
+    expect(menu.get_by_test_id('book-ai-guide')).to_be_visible()
+    expect(menu.get_by_test_id('book-remove')).to_have_count(0)
+    shot(r, 'ai-guide-book-menu-member')
+    page.keyboard.press('Escape')
+    page.unroute('**/api/auth/me')
+    page.goto(guide_url)  # step 9 comes back here
+    reader_ready(page)
 
     # 9. A service that kept only the Responses API (chat completions answers
     #    "本站已停用 /v1/chat/completions 接口……"): 接口类型.

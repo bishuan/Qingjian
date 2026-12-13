@@ -69,6 +69,9 @@ func (s *Server) moreAPI(w http.ResponseWriter, r *http.Request) {
 			if after.CheckUpdates && !before.CheckUpdates && s.app.Updates.Last() == nil {
 				s.app.CheckUpdatesLater(context.WithoutCancel(r.Context()), 0)
 			}
+			if (after.AutoDownload && !before.AutoDownload) || (after.AutoUpload && !before.AutoUpload) {
+				s.app.Sync.AutoNow()
+			}
 		}
 		writeJSON(w, http.StatusOK, s.app.Prefs.Get())
 
@@ -143,6 +146,40 @@ func (s *Server) moreAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, s.app.Sync.Status())
+	case "/desktop/api/sync/books":
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		v, err := s.app.Sync.Books(ctx)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	case "/desktop/api/sync/transfers":
+		writeJSON(w, http.StatusOK, map[string]any{"transfers": s.app.Sync.Transfers()})
+	case "/desktop/api/sync/download", "/desktop/api/sync/upload":
+		var in struct {
+			ID string `json:"id"`
+		}
+		if !post {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST only"})
+			return
+		}
+		if !readJSON(w, r, &in) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		start := s.app.Sync.StartDownload
+		if r.URL.Path == "/desktop/api/sync/upload" {
+			start = s.app.Sync.StartUpload
+		}
+		t, err := start(ctx, in.ID)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusAccepted, t)
 	case "/desktop/api/sync/now":
 		if !post {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST only"})

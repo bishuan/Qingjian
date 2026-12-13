@@ -336,3 +336,45 @@
 :global(.dark) .last {
   background: rgba(255, 255, 255, 0.05);
 }
+
+/* Desktop connection mode: books only on the sync server, files on their way. */
+.serverBooks {
+  margin-top: 40px;
+}
+.serverDesc {
+  margin: -4px 0 18px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.transfer {
+  margin-top: 4px;
+}
+.transfer small {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.transfer small.done {
+  color: var(--success);
+}
+.transfer small.broken {
+  color: var(--danger);
+  white-space: normal;
+}
+.transferBar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill);
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.transferBar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}

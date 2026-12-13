@@ -15,7 +15,11 @@ that links to the release page and can be dismissed, and the 桌面 settings
 turn it off (and show that there is no tray in headless mode) → connection
 mode against a real local Qingjian server (--server-bin): connect in 同步,
 reading progress goes up, an idea written on the server comes down live, an
-idea written here goes up, disconnecting keeps the local data.
+idea written here goes up → 服务器上的书 on the shelf: a book only on the
+server is downloaded (下载到本机, with progress) and a book only here is
+uploaded from its menu (上传到服务器); both link by content hash, nothing is
+duplicated → with 自动下载服务器上的新书 on, a book added to the server comes
+down by itself → disconnecting keeps the local data.
 
 Usage: python3 e2e/desktop.py --bin apps/desktop/bin/qingjian-desktop [--server-bin bin/qingjian]
                               [--out DIR] [--port 18090] [--trace]
@@ -37,12 +41,15 @@ import urllib.request
 from playwright.sync_api import expect
 
 from common import EXAMPLES as LIB
+from common import FIXTURES
 from common import covers_loaded, frame_with, images_loaded, parse_args, progress_saved, reader_ready, report, run, turn
 
 EPUB = os.path.join(LIB, '小说', '呐喊（选）.epub')
 CBZ = os.path.join(LIB, '漫画', '狐灯夜行 第3话.cbz')
 TXT = os.path.join(LIB, '小说', '《背影》朱自清.txt')
 WEBTOON = os.path.join(LIB, '漫画', '雨停之前 第12话.cbz')
+SERVER_ONLY = os.path.join(FIXTURES, '文档', 'Alice (excerpt).pdf')
+SERVER_LATER = os.path.join(FIXTURES, '文档', '背影（扫描版）.pdf')
 
 
 def extra(ap):
@@ -273,6 +280,7 @@ try:
         SRV_DATA = tempfile.mkdtemp(prefix='qj-sync-server-')
         SRV_LIB = tempfile.mkdtemp(prefix='qj-sync-lib-')
         shutil.copy(EPUB, SRV_LIB)
+        shutil.copy(SERVER_ONLY, SRV_LIB)
         SERVER = f'http://127.0.0.1:{a.port + 1}'
         senv = dict(os.environ, QJ_LISTEN=f'127.0.0.1:{a.port + 1}', QJ_DATA_DIR=SRV_DATA, QJ_LIBRARIES=SRV_LIB,
                     QJ_LOG_LEVEL='warn')
@@ -303,6 +311,7 @@ try:
             token = api('POST', '/api/setup', {'name': 'reader', 'password': 'reader-pass-1'})['token']
             remote_book = until('library scanned', lambda: next(
                 (b for b in api('GET', '/api/books', token=token)['books'] if b['title'] == '呐喊（选）'), None))
+            until('both books scanned', lambda: len(api('GET', '/api/books', token=token)['books']) == 2)
 
             app = App()
             page.goto(app.url)
@@ -334,6 +343,53 @@ try:
             until('idea on the server', lambda: any(i['body'] == '桌面端写的灵感'
                                                     for i in api('GET', '/api/ideas', token=token)['ideas']))
 
+            # Book files: the server's PDF is offered on the shelf and comes down.
+            page.goto(BASE + '/')
+            expect(page.get_by_test_id('book')).to_have_count(4)
+            server_books = page.get_by_test_id('server-book')
+            expect(server_books).to_have_count(1)
+            expect(server_books.first).to_contain_text('Alice')
+            r.shot('desktop-14-server-books')
+            server_books.first.get_by_test_id('server-book-download').click()
+            expect(page.get_by_test_id('book')).to_have_count(5, timeout=30000)
+            expect(page.get_by_test_id('server-books')).to_have_count(0, timeout=30000)
+            # Up: the comic only here goes to the server from its menu.
+            cell = page.get_by_test_id('book').filter(has_text='狐灯夜行').locator('xpath=..')
+            cell.hover()
+            cell.get_by_test_id('book-more').click()
+            cell.get_by_test_id('book-upload').click()
+            expect(cell.get_by_test_id('transfer')).to_have_attribute('data-state', 'done', timeout=30000)
+            expect(cell.get_by_test_id('transfer')).to_contain_text('已上传到服务器')
+            r.shot('desktop-15-uploaded')
+            def server_titles():
+                return [b['title'] for b in api('GET', '/api/books', token=token)['books']]
+
+            until('comic on the server', lambda: any('狐灯夜行' in t for t in server_titles()))
+            assert len(server_titles()) == 3, server_titles()
+            # The uploaded menu offers no second upload; both sides link by hash.
+            cell.hover()
+            cell.get_by_test_id('book-more').click()
+            expect(cell.get_by_test_id('book-upload')).to_have_count(0)
+            page.keyboard.press('Escape')
+            page.goto(BASE + '/settings?tab=sync')
+            page.get_by_test_id('sync-now').click()
+            expect(page.get_by_test_id('sync-result')).to_contain_text('关联 3 本书', timeout=30000)
+            # Automatic download: off by default; on, a book added to the server comes down.
+            expect(page.get_by_test_id('auto-download')).to_have_attribute('aria-checked', 'false')
+            expect(page.get_by_test_id('auto-upload')).to_have_attribute('aria-checked', 'false')
+            page.get_by_test_id('auto-download').click()
+            expect(page.get_by_test_id('auto-download')).to_have_attribute('aria-checked', 'true')
+            r.shot('desktop-16-auto-download-setting')
+            shutil.copy(SERVER_LATER, SRV_LIB)
+            lib = next(x for x in api('GET', '/api/libraries', token=token)['libraries']
+                       if os.path.realpath(x['path']) == os.path.realpath(SRV_LIB))
+            api('POST', f"/api/libraries/{lib['id']}/scan", token=token)
+            until('third book on the server', lambda: len(api('GET', '/api/books', token=token)['books']) == 4)
+            page.goto(BASE + '/')
+            expect(page.get_by_test_id('book')).to_have_count(6, timeout=40000)
+            expect(page.get_by_test_id('book').filter(has_text='背影（扫描版）')).to_have_count(1)
+            assert len(api('GET', '/api/books', token=token)['books']) == 4  # nothing went back up twice
+
             # Disconnect: syncing stops, everything stays here.
             page.goto(BASE + '/settings?tab=sync')
             page.get_by_test_id('sync-disconnect').click()
@@ -342,7 +398,7 @@ try:
             assert not os.path.exists(os.path.join(DATA, 'sync.json'))
             page.goto(BASE + '/ideas')
             expect(page.get_by_text('服务器上写的灵感')).to_be_visible()
-            r.shot('desktop-13-disconnected-local-data-kept')
+            r.shot('desktop-17-disconnected-local-data-kept')
             quit_app(app)
         finally:
             server.terminate()

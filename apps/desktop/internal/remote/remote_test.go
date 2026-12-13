@@ -154,3 +154,149 @@ func TestConnectLiveDisconnect(t *testing.T) {
 		t.Fatal("setup session should still work", code)
 	}
 }
+
+var (
+	epub = filepath.Join("..", "..", "..", "..", "examples", "library", "小说", "呐喊（选）.epub")
+	cbz  = filepath.Join("..", "..", "..", "..", "examples", "library", "漫画", "狐灯夜行 第3话.cbz")
+	cbz2 = filepath.Join("..", "..", "..", "..", "examples", "library", "漫画", "雨停之前 第12话.cbz")
+)
+
+func waitTransfer(t *testing.T, m *Manager, dir, id string) Transfer {
+	t.Helper()
+	var got Transfer
+	waitFor(t, dir+" "+id, func() bool {
+		for _, x := range m.Transfers() {
+			if x.Direction == dir && x.ID == id && (x.State == TransferDone || x.State == TransferFailed) {
+				got = x
+				return true
+			}
+		}
+		return false
+	})
+	return got
+}
+
+// Connection mode moves book files on request: a book only on the server
+// comes down into the local library, a book only here goes up; both match
+// by content hash afterwards, so nothing is duplicated and their notes sync.
+// The automatic settings do the same for new books.
+func TestTransfers(t *testing.T) {
+	t.Setenv(credentials.EnvBackend, "file")
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	re := startEngine(t, t.TempDir())
+	srv := httptest.NewServer(re.Handler())
+	t.Cleanup(srv.Close)
+	var setup struct{ Token string }
+	api(t, re.Handler(), "", "POST", "/api/setup", `{"name":"reader","password":"password123"}`, &setup)
+	if _, err := re.ImportFile(ctx, book); err != nil { // on both sides
+		t.Fatal(err)
+	}
+	onServer, err := re.ImportFile(ctx, epub) // only on the server
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	le := startEngine(t, dir)
+	tok, _ := le.LocalSession(ctx)
+	if _, err := le.ImportFile(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	here, err := le.ImportFile(ctx, cbz) // only here
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(dir, le, tok, "test", credentials.Open(dir), log)
+	t.Cleanup(m.Close)
+	var auto struct{ down, up bool }
+	m.SetAuto(func() (bool, bool) { return auto.down, auto.up })
+	if _, err := m.StartDownload(ctx, onServer.ID); err == nil {
+		t.Fatal("a download without a server")
+	}
+	if _, err := m.Connect(ctx, srv.URL, "reader", "password123"); err != nil {
+		t.Fatal(err)
+	}
+	v, err := m.Books(ctx)
+	if err != nil || !v.Connected || v.Error != "" {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if len(v.Remote) != 1 || v.Remote[0].ID != onServer.ID || len(v.LocalOnly) != 1 || v.LocalOnly[0] != here.ID ||
+		len(v.Linked) != 1 {
+		t.Fatalf("before: %+v", v)
+	}
+
+	// Down.
+	if _, err := m.StartDownload(ctx, onServer.ID); err != nil {
+		t.Fatal(err)
+	}
+	d := waitTransfer(t, m, Download, onServer.ID)
+	if d.State != TransferDone || d.LocalID == "" || d.Done != d.Total || d.Total <= 0 {
+		t.Fatalf("download %+v", d)
+	}
+	// Up.
+	if _, err := m.StartUpload(ctx, here.ID); err != nil {
+		t.Fatal(err)
+	}
+	if u := waitTransfer(t, m, Upload, here.ID); u.State != TransferDone || u.Done != u.Total {
+		t.Fatalf("upload %+v", u)
+	}
+	v, _ = m.Books(ctx)
+	if len(v.Remote) != 0 || len(v.LocalOnly) != 0 || len(v.Linked) != 3 {
+		t.Fatalf("after: %+v", v)
+	}
+	if _, err := m.StartUpload(ctx, here.ID); err == nil {
+		t.Fatal("uploaded twice")
+	}
+	var lb struct{ Books []map[string]any }
+	api(t, le.Handler(), tok, "GET", "/api/books", "", &lb)
+	var rb struct{ Books []map[string]any }
+	api(t, re.Handler(), setup.Token, "GET", "/api/books", "", &rb)
+	if len(lb.Books) != 3 || len(rb.Books) != 3 {
+		t.Fatalf("no duplicates: %d here, %d on the server", len(lb.Books), len(rb.Books))
+	}
+	// Linked: a note on the downloaded book reaches the server's copy.
+	api(t, le.Handler(), tok, "POST", "/api/books/"+d.LocalID+"/annotations", `{"id":"n-dl","locator":"cfi(1)","body":"下载后写的"}`, nil)
+	waitFor(t, "note on the server's copy", func() bool {
+		var out struct{ Annotations []map[string]any }
+		api(t, re.Handler(), setup.Token, "GET", "/api/books/"+onServer.ID+"/annotations", "", &out)
+		return len(out.Annotations) == 1
+	})
+
+	// Automatic: a new book on the server comes down by itself once the setting is on.
+	auto.down = true
+	fresh, err := re.ImportFile(ctx, cbz2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.AutoNow()
+	if a := waitTransfer(t, m, Download, fresh.ID); a.State != TransferDone || !a.Auto {
+		t.Fatalf("automatic download %+v", a)
+	}
+	// A failed transfer says why.
+	api(t, re.Handler(), setup.Token, "DELETE", "/api/books/"+fresh.ID, "", nil)
+	if _, err := m.StartDownload(ctx, fresh.ID); err == nil {
+		t.Fatal("download of a book the server no longer has")
+	}
+	if err := m.Disconnect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dir, "transfers")); len(entries) != 0 {
+		t.Fatalf("temporary files left: %v", entries)
+	}
+}
+
+func TestFileName(t *testing.T) {
+	for _, c := range []struct{ name, title, format, want string }{
+		{"呐喊.epub", "x", "epub", "呐喊.epub"},
+		{"", "呐喊（选）", "epub", "呐喊（选）.epub"},
+		{"../../etc/passwd", "t", "txt", "passwd.txt"},
+		{"a:b?.cbz", "t", "cbz", "a_b_.cbz"},
+		{".hidden", "书", "pdf", "书.pdf"},
+	} {
+		if got := fileName(c.name, c.title, c.format); got != c.want {
+			t.Errorf("fileName(%q) = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

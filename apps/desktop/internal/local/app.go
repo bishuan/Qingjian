@@ -100,6 +100,10 @@ func Start(ctx context.Context, o Options) (*App, error) {
 	a := &App{Engine: e, DataDir: dir, Prefs: prefs, log: log, token: token, cancel: cancel,
 		Updates: update.New(engine.Version)}
 	a.Sync = remote.New(dir, e, token, engine.Version, credentials.Open(dir), log)
+	a.Sync.SetAuto(func() (bool, bool) {
+		p := a.Prefs.Get()
+		return p.AutoDownload, p.AutoUpload
+	})
 	return a, nil
 }
 

@@ -102,6 +102,7 @@ func (m *Manager) runner(ctx context.Context, l *live) {
 			if st := m.Status(); st.LastResult != nil && st.LastResult.BooksChanged {
 				l.request(2 * time.Second) // a library changed: match books again
 			}
+			m.autoTransfers(ctx) // new books on either side, when the settings say so
 		}
 	}
 }

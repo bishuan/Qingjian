@@ -7,6 +7,13 @@ import sparkles from '../assets/icons/ic_sparkles.svg'
 import { useCoverTint } from '../components/Ambient'
 import { Confirm } from '../components/Confirm'
 import { Cover } from '../components/Cover'
+import {
+  ServerBooks,
+  TransferStatus,
+  transferFor,
+  useSyncBooks,
+  useTransferActions,
+} from '../components/DesktopBooks'
 import { Icon } from '../components/Icon'
 import { DropOverlay, ImportButton, useAddFiles, useFileDrop } from '../components/Import'
 import { FILTERS, coverColors, greetingKey, matchFilter, percent } from '../lib/format'
@@ -57,6 +64,9 @@ export function ShelfPage() {
   const [menu, setMenu] = useState<string | null>(null)
   const [removing, setRemoving] = useState<Book | null>(null)
   const del = useDeleteBook()
+  // Desktop connection mode: books only here can go up to the sync server.
+  const { data: syncBooks } = useSyncBooks()
+  const transfer = useTransferActions()
 
   // Close the book menu on any click outside it.
   useEffect(() => {
@@ -380,6 +390,9 @@ export function ShelfPage() {
                   <p>{b.title}</p>
                   {status(b, t)}
                 </button>
+                {transferFor(syncBooks, 'upload', b.id) ? (
+                  <TransferStatus t={transferFor(syncBooks, 'upload', b.id)!} />
+                ) : null}
                 <button
                   className={s.more}
                   aria-label={t('shelf.more')}
@@ -394,6 +407,23 @@ export function ShelfPage() {
                 </button>
                 {menu === b.id ? (
                   <div className={s.menu} role="menu" data-book-menu>
+                    {b.type !== 'comic' ? (
+                      <button
+                        role="menuitem"
+                        data-testid="book-ai-guide"
+                        onClick={() => {
+                          setMenu(null)
+                          void navigate({
+                            to: '/read/$bookId',
+                            params: { bookId: b.id },
+                            search: { ai: 'guide' },
+                          })
+                        }}
+                      >
+                        <span className={s.ai} style={{ ['--icon' as string]: `url("${sparkles}")` }} />
+                        {t('shelf.aiGuide')}
+                      </button>
+                    ) : null}
                     {groupList.length ? <small className={s.menuTitle}>{t('groups.addTo')}</small> : null}
                     {groupList.map((g) => {
                       const on = g.bookIds.includes(b.id)
@@ -412,10 +442,27 @@ export function ShelfPage() {
                         </button>
                       )
                     })}
+                    {syncBooks?.connected &&
+                    syncBooks.localOnly.includes(b.id) &&
+                    !['queued', 'running'].includes(transferFor(syncBooks, 'upload', b.id)?.state ?? '') ? (
+                      <button
+                        role="menuitem"
+                        data-testid="book-upload"
+                        onClick={() => {
+                          setMenu(null)
+                          void transfer.upload(b.id)
+                        }}
+                      >
+                        <Icon name="export" size={18} />
+                        {t('desktop.upload')}
+                      </button>
+                    ) : null}
+                    {/* Every item above is for any reader; deleting a book from the libraries is the admin's. */}
                     {isAdmin ? (
                       <button
                         role="menuitem"
                         className={s.danger}
+                        data-testid="book-remove"
                         onClick={() => {
                           setMenu(null)
                           setRemoving(b)
@@ -431,6 +478,7 @@ export function ShelfPage() {
             ))}
           </div>
         )}
+        {!groupId && !q.trim() ? <ServerBooks /> : null}
       </div>
       {deletingGroup && group ? (
         <Confirm

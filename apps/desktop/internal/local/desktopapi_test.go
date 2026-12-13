@@ -46,7 +46,7 @@ func TestDesktopPrefsUpdateAndSyncAPI(t *testing.T) {
 	get(t, c, "GET", s.LaunchURL(""))
 
 	// Defaults: close-to-tray off, update check on; info says there is a tray.
-	if _, body := call(t, c, "GET", s.URL("/desktop/api/prefs"), ""); body != "{\"closeToTray\":false,\"checkUpdates\":true}\n" {
+	if _, body := call(t, c, "GET", s.URL("/desktop/api/prefs"), ""); body != "{\"closeToTray\":false,\"checkUpdates\":true,\"autoDownload\":false,\"autoUpload\":false}\n" {
 		t.Fatalf("prefs %s", body)
 	}
 	if _, body := call(t, c, "GET", s.URL("/desktop/api/info"), ""); !strings.Contains(body, `"tray":true`) {
@@ -98,6 +98,23 @@ func TestDesktopPrefsUpdateAndSyncAPI(t *testing.T) {
 	}
 	if code, _ := call(t, c, "POST", s.URL("/desktop/api/sync/now"), ""); code != 502 {
 		t.Fatalf("sync now without a server %d", code)
+	}
+	// Book transfers need a server; the automatic settings start off and save.
+	if _, body := call(t, c, "GET", s.URL("/desktop/api/sync/books"), ""); !strings.Contains(body, `"connected":false`) {
+		t.Fatalf("books %s", body)
+	}
+	if code, body := call(t, c, "POST", s.URL("/desktop/api/sync/download"), `{"id":"x"}`); code != 400 || !strings.Contains(body, "没有连接") {
+		t.Fatalf("download without a server %d %s", code, body)
+	}
+	if code, _ := call(t, c, "GET", s.URL("/desktop/api/sync/upload"), ""); code != 405 {
+		t.Fatalf("GET upload %d", code)
+	}
+	if _, body := call(t, c, "GET", s.URL("/desktop/api/sync/transfers"), ""); body != "{\"transfers\":[]}\n" {
+		t.Fatalf("transfers %s", body)
+	}
+	if code, body := call(t, c, "PUT", s.URL("/desktop/api/prefs"), `{"autoDownload":true}`); code != 200 ||
+		!strings.Contains(body, `"autoDownload":true,"autoUpload":false`) {
+		t.Fatalf("auto download %d %s", code, body)
 	}
 	if code, _ := call(t, c, "POST", s.URL("/desktop/api/sync/disconnect"), ""); code != 200 {
 		t.Fatalf("disconnect %d", code)

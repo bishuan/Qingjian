@@ -47,6 +47,14 @@ export function DesktopSync() {
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(false)
   const set = (v: Awaited<ReturnType<typeof getSync>>) => qc.setQueryData(desktopKeys.sync, v)
+  const { data: prefs } = useQuery({ queryKey: desktopKeys.prefs, queryFn: getPrefs })
+  const savePrefs = async (p: Partial<DesktopPrefs>) => {
+    try {
+      qc.setQueryData(desktopKeys.prefs, await setPrefs(p))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
 
   const connect = async (e: FormEvent) => {
     e.preventDefault()
@@ -124,6 +132,24 @@ export function DesktopSync() {
               </div>
             ) : null}
           </div>
+          <div className="set-label">{t('desktop.transfersTitle')}</div>
+          <div className="group">
+            {(['autoDownload', 'autoUpload'] as const).map((k) => (
+              <div className="row" key={k}>
+                <span className="rt">{t(`desktop.${k}`)}</span>
+                <button
+                  className={`switch ${prefs?.[k] ? 'on' : ''}`}
+                  role="switch"
+                  aria-checked={!!prefs?.[k]}
+                  aria-label={t(`desktop.${k}`)}
+                  disabled={!prefs}
+                  onClick={() => void savePrefs({ [k]: !prefs?.[k] })}
+                  data-testid={k === 'autoDownload' ? 'auto-download' : 'auto-upload'}
+                />
+              </div>
+            ))}
+          </div>
+          <p className={s.desc}>{t('desktop.transfersDesc')}</p>
           {st.error ? (
             <div className="form-error" role="alert">
               {t('desktop.failed', { detail: st.error })}

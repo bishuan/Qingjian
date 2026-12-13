@@ -803,7 +803,7 @@ export const en: Messages = {
     syncDesc:
       'The library on this computer is always the main one and works fully offline without a server. Connect your own Qingjian server to sync reading progress, bookmarks, highlights, notes and ideas live with the Android app and the web.',
     syncScope:
-      'Progress, bookmarks and notes sync for books both sides have (matched by file content); ideas all sync. Books themselves are not uploaded or downloaded.',
+      'Progress, bookmarks and notes sync for books both sides have (matched by file content); ideas all sync. Book files do not move by default: on the shelf, download a book from the server to this computer, or upload one from here to the server.',
     server: 'Server address',
     serverPlaceholder: 'https://reader.example.com',
     username: 'Username',
@@ -846,6 +846,24 @@ export const en: Messages = {
     available: 'Qingjian {{version}} is out',
     view: 'View',
     dismiss: 'Skip this version',
+    transfersTitle: 'Book files',
+    autoDownload: 'Download new books from the server automatically',
+    autoUpload: 'Upload new books from this computer automatically',
+    transfersDesc:
+      'Off by default. Books are matched by file content, so none is duplicated; once a file has moved, its progress and notes sync.',
+    serverBooks: 'On the server',
+    serverBooksDesc:
+      'These books are only on the sync server. Download one to this computer and its progress and notes sync with the server copy.',
+    serverBooksError: 'Could not read the books on the server: {{detail}}',
+    download: 'Download to this computer',
+    upload: 'Upload to the server',
+    queued: 'Waiting…',
+    downloading: 'Downloading {{pct}}%',
+    uploading: 'Uploading {{pct}}%',
+    downloaded: 'Downloaded to this computer',
+    uploaded: 'Uploaded to the server',
+    transferFailed: 'Transfer failed: {{detail}}',
+    retry: 'Retry',
   },
   time: { justNow: 'just now', today: 'today {{time}}', yesterday: 'yesterday', date: '{{month}}/{{day}}' },
   errors: { network: 'Network error', unknown: 'Something went wrong, please retry' },

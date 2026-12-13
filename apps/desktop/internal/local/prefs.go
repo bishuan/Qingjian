@@ -17,6 +17,12 @@ type Prefs struct {
 	CheckUpdates bool `json:"checkUpdates"`
 	// DismissedUpdate is the release whose notice the user closed.
 	DismissedUpdate string `json:"dismissedUpdate,omitempty"`
+	// AutoDownload: in connection mode, download books that are only on the
+	// server into the local library. Off by default.
+	AutoDownload bool `json:"autoDownload"`
+	// AutoUpload: in connection mode, upload books that are only here to the
+	// server. Off by default.
+	AutoUpload bool `json:"autoUpload"`
 }
 
 // PrefsPatch changes some preferences (PUT /desktop/api/prefs).
@@ -24,6 +30,8 @@ type PrefsPatch struct {
 	CloseToTray     *bool   `json:"closeToTray,omitempty"`
 	CheckUpdates    *bool   `json:"checkUpdates,omitempty"`
 	DismissedUpdate *string `json:"dismissedUpdate,omitempty"`
+	AutoDownload    *bool   `json:"autoDownload,omitempty"`
+	AutoUpload      *bool   `json:"autoUpload,omitempty"`
 }
 
 // PrefsStore loads and saves Prefs.
@@ -61,6 +69,12 @@ func (s *PrefsStore) Update(p PrefsPatch) (Prefs, error) {
 	}
 	if p.DismissedUpdate != nil {
 		n.DismissedUpdate = *p.DismissedUpdate
+	}
+	if p.AutoDownload != nil {
+		n.AutoDownload = *p.AutoDownload
+	}
+	if p.AutoUpload != nil {
+		n.AutoUpload = *p.AutoUpload
 	}
 	if err := store.Save(s.path, n); err != nil {
 		return s.p, err
