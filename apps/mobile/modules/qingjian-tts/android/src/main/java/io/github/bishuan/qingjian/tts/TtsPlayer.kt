@@ -89,6 +89,9 @@ object TtsPlayer {
   private const val TAG = "QingjianTts"
   private const val PIECE = 2048
 
+  /** The system voice has this long to start a sentence before listening pauses (no endless 准备中). */
+  private const val SYSTEM_ANSWER_MS = 15_000L
+
   private lateinit var app: Context
   private val lock = ReentrantLock()
   private val changed = lock.newCondition()
@@ -101,6 +104,10 @@ object TtsPlayer {
   private var speed = 1f
   private var voice = VoiceSpec.SYSTEM
   private var fake = false
+  private var fakeSpec = ""
+
+  // No sentence has started since the last start, seek, voice or speed change.
+  private var fresh = true
   private var stopAfter = -1
   private var sleepAt = 0L
   private var state = "idle"
@@ -142,10 +149,13 @@ object TtsPlayer {
     if (::app.isInitialized) return
     app = context.applicationContext
     // The engine's own worker threads start from the synthesis thread and
-    // share its priority: above ordinary work, so the App's UI and JS do
-    // not starve it; playback runs at audio priority.
+    // share its priority: ordinary, never above the App's UI and JS (in
+    // v0.3.1 they ran at display priority and a slow phone's UI starved
+    // while the engine worked); keeping audio ready ahead is what keeps
+    // listening smooth. Playback (mostly asleep in AudioTrack.write) runs
+    // at audio priority.
     Thread({
-      android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY)
+      android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
       synthLoop()
     }, "qj-tts-synth").apply { isDaemon = true }.start()
     Thread({
@@ -172,8 +182,10 @@ object TtsPlayer {
   ) {
     lock.lock()
     try {
-      fake = File(app.filesDir, "tts/FAKE_ENGINE").exists()
-      if (fake) Log.i(TAG, "E2E: the fake engine stands in for every voice")
+      val marker = File(app.filesDir, "tts/FAKE_ENGINE")
+      fake = marker.exists()
+      fakeSpec = if (fake) (try { marker.readText().trim() } catch (_: Throwable) { "" }) else ""
+      if (fake) Log.i(TAG, "E2E: the fake engine stands in for every voice ($fakeSpec)")
       items.clear()
       items.addAll(sentences)
       index = start.coerceIn(0, maxOf(0, items.size - 1))
@@ -312,6 +324,7 @@ object TtsPlayer {
   /** Throws away audio and work for the old position, voice or speed. */
   private fun restartLocked() {
     epoch++
+    fresh = true
     audio.clear()
     track?.let {
       try {
@@ -476,10 +489,11 @@ object TtsPlayer {
       }
     }
     if (fake) {
-      engine?.takeIf { it is FakeEngine }?.let { return it }
-      return FakeEngine().also {
+      val key = "fake|$fakeSpec"
+      engine?.takeIf { it is FakeEngine && engineKey == key }?.let { return it }
+      return FakeEngine.of(fakeSpec).also {
         engine = it
-        engineKey = "fake"
+        engineKey = key
       }
     }
     val key = v.modelKey
@@ -489,7 +503,8 @@ object TtsPlayer {
     engine = null
     if (!SherpaEngine.available()) throw IllegalStateException("the built-in engine is not available on this phone")
     val t0 = System.currentTimeMillis()
-    val threads = Buffering.threads(Runtime.getRuntime().availableProcessors(), maxFreqs())
+    val cores = Runtime.getRuntime().availableProcessors()
+    val threads = Buffering.threads(cores, perCore(cores, "cpufreq/cpuinfo_max_freq"), perCore(cores, "cpu_capacity"))
     val e = SherpaEngine(v, threads)
     Log.i(TAG, "loaded ${v.kind} ${File(v.dir).name} in ${System.currentTimeMillis() - t0} ms ($threads threads, ${e.sampleRate} Hz)")
     engine = e
@@ -497,10 +512,10 @@ object TtsPlayer {
     return e
   }
 
-  /** Each core's top clock (kHz), as far as the phone tells; empty when it does not. */
-  private fun maxFreqs(): List<Long> = try {
-    (0 until Runtime.getRuntime().availableProcessors()).map { c ->
-      File("/sys/devices/system/cpu/cpu$c/cpufreq/cpuinfo_max_freq").takeIf { it.canRead() }
+  /** A number each core's sysfs file tells (top clock, capacity), 0 where it does not; empty on any trouble. */
+  private fun perCore(cores: Int, file: String): List<Long> = try {
+    (0 until cores).map { c ->
+      File("/sys/devices/system/cpu/cpu$c/$file").takeIf { it.canRead() }
         ?.readText()?.trim()?.toLongOrNull() ?: 0L
     }
   } catch (_: Throwable) {
@@ -576,12 +591,18 @@ object TtsPlayer {
       return
     }
     // Its audio (the synthesis thread is on it), once enough is made to
-    // play the sentence through: a phone slower than real time waits here,
-    // between sentences, rather than in the middle of one.
+    // play the next seconds of it through: a phone slower than real time
+    // waits here, between sentences, rather than in the middle of one; but
+    // only for a moment (Buffering.canStart: at most a few seconds once
+    // there is sound, whatever the sentence).
+    val due = System.nanoTime()
     val sa = locked {
       while (epoch == e && playing) {
         val a = audio[i]
-        if (a != null && Buffering.canStart(a.seconds, a.complete, maxOf(a.seconds, estimateLocked(a)), meter.rtf)) {
+        val waited = (System.nanoTime() - due) / 1e9
+        if (a != null &&
+          Buffering.canStart(a.seconds, a.complete, maxOf(a.seconds, estimateLocked(a)), meter.rtf, waited, fresh)
+        ) {
           return@locked a
         }
         setState("loading")
@@ -604,6 +625,7 @@ object TtsPlayer {
         announced = true
         val ok = locked {
           if (epoch != e) return@locked false
+          fresh = false
           setState("playing")
           true
         }
@@ -750,10 +772,28 @@ object TtsPlayer {
       return
     }
     val sp = speaker ?: createSpeaker()
+    val e = epoch
+    val i = index
+    main.postDelayed({ systemSilent(e, i) }, SYSTEM_ANSWER_MS)
     if (!speakerReady) return // speaks once it is ready
     if (index >= items.size) return
     sp.setSpeechRate(speed)
     sp.speak(items[index], TextToSpeech.QUEUE_FLUSH, Bundle(), "qj:$epoch:$index")
+  }
+
+  /**
+   * The system voice never started sentence `i` (no engine answering, an
+   * engine stuck starting up): pause rather than show 准备中 for ever, and
+   * tell JS (the user can pick another voice or try again).
+   */
+  private fun systemSilent(e: Int, i: Int) {
+    val stuck = locked {
+      if (e != epoch || i != index || pcm || !playing || state != "loading") return@locked false
+      Log.w(TAG, "the system voice did not start sentence $i within $SYSTEM_ANSWER_MS ms; pausing")
+      pauseLocked("paused")
+      true
+    }
+    if (stuck) emit("onError", mapOf("code" to "system", "message" to "the system voice did not answer", "fellBack" to false))
   }
 
   private fun createSpeaker(): TextToSpeech {

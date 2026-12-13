@@ -1,5 +1,6 @@
 package io.github.bishuan.qingjian.tts
 
+import android.util.Log
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -8,6 +9,11 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * player (TtsPlayer: built-in sherpa-onnx engine, the system voice or the
  * cloud voice through the sync server, media session, foreground service)
  * and the voice packs (VoicePacks).
+ *
+ * The player's commands are AsyncFunctions: they run in order on Expo's
+ * module queue, never on the JS thread, so whatever the player is doing
+ * (its lock, a binder call to the system voice or the audio service) the
+ * App's UI stays responsive. They never reject: a failure is logged.
  */
 class QingjianTtsModule : Module() {
   private val context
@@ -29,38 +35,40 @@ class QingjianTtsModule : Module() {
 
     Function("engineAvailable") { SherpaEngine.available() }
 
-    Function("start") { items: List<String>, index: Int, options: Map<String, Any?> ->
-      TtsPlayer.start(
-        items,
-        index,
-        voiceOf(options["voice"]),
-        (options["speed"] as? Number)?.toFloat() ?: 1f,
-        options["title"] as? String ?: "",
-        options["chapter"] as? String ?: "",
-        options["cover"] as? String,
-        options["autoplay"] as? Boolean ?: true,
-      )
+    AsyncFunction("start") { items: List<String>, index: Int, options: Map<String, Any?> ->
+      quietly("start") {
+        TtsPlayer.start(
+          items,
+          index,
+          voiceOf(options["voice"]),
+          (options["speed"] as? Number)?.toFloat() ?: 1f,
+          options["title"] as? String ?: "",
+          options["chapter"] as? String ?: "",
+          options["cover"] as? String,
+          options["autoplay"] as? Boolean ?: true,
+        )
+      }
     }
 
-    Function("append") { items: List<String> -> TtsPlayer.append(items) }
+    AsyncFunction("append") { items: List<String> -> quietly("append") { TtsPlayer.append(items) } }
 
-    Function("play") { TtsPlayer.play() }
+    AsyncFunction("play") { quietly("play") { TtsPlayer.play() } }
 
-    Function("pause") { TtsPlayer.pause() }
+    AsyncFunction("pause") { quietly("pause") { TtsPlayer.pause() } }
 
-    Function("seek") { index: Int -> TtsPlayer.seek(index) }
+    AsyncFunction("seek") { index: Int -> quietly("seek") { TtsPlayer.seek(index) } }
 
-    Function("stop") { TtsPlayer.stop() }
+    AsyncFunction("stop") { quietly("stop") { TtsPlayer.stop() } }
 
-    Function("setSpeed") { speed: Double -> TtsPlayer.setSpeed(speed.toFloat()) }
+    AsyncFunction("setSpeed") { speed: Double -> quietly("setSpeed") { TtsPlayer.setSpeed(speed.toFloat()) } }
 
-    Function("setVoice") { voice: Map<String, Any?> -> TtsPlayer.setVoice(voiceOf(voice)) }
+    AsyncFunction("setVoice") { voice: Map<String, Any?> -> quietly("setVoice") { TtsPlayer.setVoice(voiceOf(voice)) } }
 
-    Function("setMeta") { title: String, chapter: String -> TtsPlayer.setMeta(title, chapter) }
+    AsyncFunction("setMeta") { title: String, chapter: String -> quietly("setMeta") { TtsPlayer.setMeta(title, chapter) } }
 
-    Function("setStopAfter") { index: Int -> TtsPlayer.setStopAfter(index) }
+    AsyncFunction("setStopAfter") { index: Int -> quietly("setStopAfter") { TtsPlayer.setStopAfter(index) } }
 
-    Function("setSleep") { at: Double -> TtsPlayer.setSleep(at.toLong()) }
+    AsyncFunction("setSleep") { at: Double -> quietly("setSleep") { TtsPlayer.setSleep(at.toLong()) } }
 
     Function("status") { TtsPlayer.status() }
 
@@ -80,6 +88,14 @@ class QingjianTtsModule : Module() {
     Function("cancelDownload") { id: String -> VoicePacks.cancel(id) }
 
     Function("deletePack") { id: String -> VoicePacks.delete(context, id) }
+  }
+
+  private inline fun quietly(what: String, f: () -> Unit) {
+    try {
+      f()
+    } catch (t: Throwable) {
+      Log.e("QingjianTts", "$what failed", t)
+    }
   }
 
   private fun voiceOf(v: Any?): VoiceSpec {

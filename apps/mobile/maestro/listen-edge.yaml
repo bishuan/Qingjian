@@ -1,0 +1,59 @@
+# Android E2E, 听书 on a book that froze v0.3.1 (2026-12-13, vivo): a
+# paragraph of 1,500 characters without one punctuation mark. The stand-in
+# engine is slow like sherpa-onnx on a mid-range phone (files/tts/FAKE_ENGINE
+# = "rtf=4": four seconds of work per second of audio, one chunk per piece).
+# v0.3.1 waited for such a sentence to be all but made (about 40 s here,
+# minutes on the phone); now its first piece plays within seconds, and the
+# controls answer while it is being made.
+appId: io.github.bishuan.qingjian
+---
+- runFlow: listen-edge-open.yaml
+# The chapter heading, short: reading at once.
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 正在朗读
+    timeout: 20000
+- takeScreenshot: 70-edge-heading
+# 下一句: 120 characters without punctuation.
+- tapOn:
+    id: listen-next
+- extendedWaitUntil:
+    visible:
+      id: listen-position
+      text: "([2-9]|[1-9][0-9]+) / [0-9]+"
+    timeout: 10000
+# While the engine works on it, the UI answers: pause, then play again.
+- tapOn:
+    id: listen-toggle
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 已暂停
+    timeout: 5000
+- takeScreenshot: 71-edge-paused-while-making
+- tapOn:
+    id: listen-toggle
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 正在朗读
+    timeout: 45000
+- assertVisible:
+    id: listen-sentence
+    text: ".{60,}"
+- takeScreenshot: 72-edge-long-sentence-reading
+# 下一句 once more, then back to the book and to the shelf: nothing is stuck.
+- tapOn:
+    id: listen-next
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 正在朗读
+    timeout: 45000
+- tapOn:
+    id: listen-stop
+- extendedWaitUntil:
+    notVisible:
+      id: tts-mini
+    timeout: 15000

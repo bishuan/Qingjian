@@ -489,7 +489,12 @@ export class Reader {
     let after = Math.max(0, req.after ?? 0)
     let from = req.section === undefined ? (req.from ?? this.#location?.cfi ?? null) : (req.from ?? null)
     for (; index < sections.length; index++, after = 0, from = null) {
-      const all = await this.#sentences(index)
+      // A section that cannot be split (broken markup, a document foliate
+      // cannot build) is skipped like an empty one, not the end of the book.
+      const all = await this.#sentences(index).catch((e: unknown) => {
+        console.warn(`[reader] 听书 skips section ${index}: ${e instanceof Error ? e.message : String(e)}`)
+        return []
+      })
       if (!all.length) continue
       if (from) {
         const { compare, collapse } = await loadTTS(this.#foliateBase)

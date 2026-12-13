@@ -136,11 +136,30 @@ class SherpaEngine(voice: VoiceSpec, threads: Int) : PcmEngine {
  * The E2E stand-in for an engine (files/tts/FAKE_ENGINE on the emulator):
  * silence as long as the sentence would take to read, through the same
  * AudioTrack path as the built-in engine. Never used otherwise.
+ *
+ * The marker file's text picks how it behaves (FakeEngine.of): empty, a
+ * fast engine handing over a quarter second at a time; `rtf=<x>`, an
+ * engine like sherpa-onnx on a slow phone, `x` seconds of work per second
+ * of audio and one chunk per sentence of the text it is given (so a long
+ * piece without punctuation comes all at once, late); `fail`, an engine
+ * that cannot read (the player carries on with the system voice). Like
+ * sherpa-onnx, text with no letter or digit makes no sound.
  */
-class FakeEngine : PcmEngine {
+class FakeEngine(private val rtf: Double = 0.0, private val fail: Boolean = false) : PcmEngine {
   override val sampleRate = 16000
 
   override fun synthesize(text: String, sid: Int, speed: Float, onChunk: (FloatArray) -> Boolean) {
+    if (fail) throw IllegalStateException("E2E: the fake engine fails on purpose")
+    if (text.none { Character.isLetterOrDigit(it) }) return
+    if (rtf > 0.0) {
+      for (sentence in Regex("[^。！？!?]+[。！？!?]*").findAll(text).map { it.value }) {
+        if (sentence.none { Character.isLetterOrDigit(it) }) continue
+        val seconds = maxOf(0.3f, sentence.length * 0.08f) / speed.coerceAtLeast(0.5f)
+        Thread.sleep((seconds * rtf * 1000).toLong())
+        if (!onChunk(FloatArray((seconds * sampleRate).toInt()))) return
+      }
+      return
+    }
     val seconds = maxOf(0.6f, text.length * 0.08f) / speed.coerceAtLeast(0.5f)
     val total = (seconds * sampleRate).toInt()
     var made = 0
@@ -153,4 +172,14 @@ class FakeEngine : PcmEngine {
   }
 
   override fun release() {}
+
+  companion object {
+    /** The fake engine the marker file's text asks for (see the class). */
+    fun of(spec: String): FakeEngine {
+      val s = spec.trim().lowercase()
+      if (s == "fail") return FakeEngine(fail = true)
+      val rtf = Regex("rtf=([0-9.]+)").find(s)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+      return FakeEngine(rtf = rtf.coerceIn(0.0, 10.0))
+    }
+  }
 }

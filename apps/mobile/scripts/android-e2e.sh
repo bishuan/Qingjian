@@ -39,6 +39,15 @@
 #                                listening carry on with the offline voice
 #   9. maestro/sync-live-open.yaml + sync-live-check.yaml: live sync — the App
 #      in the foreground shows a note edited on the server (curl) by itself
+#   3b. 听书 edge cases (v0.3.1 froze on some books): e2e/fixtures/listen/
+#      听书边界样张.epub (a 1,500-character paragraph without punctuation, an
+#      empty and a picture-only chapter, special characters) is pushed into
+#      the inbox, and files/tts/FAKE_ENGINE tells the stand-in engine how to
+#      behave: maestro/listen-edge.yaml "rtf=4" (slow like a mid-range phone:
+#      reading starts within seconds, the controls answer meanwhile),
+#      listen-edge-run.yaml "rtf=0.5" (every edge case to the end of the
+#      book), listen-edge-fallback.yaml "fail" (the system voice takes over,
+#      or listening pauses; never stuck at 准备中)
 #
 # Screenshots, Maestro reports and logcat go to $OUT; the run fails on any
 # flow failure and on any JavaScript error or crash in the log (nothing is
@@ -125,11 +134,36 @@ airplane() { # airplane on|off
   log "airplane mode: $(dsh settings get global airplane_mode_on)"
 }
 
+# Gives the App's files the owner and SELinux context of the App's own files
+# (after adb, as root, wrote some).
+own_files() {
+  local data="/data/data/$PKG" owner ctx
+  owner="$(dsh stat -c %u:%g "$data")"
+  ctx="$(dsh ls -Zd "$data" | awk '{print $1}')"
+  adb shell chown -R "$owner" "$data/files"
+  # restorecon knows the App's MLS categories on current Android; chcon with
+  # the data directory's own context is the fallback.
+  adb shell restorecon -RF "$data/files" >/dev/null 2>&1 || true
+  if [[ "$(dsh ls -Zd "$data/files/inbox" | awk '{print $1}')" != "$ctx" ]]; then
+    adb shell chcon -R "$ctx" "$data/files"
+  fi
+}
+
+# What the stand-in engine does (Engines.kt FakeEngine.of): "" fast,
+# "rtf=<x>" slow, "fail" failing. Read when listening starts.
+fake_engine() {
+  local data="/data/data/$PKG"
+  adb shell am force-stop "$PKG"
+  adb shell "mkdir -p $data/files/tts && echo '$1' > $data/files/tts/FAKE_ENGINE"
+  own_files
+  log "fake engine: '$(dsh cat "$data/files/tts/FAKE_ENGINE")'"
+}
+
 # Copies the fixture books into the App's private import inbox
 # (<files>/inbox, imported on the next start) with the owner and SELinux
 # context of the App's own files, as if the App had written them.
 push_inbox() {
-  local data="/data/data/$PKG" owner ctx
+  local data="/data/data/$PKG"
   adb shell am force-stop "$PKG"
   adb shell mkdir -p "$data/files/inbox"
   # 听书 (maestro/listen.yaml) without any voice pack: the player reads every
@@ -166,16 +200,8 @@ PY
   for f in "${books[@]}"; do
     adb push "$f" "$data/files/inbox/" >/dev/null
   done
-  owner="$(dsh stat -c %u:%g "$data")"
-  ctx="$(dsh ls -Zd "$data" | awk '{print $1}')"
-  adb shell chown -R "$owner" "$data/files"
-  # restorecon knows the App's MLS categories on current Android; chcon with
-  # the data directory's own context is the fallback.
-  adb shell restorecon -RF "$data/files" >/dev/null 2>&1 || true
-  if [[ "$(dsh ls -Zd "$data/files/inbox" | awk '{print $1}')" != "$ctx" ]]; then
-    adb shell chcon -R "$ctx" "$data/files"
-  fi
-  log "inbox ($owner, $ctx):"
+  own_files
+  log "inbox:"
   adb shell ls -lZ "$data/files/inbox"
 }
 
@@ -238,6 +264,20 @@ run_flow reader
 run_flow formats
 run_flow relaunch
 run_flow listen
+# 听书 edge cases (still offline, with the default voice): one more book in
+# the inbox, the stand-in engine slow, then failing, then fast again for the
+# flows below. Later flows open their books by name, so the extra book on
+# the shelf changes nothing for them.
+adb shell am force-stop "$PKG"
+adb shell mkdir -p "/data/data/$PKG/files/inbox"
+adb push "$ROOT/e2e/fixtures/listen/听书边界样张.epub" "/data/data/$PKG/files/inbox/" >/dev/null
+fake_engine "rtf=4"
+run_flow listen-edge
+fake_engine "rtf=0.5"
+run_flow listen-edge-run
+fake_engine "fail"
+run_flow listen-edge-fallback
+fake_engine ""
 
 # 4: the optional sync, with the network back.
 airplane off

@@ -4,6 +4,12 @@
   文档/Alice (excerpt).pdf   text PDF: Helvetica text layer, /Info metadata, an outline
   文档/背影（扫描版）.pdf      scanned PDF: one JPEG 2000 (JPXDecode) image per page, no text
   漫画/星海拾荒者 第7话.cbr    RAR 5 (store) repack of examples/library/漫画/星海拾荒者 第7话.cbz
+  listen/听书边界样张.epub     听书 edge cases for the Android E2E (maestro/listen-edge.yaml):
+                             a long paragraph without punctuation, an empty and an
+                             image-only chapter, zero-width / no-break / ideographic
+                             spaces, emoji, digits, Latin, a URL, symbols, ruby,
+                             zhuyin, rare characters, vertical writing (not a server
+                             library file: it lives outside library/)
 
 Everything is written here from public-domain text (see README.md), so the
 output is reproducible and carries no third-party licence.
@@ -228,7 +234,78 @@ def cbr(path):
     print('wrote', os.path.relpath(path, ROOT), os.path.getsize(path), 'bytes')
 
 
+# ---------------------------------------------------------------- 听书 edge EPUB
+
+EDGE_PNG = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000'
+                         '1f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082')
+
+
+def edge_text(n):
+    """`n` characters of plain Chinese with no punctuation at all (written for this fixture)."""
+    words = ('清晨的河面上起了薄雾远处的石桥只露出半个弯弯的影子撑船的老人一边摇橹一边哼着听不清的小调'
+             '岸边的柳树刚刚抽出新芽风一吹就轻轻摆动孩子们背着书包从桥上跑过去笑声落进水里很快就散开了')
+    return (words * (n // len(words) + 1))[:n]
+
+
+def edge_epub(path):
+    xhtml = lambda title, body: (
+        '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n'
+        '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="zh-CN" xml:lang="zh-CN">'
+        f'<head><title>{title}</title></head><body>{body}</body></html>')
+    chapters = [
+        ('c1', '第一章 长段', '<h1>第一章 长段</h1>'
+         f'<p>{edge_text(1500)}</p>'
+         # A sentence across inline elements, still without punctuation.
+         f'<p>{edge_text(90)}<span>{edge_text(120)}</span><em>{edge_text(80)}</em><a href="#x">{edge_text(60)}</a>{edge_text(50)}</p>'),
+        ('c2', '第二章 空章', ''),
+        ('c3', '第三章 插图', '<div><img src="dot.png" alt=""/></div>'),
+        ('c4', '第四章 特殊字符', '<h1>第四章 特殊字符</h1>'
+         '<p>他\u200b说\u200b话\u200b了\u200b没\u200b有\u200b人\u200b听\u200b见。</p>'
+         '<p>\u3000\u3000风起的时候\u00a0\u00a0我们还在路上\u2003\u2003没有回头。</p>'
+         '<p>今天很开心😀🎉👍我们一起去公园吧😀😀😀</p>'
+         '<p>' + '0123456789' * 8 + '</p>'
+         '<p>' + 'the quick brown fox jumps over the lazy dog and keeps on running ' * 4 + '</p>'
+         '<p>请访问 https://example.com/qingjian/listen/edge?case=url&amp;n=1234567890 查看说明。</p>'
+         '<p>※※※◆◆◆＊＊＊</p>'
+         '<p>—— …… ——</p>'
+         '<p><ruby>漢<rt>hàn</rt></ruby><ruby>字<rt>zì</rt></ruby>有注音也能读。</p>'
+         '<p>ㄅㄆㄇㄈ ㄉㄊㄋㄌ</p>'
+         '<p>𠀀𠀁𪚥𫝀这些字很少见。</p>'
+         '<p>Ⅰ Ⅱ Ⅲ ①②③</p>'),
+        ('c5', '第五章 竖排', '<h1>第五章 竖排</h1>'
+         '<div style="writing-mode: vertical-rl; height: 12em">竖排的一行字从上往下读。</div>'
+         '<p>到这里就读完了。谢谢收听。</p>'),
+    ]
+    opf = ('<?xml version="1.0" encoding="utf-8"?>\n'
+           '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="zh-CN">'
+           '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+           '<dc:identifier id="id">urn:uuid:5b1e0d8e-1e2a-4c3b-9f00-20261213edge</dc:identifier>'
+           '<dc:title>听书边界 Edge</dc:title><dc:creator>青简测试</dc:creator><dc:language>zh-CN</dc:language>'
+           '<meta property="dcterms:modified">2026-12-13T00:00:00Z</meta></metadata><manifest>'
+           '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+           '<item id="dot" href="dot.png" media-type="image/png"/>'
+           + ''.join(f'<item id="{c}" href="{c}.xhtml" media-type="application/xhtml+xml"/>' for c, _, _ in chapters)
+           + '</manifest><spine>' + ''.join(f'<itemref idref="{c}"/>' for c, _, _ in chapters) + '</spine></package>')
+    nav = xhtml('目录', '<nav epub:type="toc"><ol>'
+                + ''.join(f'<li><a href="{c}.xhtml">{t}</a></li>' for c, t, _ in chapters) + '</ol></nav>')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    at = lambda name: zipfile.ZipInfo(name, date_time=(2026, 12, 13, 0, 0, 0))  # reproducible
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr(at('mimetype'), 'application/epub+zip', compress_type=zipfile.ZIP_STORED)
+        z.writestr(at('META-INF/container.xml'),
+                   '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                   '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
+                   '</rootfiles></container>', compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr(at('OEBPS/content.opf'), opf, compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr(at('OEBPS/nav.xhtml'), nav, compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr(at('OEBPS/dot.png'), EDGE_PNG)
+        for c, t, body in chapters:
+            z.writestr(at(f'OEBPS/{c}.xhtml'), xhtml(t, body), compress_type=zipfile.ZIP_DEFLATED)
+    print('wrote', os.path.relpath(path, ROOT), os.path.getsize(path), 'bytes')
+
+
 if __name__ == '__main__':
     text_pdf(os.path.join(OUT, '文档', 'Alice (excerpt).pdf'))
     scan_pdf(os.path.join(OUT, '文档', '背影（扫描版）.pdf'))
     cbr(os.path.join(OUT, '漫画', '星海拾荒者 第7话.cbr'))
+    edge_epub(os.path.join(HERE, 'listen', '听书边界样张.epub'))

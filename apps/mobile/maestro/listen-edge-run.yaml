@@ -1,0 +1,58 @@
+# Android E2E, 听书 through every edge case of 听书边界 Edge with a stand-in
+# engine a little faster than real time (FAKE_ENGINE = "rtf=0.5"): the rest
+# of the long paragraph and a sentence spread over <span>/<em>/<a>, an empty
+# chapter and a picture-only chapter (skipped), zero-width and no-break
+# spaces, emoji, digits, Latin, a URL, ruby, zhuyin, rare characters, Roman
+# numerals and circled digits (no sound at all: skipped), vertical writing,
+# and the end of the book.
+appId: io.github.bishuan.qingjian
+---
+- runFlow: listen-edge-open.yaml
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 正在朗读
+    timeout: 20000
+# Through chapter 1 to chapter 4 (chapters 2 and 3 have nothing to read).
+- repeat:
+    while:
+      notVisible:
+        text: ".*第四章.*"
+    times: 40
+    commands:
+      - tapOn:
+          id: listen-next
+      - extendedWaitUntil:
+          visible:
+            id: listen-state
+            text: 正在朗读
+          timeout: 15000
+- takeScreenshot: 73-edge-special-chapter
+# Sentence by sentence through the special characters to chapter 5.
+- repeat:
+    while:
+      notVisible:
+        text: ".*第五章.*"
+    times: 30
+    commands:
+      - tapOn:
+          id: listen-next
+      - extendedWaitUntil:
+          visible:
+            id: listen-state
+            text: 正在朗读
+          timeout: 15000
+- takeScreenshot: 74-edge-vertical-chapter
+# The last chapter plays out: the book ends, nothing hangs.
+- extendedWaitUntil:
+    visible:
+      id: listen-state
+      text: 已读完
+    timeout: 60000
+- takeScreenshot: 75-edge-ended
+- tapOn:
+    id: listen-stop
+- extendedWaitUntil:
+    notVisible:
+      id: tts-mini
+    timeout: 15000

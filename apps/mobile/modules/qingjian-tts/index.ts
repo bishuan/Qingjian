@@ -105,19 +105,21 @@ export interface TtsEvents {
 
 export interface QingjianTtsModule {
   engineAvailable(): boolean
-  start(items: string[], index: number, options: StartOptions): void
-  append(items: string[]): void
-  play(): void
-  pause(): void
-  seek(index: number): void
-  stop(): void
-  setSpeed(speed: number): void
-  setVoice(voice: NativeVoice): void
-  setMeta(title: string, chapter: string): void
+  // The player's commands run in order off the JS thread (AsyncFunction)
+  // and never reject; nothing needs to wait for them.
+  start(items: string[], index: number, options: StartOptions): Promise<void>
+  append(items: string[]): Promise<void>
+  play(): Promise<void>
+  pause(): Promise<void>
+  seek(index: number): Promise<void>
+  stop(): Promise<void>
+  setSpeed(speed: number): Promise<void>
+  setVoice(voice: NativeVoice): Promise<void>
+  setMeta(title: string, chapter: string): Promise<void>
   /** Pause after this sentence (本章结束); -1 turns it off. */
-  setStopAfter(index: number): void
+  setStopAfter(index: number): Promise<void>
   /** Pause at this time (epoch ms) at the next sentence break; 0 turns it off. */
-  setSleep(at: number): void
+  setSleep(at: number): Promise<void>
   status(): {
     active: boolean
     playing: boolean
