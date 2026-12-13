@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -389,7 +390,8 @@ func (m *Manager) download(ctx context.Context, t *Transfer) (string, error) {
 // fileName is a safe local file name for a downloaded book with the
 // extension of its format.
 func fileName(name, title, format string) string {
-	name = strings.TrimSpace(filepath.Base(strings.ReplaceAll(name, "\\", "/")))
+	// path.Base, not filepath.Base: on Windows "a:b" would be read as a volume.
+	name = strings.TrimSpace(path.Base(strings.ReplaceAll(name, "\\", "/")))
 	if name == "" || name == "." || name == "/" || strings.HasPrefix(name, ".") {
 		name = strings.TrimSpace(title)
 	}
@@ -405,7 +407,7 @@ func fileName(name, title, format string) string {
 	if name == "" {
 		name = "book"
 	}
-	if ext := "." + strings.ToLower(format); format != "" && !strings.EqualFold(filepath.Ext(name), ext) {
+	if ext := "." + strings.ToLower(format); format != "" && !strings.EqualFold(path.Ext(name), ext) {
 		name += ext
 	}
 	return name
