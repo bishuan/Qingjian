@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -210,8 +211,8 @@ func TestTransfers(t *testing.T) {
 	}
 	m := New(dir, le, tok, "test", credentials.Open(dir), log)
 	t.Cleanup(m.Close)
-	var auto struct{ down, up bool }
-	m.SetAuto(func() (bool, bool) { return auto.down, auto.up })
+	var autoDown, autoUp atomic.Bool
+	m.SetAuto(func() (bool, bool) { return autoDown.Load(), autoUp.Load() })
 	if _, err := m.StartDownload(ctx, onServer.ID); err == nil {
 		t.Fatal("a download without a server")
 	}
@@ -265,7 +266,7 @@ func TestTransfers(t *testing.T) {
 	})
 
 	// Automatic: a new book on the server comes down by itself once the setting is on.
-	auto.down = true
+	autoDown.Store(true)
 	fresh, err := re.ImportFile(ctx, cbz2)
 	if err != nil {
 		t.Fatal(err)
