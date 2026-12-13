@@ -32,6 +32,7 @@ export interface ListeningBook {
 /** A reader screen able to split the book into sentences. */
 export interface SentenceProvider {
   bookId: string
+  /** null: nothing more to read; rejects when the page could not answer (asked again later). */
   request(r: TTSRequest): Promise<TTSBatch | null>
 }
 
@@ -99,6 +100,9 @@ export const setMiniHidden = (miniHidden: boolean) => useTts.setState({ miniHidd
 const native = QingjianTts
 let provider: SentenceProvider | null = null
 let fetching = false
+/** A request that failed is retried after this long (the queue may already have run out). */
+const RETRY_MS = 3000
+let retry: ReturnType<typeof setTimeout> | null = null
 let noticeSeq = 0
 let saveProgress: ((bookId: string, body: ProgressBody) => void) | null = null
 let lastSaved = { section: -1, at: 0 }
@@ -154,7 +158,10 @@ export async function startListening(
     return false
   }
   registerProvider(p)
-  const batch = await p.request({ from: from ?? undefined, max: 80 })
+  const batch = await p.request({ from: from ?? undefined, max: 80 }).catch((e: unknown) => {
+    console.warn(`[tts] sentences: ${e instanceof Error ? e.message : String(e)}`)
+    return null
+  })
   if (!batch || !batch.segments.length) {
     notify('noText')
     return false
@@ -177,6 +184,7 @@ export async function startListening(
     lastDone: batch.done,
   })
   lastSaved = { section: -1, at: 0 }
+  clearRetry()
   native.start(
     items.map((s) => s.text),
     0,
@@ -186,7 +194,17 @@ export async function startListening(
   return true
 }
 
-/** Asks the reading page for more sentences when the queue runs low. */
+function clearRetry(): void {
+  if (retry) clearTimeout(retry)
+  retry = null
+}
+
+/**
+ * Asks the reading page for more sentences when the queue runs low. Only
+ * the page saying there is nothing more ends the book: a request that fails
+ * (the page did not answer in time) is asked again shortly, and the player
+ * reads on from where it stopped once the sentences come.
+ */
 async function feed(): Promise<void> {
   const s = useTts.getState()
   const p = provider
@@ -194,6 +212,8 @@ async function feed(): Promise<void> {
   const req = nextRequest(s.items, s.index, s.lastDone, s.bookDone)
   if (!req) return
   fetching = true
+  clearRetry()
+  let failed = false
   try {
     const batch = await p.request({ section: req.section, after: req.after, max: 120 })
     const now = useTts.getState()
@@ -209,8 +229,13 @@ async function feed(): Promise<void> {
     updateChapterStop()
   } catch (e) {
     console.warn(`[tts] sentences: ${e instanceof Error ? e.message : String(e)}`)
+    failed = true
   } finally {
     fetching = false
+  }
+  if (failed) {
+    if (useTts.getState().book?.id === s.book.id) retry = setTimeout(() => void feed(), RETRY_MS)
+    return
   }
   // A short section may not be enough: keep going until the queue is comfortable.
   const after = useTts.getState()
@@ -299,6 +324,7 @@ export function setSleep(choice: SleepChoice): void {
 
 /** Ends the session (the player's close button, or the notification's). */
 export function stopListening(): void {
+  clearRetry()
   saveHeard(true)
   native?.stop()
   useTts.setState({ ...IDLE })

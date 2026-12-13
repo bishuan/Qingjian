@@ -274,6 +274,10 @@ run_flow listen
 adb shell am force-stop "$PKG"
 adb shell mkdir -p "/data/data/$PKG/files/inbox"
 adb push "$ROOT/e2e/fixtures/listen/听书边界样张.epub" "/data/data/$PKG/files/inbox/" >/dev/null
+# The player's and the App's own lines while they run, kept apart (Maestro
+# fills the 2 MB logcat buffer long before the end of the run).
+adb logcat -v threadtime -s ReactNativeJS:V QingjianTts:V chromium:V >"$OUT/logcat-listen-edge.txt" 2>&1 &
+EDGE_LOG=$!
 fake_engine "rtf=4"
 run_flow listen-edge
 fake_engine "rtf=0.5"
@@ -281,6 +285,10 @@ run_flow listen-edge-run
 fake_engine "fail"
 run_flow listen-edge-fallback
 fake_engine ""
+kill "$EDGE_LOG" 2>/dev/null || true
+echo "::group::听书 edge cases: ReactNativeJS / QingjianTts / chromium"
+grep -vE 'Requesting view hierarchy' "$OUT/logcat-listen-edge.txt" | tail -n 400 || true
+echo "::endgroup::"
 
 # 4: the optional sync, with the network back.
 airplane off

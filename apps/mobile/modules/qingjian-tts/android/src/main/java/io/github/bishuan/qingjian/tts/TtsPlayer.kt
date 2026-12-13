@@ -538,7 +538,10 @@ object TtsPlayer {
    */
   private fun voiceFailed(e: Int, t: Throwable) {
     val result = locked {
-      if (epoch != e || !voice.pcm) return@locked null
+      // `pcm`, not `voice.pcm`: the E2E stand-in engine reads for the system
+      // voice too, and when it fails that voice has to take over for real
+      // (checking the voice alone left the sentence at 准备中 for ever).
+      if (epoch != e || !pcm) return@locked null
       val wasCloud = voice.cloud
       if (wasCloud) {
         Log.w(TAG, "cloud voice failed; falling back to ${voice.fallback ?: VoiceSpec.SYSTEM}: ${t.message}")

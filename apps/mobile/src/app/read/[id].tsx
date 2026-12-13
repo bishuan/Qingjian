@@ -336,7 +336,8 @@ export default function ReaderScreen() {
       case 'ttsSegments': {
         const done = ttsWaiters.current.get(m.id)
         ttsWaiters.current.delete(m.id)
-        done?.(m.batch)
+        if (done) done(m.batch)
+        else console.warn(`[tts] the reading page answered ttsSegments ${m.id} after it timed out`)
         break
       }
       case 'ttsMarked':
@@ -512,13 +513,18 @@ export default function ReaderScreen() {
   const provider = useMemo(
     (): SentenceProvider => ({
       bookId: id,
+      // No answer in time is not the end of the book (null): it rejects, and
+      // the session asks again.
       request: (r) =>
-        new Promise<TTSBatch | null>((resolve) => {
+        new Promise<TTSBatch | null>((resolve, reject) => {
           const rid = ++aiSeq.current
           ttsWaiters.current.set(rid, resolve)
           send({ type: 'ttsSegments', id: rid, ...r })
           setTimeout(() => {
-            if (ttsWaiters.current.delete(rid)) resolve(null)
+            if (ttsWaiters.current.delete(rid))
+              reject(
+                new Error(`the reading page did not answer ttsSegments ${JSON.stringify(r)} within 20 s`),
+              )
           }, 20000)
         }),
     }),
