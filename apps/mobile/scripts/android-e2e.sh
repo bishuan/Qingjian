@@ -22,7 +22,10 @@
 #   4. maestro/ai.yaml           network back on: AI 助读 straight from the
 #                                phone to a fake OpenAI-compatible server on
 #                                the host (scripts/fake-openai.mjs, 10.0.2.2),
-#                                stream an answer, save it as a note
+#                                stream an answer, save it as a note;
+#                                maestro/teach.yaml: AI 教学 — 备课 the book,
+#                                one lesson with an AI-graded answer and a
+#                                wrong choice, progress and 错题本
 #   5. maestro/sync.yaml         network still on: connect the optional sync
 #                                server (a Qingjian server on the host, reached
 #                                as 10.0.2.2), sync the idea, download a book
@@ -314,6 +317,31 @@ else
   echo "::error::the AI request from the phone is missing or sent more than the selection"
   status=1
   failed+=("ai-check")
+fi
+
+# 4b: AI 教学 (maestro/teach.yaml) on 背影 against the same fake server: 备课
+# (读书笔记 + 课程大纲), a lesson (备课) and an AI-graded answer (批改), each
+# request marked 【青简·教学】 and carrying the book's title and text.
+run_flow teach
+if python3 - "$OUT/fake-openai.jsonl" <<'PY'; then
+import json, sys
+reqs = [json.loads(l) for l in open(sys.argv[1], encoding='utf-8') if l.strip()]
+teach = [r for r in reqs if r.get('messages') and '【青简·教学】' in r['messages'][0]['content']]
+tasks = [r['messages'][-1]['content'].split('\n')[0] for r in teach]
+for t in ('任务：读书笔记', '任务：课程大纲', '任务：备课', '任务：批改'):
+    assert t in tasks, f'no {t} request: {tasks}'
+assert all('《背影》' in r['messages'][0]['content'] for r in teach), 'a teaching request without the book title'
+read = [r for r in teach if r['messages'][-1]['content'].startswith('任务：读书笔记')]
+assert any('父亲' in r['messages'][-1]['content'] for r in read), 'the book text did not reach 读书笔记'
+grade = [r for r in teach if r['messages'][-1]['content'].startswith('任务：批改')]
+assert len(grade) == 1 and '20261213' in grade[0]['messages'][-1]['content'], grade
+print(f'[android-e2e] AI 教学 sent {len(teach)} requests: {tasks}')
+PY
+  :
+else
+  echo "::error::the AI 教学 requests from the phone are missing or wrong"
+  status=1
+  failed+=("teach-check")
 fi
 
 if curl -sf -o /dev/null "$SERVER/api/health"; then

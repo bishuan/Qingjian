@@ -8,6 +8,7 @@ import {
   markerRects,
   normalizeQuote,
   pageFraction,
+  plainText,
   startFraction,
   themeCSS,
 } from './index'
@@ -101,5 +102,34 @@ describe('highlights', () => {
     )
     expect(normalizeQuote('x'.repeat(9000))).toHaveLength(8000)
     expect(normalizeQuote(' \n ')).toBe('')
+  })
+})
+
+describe('plainText (AI 教学 reads the book)', () => {
+  // A tiny stand-in for DOM nodes: tests run without a browser.
+  type N = {
+    nodeType: number
+    nodeValue?: string
+    localName?: string
+    firstChild: N | null
+    nextSibling: N | null
+  }
+  const el = (tag: string, ...kids: (N | string)[]): N => {
+    const nodes: N[] = kids.map((k) =>
+      typeof k === 'string' ? { nodeType: 3, nodeValue: k, firstChild: null, nextSibling: null } : k,
+    )
+    nodes.forEach((n, i) => (n.nextSibling = nodes[i + 1] ?? null))
+    return { nodeType: 1, localName: tag, firstChild: nodes[0] ?? null, nextSibling: null }
+  }
+  it('puts each block on its own line and skips scripts and ruby text', () => {
+    const body = el(
+      'body',
+      el('h1', '草原'),
+      el('p', '这次，我  看到了', el('span', '草原'), '。'),
+      el('script', 'var x'),
+      el('p', el('ruby', '渲', el('rt', 'xuàn')), '染'),
+      el('div', el('p', '  '), el('p', '一碧千里')),
+    )
+    expect(plainText(body as unknown as Node)).toBe('草原\n这次，我 看到了草原。\n渲染\n一碧千里')
   })
 })

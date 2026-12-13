@@ -1,4 +1,5 @@
 import { formatBytes } from '@qingjian/core'
+import { router } from 'expo-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
@@ -6,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { LocalBook } from '../lib/db/repo'
 import { shownPercent } from '../lib/progress'
 import { sheetLayout } from '../lib/sheet'
+import { useCourse } from '../lib/teach/runner'
 import { radius, type, usePalette } from '../theme'
 import { Cover } from './Cover'
 import { Icon } from './Icon'
@@ -29,6 +31,13 @@ export function BookSheet({
   const fit = sheetLayout({ windowHeight: height, insets, keyboard: 0 })
   const maxHeight = fit.maxHeight - fit.paddingBottom
   const [details, setDetails] = useState(false)
+  // AI 教学: the course's progress, when the book has one.
+  const { summary: teach } = useCourse(book?.id)
+  const teachText = teach
+    ? teach.course.status === 'ready'
+      ? t('teach.menuProgress', { done: teach.progress.done, total: teach.progress.total })
+      : `${t('teach.menu')} · ${t('teach.preparing')} ${teach.prep.percent}%`
+    : ''
   const close = () => {
     setDetails(false)
     onClose()
@@ -52,6 +61,9 @@ export function BookSheet({
         [t('mobile.bookInfo.file'), book.fileName],
         [t('mobile.bookInfo.source'), t(book.serverId ? 'mobile.bookInfo.server' : 'mobile.bookInfo.local')],
         ...(book.publisher ? [[t('mobile.bookInfo.publisher'), book.publisher] as [string, string]] : []),
+        ...(teach
+          ? [[t('teach.bookInfo'), teachText.replace(`${t('teach.menu')} · `, '')] as [string, string]]
+          : []),
       ]
     : []
   return (
@@ -105,6 +117,18 @@ export function BookSheet({
                 color={p.text1}
                 onPress={() => setDetails(true)}
               />
+              {teach && book ? (
+                <MenuRow
+                  testID="book-menu-teach"
+                  icon="sparkles"
+                  label={teachText}
+                  color={p.text1}
+                  onPress={() => {
+                    close()
+                    router.push(`/teach/${book.id}`)
+                  }}
+                />
+              ) : null}
               <MenuRow
                 testID="book-menu-remove"
                 icon="trash"

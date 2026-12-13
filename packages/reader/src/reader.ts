@@ -472,6 +472,39 @@ export class Reader {
     return out.slice(0, max)
   }
 
+  /**
+   * AI 教学 · 备课 reads the whole book one section at a time: the plain
+   * text of section `index` (a paragraph per line, at most `max`
+   * characters), its chapter, a CFI at its start ('' for PDFs) and how many
+   * sections the book has. Non-linear sections and PDF pages without a
+   * text layer (scans) give ''.
+   */
+  async sectionPlain(index: number, max = 200000): Promise<BookSectionText> {
+    const view = this.#view
+    const total = view?.book.sections.length ?? 0
+    const section = view?.book.sections[index]
+    const out: BookSectionText = { index, total, chapter: '', text: '', cfi: '' }
+    if (!view || !section || section.linear === 'no') return out
+    out.chapter = await this.#chapterOf(index)
+    if (view.book.pageText) {
+      out.text = (await view.book.pageText(index).catch(() => '')).slice(0, max)
+      return out
+    }
+    let doc: Document | null = this.#docs.get(index) ?? null
+    if (!doc?.defaultView) doc = (await section.createDocument?.()) ?? null
+    if (!doc?.body) return out
+    out.text = plainText(doc.body).slice(0, max)
+    try {
+      const range = doc.createRange()
+      range.selectNodeContents(doc.body)
+      range.collapse(true)
+      out.cfi = view.getCFI?.(index, range) ?? ''
+    } catch {
+      // a section foliate cannot address: no link back to it
+    }
+    return out
+  }
+
   // ---- 听书 (PRD §4.5) ----
 
   /**
@@ -1084,3 +1117,69 @@ const extForType = (type: string): string =>
     'application/vnd.comicbook+zip': '.cbz',
     'application/x-mobipocket-ebook': '.mobi',
   })[type] ?? '.epub'
+
+/** A section's text for AI 教学 (Reader.sectionPlain). */
+export interface BookSectionText {
+  index: number
+  /** Sections in the book. */
+  total: number
+  chapter: string
+  text: string
+  /** CFI at the start of the section ('' when there is none, e.g. PDFs). */
+  cfi: string
+}
+
+const BLOCK_TAGS = new Set([
+  'p',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'li',
+  'br',
+  'tr',
+  'section',
+  'article',
+  'blockquote',
+  'pre',
+  'dd',
+  'dt',
+  'table',
+  'ul',
+  'ol',
+  'hr',
+  'figure',
+  'figcaption',
+  'aside',
+  'header',
+  'footer',
+  'td',
+  'th',
+])
+
+/** Text of an element with a line per block (paragraph, heading, list item…). */
+export function plainText(root: Node): string {
+  let out = ''
+  const walk = (n: Node) => {
+    if (n.nodeType === 3) {
+      out += (n.nodeValue ?? '').replace(/\s+/g, ' ')
+      return
+    }
+    if (n.nodeType !== 1) return
+    const tag = (n as Element).localName.toLowerCase()
+    if (tag === 'script' || tag === 'style' || tag === 'rt' || tag === 'rp') return
+    const block = BLOCK_TAGS.has(tag)
+    if (block) out += '\n'
+    for (let c = n.firstChild; c; c = c.nextSibling) walk(c)
+    if (block) out += '\n'
+  }
+  walk(root)
+  return out
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n')
+}

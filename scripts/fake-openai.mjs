@@ -19,7 +19,13 @@
 // request with --only responses, chat completions answers 400 "本站已停用
 // /v1/chat/completions 接口，请改用 /v1/responses……".
 //
-// Every answer starts with "AI 讲解 20261211" (digits a test can look for)
+// AI 教学 requests (a system message with 【青简·教学】, the task on the first
+// line of the user message: 读书笔记 / 课程大纲 / 备课 / 批改) get a fixed JSON
+// object instead, with "20261213" in it, streamed in bigger pieces and never
+// held: two lessons from the notes, a lesson with a short answer (graded by
+// AI) and a choice question (graded on the phone, answer B).
+//
+// Every other answer starts with "AI 讲解 20261211" (digits a test can look for)
 // and quotes the start of the selected passage. Requests are appended as JSON
 // lines to --log (with the path asked), so a test can check what was sent
 // (F-AI-07).
@@ -49,20 +55,93 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** The answer in pieces of six characters; with --hold, a pause right after the first line. */
 async function* pieces(text) {
+  const teach = text.startsWith('{')
+  const size = teach ? 40 : 6
   const nl = text.indexOf('\n')
-  const parts = hold > 0 && nl > 0 ? [text.slice(0, nl), text.slice(nl)] : [text]
+  const parts = hold > 0 && nl > 0 && !teach ? [text.slice(0, nl), text.slice(nl)] : [text]
   for (let p = 0; p < parts.length; p++) {
     if (p > 0) await sleep(hold)
     const chars = [...parts[p]]
-    for (let i = 0; i < chars.length; i += 6) {
+    for (let i = 0; i < chars.length; i += size) {
       await sleep(delay)
-      yield chars.slice(i, i + 6).join('')
+      yield chars.slice(i, i + size).join('')
     }
   }
 }
 
+/** AI 教学: the JSON object each task asks for (see packages/core/src/teach/prompts.ts). */
+function teachAnswer(messages) {
+  const ask = messages.filter((m) => m.role === 'user').at(-1)?.content ?? ''
+  const task = ask.split('\n')[0]
+  if (task === '任务：读书笔记') {
+    const chapter = /出自「([^」]+)」/.exec(ask)?.[1] ?? '背影'
+    return JSON.stringify({
+      title: chapter,
+      kind: 'lesson',
+      summary: `教学笔记 20261213：${chapter}写父亲送别时的背影，表达深沉的父爱。`,
+      points: ['抓住背影这一细节', '体会朴实语言中的感情'],
+      words: ['蹒跚', '踌躇'],
+    })
+  }
+  if (task === '任务：课程大纲') {
+    const ids = [...ask.matchAll(/^\[(\d+)\]/gm)].map((m) => Number(m[1]))
+    return JSON.stringify({
+      units: [
+        {
+          title: '第一单元 · 20261213',
+          lessons: [
+            {
+              title: '背影 · 父亲的爱',
+              goals: ['读懂背影的细节'],
+              points: ['买橘子的背影'],
+              chunks: ids.slice(0, 1),
+            },
+            { title: '背影 · 朗读与感悟', goals: ['有感情地朗读'], points: ['四次流泪'], chunks: ids },
+          ],
+        },
+      ],
+    })
+  }
+  if (task === '任务：备课')
+    return JSON.stringify({
+      intro: '同学们好，今天我们一起学习朱自清的《背影》。（备课 20261213）',
+      segments: [
+        {
+          explain: '讲解一 20261213：文章写父亲在车站为儿子买橘子，爬上月台时的背影最让作者难忘。',
+          question: {
+            type: 'short',
+            prompt: '作者看着父亲的背影时为什么流泪？',
+            answer: '被父亲深沉的爱感动',
+          },
+        },
+        {
+          explain: '讲解二 20261213：《背影》是一篇回忆性散文，语言朴实，感情真挚。',
+          question: {
+            type: 'choice',
+            prompt: '《背影》的作者是谁？',
+            options: ['A. 鲁迅', 'B. 朱自清', 'C. 老舍', 'D. 冰心'],
+            answer: 'B',
+            explanation: '《背影》是朱自清的散文名篇。',
+          },
+        },
+      ],
+      summary: '这节课我们读懂了父亲的背影里藏着的爱。（总结 20261213）',
+    })
+  if (task === '任务：批改') {
+    const said = /孩子的回答："""([\s\S]*?)"""/.exec(ask)?.[1] ?? ''
+    return JSON.stringify({
+      correct: true,
+      score: 90,
+      feedback: `批改 20261213：你写的「${said}」说出了要点，再说说父亲的爱就更好了。`,
+      answer: '被父亲深沉的爱感动',
+    })
+  }
+  return '{}'
+}
+
 function answerFor(messages) {
   const system = messages.find((m) => m.role === 'system')?.content ?? ''
+  if (system.includes('【青简·教学】')) return teachAnswer(messages)
   const quote = (/"""\n([\s\S]*?)\n"""/.exec(system)?.[1] ?? '').replace(/\s+/g, '')
   const ask = messages.filter((m) => m.role === 'user').at(-1)?.content ?? ''
   const turn = messages.filter((m) => m.role === 'user').length

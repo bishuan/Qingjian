@@ -22,6 +22,8 @@ export interface FoliateBook {
   transformTarget?: EventTarget
   rendition?: { layout?: string; spread?: string }
   getCover?(): Promise<Blob | null>
+  /** PDFs (pdf.ts): the text layer of page `index` ('' for a scan). */
+  pageText?(index: number): Promise<string>
 }
 
 export interface FoliateLocation {

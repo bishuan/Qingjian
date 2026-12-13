@@ -108,6 +108,8 @@ function Screens({ p }: { p: Palette }) {
       <Stack.Screen name="ai" options={{ ...header, title: t('ai.settings.title') }} />
       <Stack.Screen name="listen" options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="tts" options={{ ...header, title: t('tts.settings.title') }} />
+      <Stack.Screen name="teach/[id]" options={{ ...header, title: t('teach.title') }} />
+      <Stack.Screen name="lesson/[id]" options={{ ...header, title: t('teach.title') }} />
     </Stack>
   )
 }

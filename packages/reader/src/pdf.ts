@@ -18,6 +18,7 @@ interface PDFPage {
   getViewport(opts: { scale: number }): Viewport
   render(opts: { canvasContext: CanvasRenderingContext2D; viewport: Viewport }): { promise: Promise<void> }
   streamTextContent(): ReadableStream
+  getTextContent(): Promise<{ items: { str?: string; hasEOL?: boolean }[] }>
   getAnnotations(): Promise<unknown[]>
   cleanup?(): void
 }
@@ -316,6 +317,16 @@ export async function makePDFBook(pdf: PDFDocument, base?: string): Promise<Reco
     splitTOCHref: async (href: string) => [await resolve(href), null],
     getTOCFragment: (doc: Document) => doc.documentElement,
     getCover: () => renderPDFCover(pdf),
+    // AI 教学 reads the book's text page by page (scans have none).
+    pageText: async (i: number) => {
+      const page = await pdf.getPage(i + 1)
+      const { items } = await page.getTextContent()
+      return items
+        .map((it) => (it.str ?? '') + (it.hasEOL ? '\n' : ''))
+        .join('')
+        .replace(/[ \t]+/g, ' ')
+        .trim()
+    },
     destroy: () => {
       for (const p of urls.values()) void p.then(({ src }) => URL.revokeObjectURL(src))
       void pdf.destroy()

@@ -205,6 +205,18 @@ window.__qjCommand = (cmd) => {
       return r.clearSelection()
     case 'sectionText':
       return post({ type: 'sectionText', id: cmd.id, text: r.sectionText(cmd.max) })
+    case 'bookSection': {
+      const { id, index } = cmd
+      void r.sectionPlain(index).then(
+        (s) => post({ type: 'bookSection', id, ...s }),
+        (e: unknown) => {
+          // Not a page error: the App counts the section as empty.
+          console.warn('bookSection', e)
+          post({ type: 'bookSection', id, index, total: 0, chapter: '', text: '', cfi: '' })
+        },
+      )
+      return
+    }
     case 'ttsSegments': {
       const { id, section, from, after, max } = cmd
       void r.ttsBatch({ section, from, after, max }).then(

@@ -124,6 +124,87 @@ CREATE TABLE settings (
   `
 ALTER TABLE bookmarks ADD COLUMN synced_at INTEGER NOT NULL DEFAULT 0;
 `,
+  // 3: AI 教学 (lib/teach): the book's text, 备课 notes and outline, lessons and answers.
+  `
+CREATE TABLE teach_courses (
+  book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  error TEXT NOT NULL DEFAULT '',
+  prompt_version INTEGER NOT NULL DEFAULT 1,
+  model TEXT NOT NULL DEFAULT '',
+  chars INTEGER NOT NULL DEFAULT 0,
+  sections INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  ready_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE teach_sections (
+  book_id TEXT NOT NULL REFERENCES teach_courses(book_id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  chapter TEXT NOT NULL DEFAULT '',
+  cfi TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL,
+  PRIMARY KEY (book_id, idx)
+);
+CREATE TABLE teach_chunks (
+  book_id TEXT NOT NULL REFERENCES teach_courses(book_id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  parts TEXT NOT NULL,
+  chapter TEXT NOT NULL DEFAULT '',
+  chars INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  digest TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (book_id, idx)
+);
+CREATE TABLE teach_plans (
+  book_id TEXT NOT NULL REFERENCES teach_courses(book_id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  chunks TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  result TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (book_id, idx)
+);
+CREATE TABLE teach_lessons (
+  id TEXT PRIMARY KEY,
+  book_id TEXT NOT NULL REFERENCES teach_courses(book_id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  unit_idx INTEGER NOT NULL,
+  unit_title TEXT NOT NULL,
+  title TEXT NOT NULL,
+  goals TEXT NOT NULL DEFAULT '[]',
+  points TEXT NOT NULL DEFAULT '[]',
+  chunks TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'todo',
+  script TEXT NOT NULL DEFAULT '',
+  cursor TEXT NOT NULL DEFAULT '',
+  attempt INTEGER NOT NULL DEFAULT 0,
+  score REAL NOT NULL DEFAULT -1,
+  started_at INTEGER NOT NULL DEFAULT 0,
+  finished_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX teach_lessons_book ON teach_lessons(book_id, idx);
+CREATE TABLE teach_answers (
+  id TEXT PRIMARY KEY,
+  lesson_id TEXT NOT NULL REFERENCES teach_lessons(id) ON DELETE CASCADE,
+  book_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  segment INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  response TEXT NOT NULL,
+  correct INTEGER NOT NULL,
+  score REAL NOT NULL,
+  feedback TEXT NOT NULL DEFAULT '',
+  answer TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  reviewed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX teach_answers_book ON teach_answers(book_id);
+`,
 ]
 
 /** Brings a database to the latest schema. */

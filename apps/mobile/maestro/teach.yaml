@@ -1,0 +1,255 @@
+# Android E2E — AI 教学, with the network on, right after ai.yaml (which
+# saved the fake AI service in Settings). scripts/android-e2e.sh runs
+# scripts/fake-openai.mjs: for requests marked 【青简·教学】 it answers each
+# task (读书笔记 / 课程大纲 / 备课 / 批改) with fixed JSON containing 20261213.
+# 背影 (TXT) → reading menu → AI → 教学 → 开始备课 (the book is read on the
+# phone) → 确认备课 → the course is ready (2 lessons) → 继续上课 → 开场 →
+# 讲解 → a short answer typed and graded by AI → 讲解 → a choice answered
+# wrong, graded on the phone with the right answer shown → 总结 with the score
+# → back in the sheet: 1/2 done → 课程与进度 shows the score and the 错题本 has
+# the question → the shelf's long-press menu shows the teaching progress.
+# Typed text: digits only (see reader.yaml on the IME).
+appId: io.github.bishuan.qingjian
+env:
+  ANSWER: "20261213"
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: tab-shelf
+    timeout: 30000
+- tapOn:
+    id: tab-shelf
+- scrollUntilVisible:
+    element:
+      id: filter-all
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: filter-all
+- scrollUntilVisible:
+    element:
+      id: book-背影
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: book-背影
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- waitForAnimationToEnd
+- tapOn:
+    point: 50%,50%
+- extendedWaitUntil:
+    visible:
+      id: reader-ai
+    timeout: 10000
+- tapOn:
+    id: reader-ai
+- extendedWaitUntil:
+    visible:
+      id: ai-sheet
+    timeout: 10000
+- tapOn:
+    id: ai-mode-teach
+- extendedWaitUntil:
+    visible:
+      id: teach-prepare
+    timeout: 10000
+- takeScreenshot: 80-teach-start
+# 备课 step 1, on the phone: the whole book is read, then the numbers are
+# shown and nothing is sent until 确认备课.
+- tapOn:
+    id: teach-prepare
+- extendedWaitUntil:
+    visible:
+      id: teach-confirm
+    timeout: 30000
+- assertVisible:
+    id: teach-confirm-card
+- takeScreenshot: 81-teach-confirm
+- tapOn:
+    id: teach-confirm
+# The fake service is quick: the progress card may already be gone.
+- runFlow:
+    when:
+      visible:
+        id: teach-prep-progress
+    commands:
+      - takeScreenshot: 82-teach-preparing
+- extendedWaitUntil:
+    visible:
+      id: teach-ready
+    timeout: 90000
+- assertVisible:
+    id: teach-ready-progress
+    text: "已上完 0/2 节"
+- takeScreenshot: 83-teach-ready
+- tapOn:
+    id: teach-continue
+
+# 上课: the script is written by AI when the lesson opens.
+- extendedWaitUntil:
+    visible:
+      id: lesson-intro
+    timeout: 60000
+- assertVisible:
+    text: ".*备课 20261213.*"
+- takeScreenshot: 84-lesson-intro
+- tapOn:
+    id: lesson-next
+- extendedWaitUntil:
+    visible:
+      id: lesson-explain-0
+    timeout: 10000
+- tapOn:
+    id: lesson-next
+# A short answer: typed, then graded by AI.
+- extendedWaitUntil:
+    visible:
+      id: lesson-input
+    timeout: 10000
+- assertVisible:
+    id: lesson-question-0
+- tapOn:
+    id: lesson-input
+- inputText: ${ANSWER}
+- hideKeyboard
+- tapOn:
+    id: lesson-submit
+- extendedWaitUntil:
+    visible:
+      id: lesson-feedback-text-0
+      text: "批改 20261213.*20261213.*"
+    timeout: 45000
+- assertVisible:
+    id: lesson-correct
+- assertVisible:
+    id: lesson-answer-0
+- takeScreenshot: 85-lesson-feedback
+- tapOn:
+    id: lesson-next
+# A choice answered wrong: graded on the phone, the right answer shown.
+- extendedWaitUntil:
+    visible:
+      id: lesson-option-A
+    timeout: 10000
+- tapOn:
+    id: lesson-option-A
+- tapOn:
+    id: lesson-submit
+- extendedWaitUntil:
+    visible:
+      id: lesson-wrong
+    timeout: 10000
+- assertVisible:
+    id: lesson-answer-1
+    text: ".*B\\. 朱自清.*"
+- takeScreenshot: 86-lesson-wrong
+- tapOn:
+    id: lesson-next
+- extendedWaitUntil:
+    visible:
+      id: lesson-summary
+    timeout: 10000
+# (90 + 0) / 2
+- assertVisible:
+    id: lesson-score
+    text: ".*45.*"
+- takeScreenshot: 87-lesson-summary
+- tapOn:
+    id: lesson-finish
+
+# Back in the book: the sheet shows the progress; the course page and the 错题本.
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+    timeout: 15000
+- tapOn:
+    point: 50%,50%
+- extendedWaitUntil:
+    visible:
+      id: reader-ai
+    timeout: 10000
+- tapOn:
+    id: reader-ai
+- extendedWaitUntil:
+    visible:
+      id: ai-sheet
+    timeout: 10000
+- runFlow:
+    when:
+      visible:
+        id: ai-mode-teach
+    commands:
+      - tapOn:
+          id: ai-mode-teach
+- extendedWaitUntil:
+    visible:
+      id: teach-ready-progress
+      text: "已上完 1/2 节.*45.*"
+    timeout: 10000
+- tapOn:
+    id: teach-course
+- extendedWaitUntil:
+    visible:
+      id: teach-course-page
+    timeout: 10000
+- assertVisible:
+    id: teach-lesson-0-status
+    text: "已完成 · 45 分"
+- assertVisible:
+    id: teach-lesson-1-status
+    text: "未开始"
+- takeScreenshot: 88-teach-course
+- tapOn:
+    id: teach-tab-mistakes
+- extendedWaitUntil:
+    visible:
+      id: teach-mistake
+    timeout: 10000
+- assertVisible:
+    text: ".*《背影》的作者是谁？.*"
+- takeScreenshot: 89-teach-mistakes
+- pressKey: back
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+    timeout: 10000
+- pressKey: back
+- runFlow:
+    when:
+      notVisible:
+        id: tab-shelf
+    commands:
+      - pressKey: back
+- extendedWaitUntil:
+    visible:
+      id: tab-shelf
+    timeout: 10000
+
+# The shelf: the book's long-press menu has the teaching progress.
+- scrollUntilVisible:
+    element:
+      id: book-背影
+    direction: DOWN
+    timeout: 15000
+- longPressOn:
+    id: book-背影
+- extendedWaitUntil:
+    visible:
+      id: book-menu-teach
+    timeout: 10000
+- assertVisible:
+    text: "AI 教学 · 1/2 课"
+- takeScreenshot: 89b-shelf-teach
+- tapOn:
+    id: book-menu-teach
+- extendedWaitUntil:
+    visible:
+      id: teach-course-page
+    timeout: 10000
+- pressKey: back

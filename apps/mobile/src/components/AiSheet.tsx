@@ -6,14 +6,24 @@ import {
   type AiExchange,
   type AiLang,
 } from '@qingjian/core'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+  type ReactNode,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { askDirect, isConfigured, useAiConfig } from '../lib/ai'
+import type { BookSection } from '../lib/teach/store'
 import { radius, type, usePalette, type Palette } from '../theme'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
+import { TeachPanel } from './TeachPanel'
 
 /** AI 助读's height as a share of the window (within the 78% bound). */
 export const AI_SHEET_FILL = 0.74
@@ -28,10 +38,21 @@ export interface AiTarget {
   autoRun?: AiCommand
 }
 
+/** 教学 in the sheet: the book and what the reading page offers it. */
+export interface AiTeach {
+  bookId: string
+  readBook(onProgress: (done: number, total: number) => void): Promise<BookSection[]>
+  onOpenCourse(): void
+  onOpenLesson(lessonId: string): void
+}
+
+export type AiMode = 'guide' | 'teach'
+
 /**
  * AI 助读 in a bottom sheet (PRD §4.4): the quoted passage, quick commands,
  * the streamed conversation with follow-ups, and 存为笔记 / 记为灵感 on each
- * answer. Requests go from the phone straight to the user's endpoint.
+ * answer. Requests go from the phone straight to the user's endpoint. With
+ * `teach`, a switch at the top turns the sheet into 教学 (TeachPanel).
  */
 export function AiSheet({
   visible,
@@ -42,10 +63,12 @@ export function AiSheet({
   onSaveIdea,
   onClose,
   onOpenSettings,
+  teach,
 }: {
   visible: boolean
   target: AiTarget | null
   bookTitle: string
+  teach?: AiTeach
   /** Asks the reading page for the chapter's text (only when 仅发送选中内容 is off). */
   chapterText(): Promise<string>
   onSaveNote(answer: string): void
@@ -54,6 +77,15 @@ export function AiSheet({
   onOpenSettings(): void
 }) {
   const p = usePalette()
+  const { t } = useTranslation()
+  const [mode, setMode] = useState<AiMode>('guide')
+  // A new target from a selection or 带读本章 is about the passage: 助读.
+  const [seen, setSeen] = useState(target?.id)
+  if (target?.id !== seen) {
+    setSeen(target?.id)
+    if (target?.autoRun) setMode('guide')
+  }
+  const modeSwitch = teach ? <ModeSwitch mode={mode} onChange={setMode} /> : undefined
   // A fixed height (not sized by its content) so the question field stays at
   // the bottom, above the gesture bar and the keyboard (see lib/sheet.ts).
   return (
@@ -65,17 +97,48 @@ export function AiSheet({
       testID="ai-sheet"
       fill={AI_SHEET_FILL}
     >
+      {teach && mode === 'teach' ? (
+        <View style={{ flex: 1 }}>
+          <View style={styles.head}>
+            <AiMark />
+            {modeSwitch}
+            <View style={{ flex: 1 }} />
+            <Pressable
+              testID="ai-close"
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
+              onPress={onClose}
+              hitSlop={8}
+              style={styles.iconBtn}
+            >
+              <Icon name="x" size={22} color={p.text2} />
+            </Pressable>
+          </View>
+          <TeachPanel
+            bookId={teach.bookId}
+            bookTitle={bookTitle}
+            readBook={teach.readBook}
+            onOpenSettings={onOpenSettings}
+            onOpenCourse={teach.onOpenCourse}
+            onOpenLesson={teach.onOpenLesson}
+          />
+        </View>
+      ) : null}
+      {/* 助读 stays mounted (hidden) while 教学 shows, so switching back keeps the conversation. */}
       {target ? (
-        <Conversation
-          key={target.id}
-          target={target}
-          bookTitle={bookTitle}
-          chapterText={chapterText}
-          onSaveNote={onSaveNote}
-          onSaveIdea={onSaveIdea}
-          onClose={onClose}
-          onOpenSettings={onOpenSettings}
-        />
+        <View style={mode === 'teach' && teach ? styles.hidden : styles.fill}>
+          <Conversation
+            key={target.id}
+            modeSwitch={modeSwitch}
+            target={target}
+            bookTitle={bookTitle}
+            chapterText={chapterText}
+            onSaveNote={onSaveNote}
+            onSaveIdea={onSaveIdea}
+            onClose={onClose}
+            onOpenSettings={onOpenSettings}
+          />
+        </View>
       ) : null}
     </Sheet>
   )
@@ -89,7 +152,9 @@ function Conversation({
   onSaveIdea,
   onClose,
   onOpenSettings,
+  modeSwitch,
 }: {
+  modeSwitch?: ReactNode
   target: AiTarget
   bookTitle: string
   chapterText(): Promise<string>
@@ -153,7 +218,14 @@ function Conversation({
     <View style={{ flex: 1 }}>
       <View style={styles.head}>
         <AiMark />
-        <Text style={[type.title2, { color: p.text1, flex: 1 }]}>{t('ai.title')}</Text>
+        {modeSwitch ? (
+          <>
+            {modeSwitch}
+            <View style={{ flex: 1 }} />
+          </>
+        ) : (
+          <Text style={[type.title2, { color: p.text1, flex: 1 }]}>{t('ai.title')}</Text>
+        )}
         <Pressable
           testID="ai-close"
           accessibilityRole="button"
@@ -397,6 +469,33 @@ function Conversation({
   )
 }
 
+/** 助读 | 教学 at the top of the sheet. */
+function ModeSwitch({ mode, onChange }: { mode: AiMode; onChange(m: AiMode): void }) {
+  const { t } = useTranslation()
+  const p = usePalette()
+  return (
+    <View style={[styles.modes, { backgroundColor: p.fill }]} accessibilityRole="tablist">
+      {(['guide', 'teach'] as const).map((m) => {
+        const on = mode === m
+        return (
+          <Pressable
+            key={m}
+            testID={`ai-mode-${m}`}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            onPress={() => onChange(m)}
+            style={[styles.mode, on && { backgroundColor: p.dark ? '#3A3B40' : '#FFFFFF', elevation: 1 }]}
+          >
+            <Text style={[type.callout, { color: on ? p.text1 : p.text2, fontWeight: on ? '600' : '400' }]}>
+              {t(`teach.mode.${m}`)}
+            </Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
 /** The AI mark: sparkles on the celadon→periwinkle gradient, dark ink (DRD AI tokens). */
 function AiMark() {
   const p = usePalette()
@@ -474,6 +573,10 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingBottom: 8 },
   iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   mark: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
+  fill: { flex: 1 },
+  hidden: { display: 'none' },
+  modes: { flexDirection: 'row', height: 36, borderRadius: 10, padding: 2, width: 168 },
+  mode: { flex: 1, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   styles: { flexDirection: 'row', marginHorizontal: 20, height: 34, borderRadius: 10, padding: 2 },
   style: { flex: 1, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   body: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 12 },

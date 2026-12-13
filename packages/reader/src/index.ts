@@ -6,9 +6,11 @@ export {
   markerRects,
   normalizeQuote,
   pageFraction,
+  plainText,
   startFraction,
 } from './reader'
 export type {
+  BookSectionText,
   HighlightMark,
   Location,
   OpenOptions,

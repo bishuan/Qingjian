@@ -40,6 +40,7 @@ import { bookProgress, readSeconds, shownPercent } from '../../lib/progress'
 import { markOpened, useBook, useSaveProgress, useUpdateBook } from '../../lib/queries'
 import { READING_THEMES, readerChrome, readingColours, stepFontSize } from '../../lib/reading'
 import { useSettings } from '../../lib/settings'
+import { extractBook } from '../../lib/teach/extract'
 import {
   registerProvider,
   setMiniHidden,
@@ -54,6 +55,7 @@ import {
   fromBase64,
   parseMessage,
   toBase64,
+  type BookSectionText,
   type ReaderConfig,
   type Rect,
   type TextSelection,
@@ -128,6 +130,8 @@ export default function ReaderScreen() {
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
   const aiSeq = useRef(0)
   const sectionWaiters = useRef(new Map<number, (text: string) => void>())
+  // AI 教学: sections of the book asked for while it reads the whole book.
+  const bookWaiters = useRef(new Map<number, (s: BookSectionText | null) => void>())
   // 听书: sentence requests to the page, and whether this book is being listened to.
   const ttsWaiters = useRef(new Map<number, (batch: TTSBatch | null) => void>())
   const listening = useTts((s) => s.book?.id === id)
@@ -321,6 +325,12 @@ export default function ReaderScreen() {
         done?.(m.text)
         break
       }
+      case 'bookSection': {
+        const done = bookWaiters.current.get(m.id)
+        bookWaiters.current.delete(m.id)
+        done?.(m)
+        break
+      }
       case 'ttsSegments': {
         const done = ttsWaiters.current.get(m.id)
         ttsWaiters.current.delete(m.id)
@@ -450,6 +460,23 @@ export default function ReaderScreen() {
           if (sectionWaiters.current.delete(id)) resolve('')
         }, 3000)
       }),
+    [send],
+  )
+  /** AI 教学 · 备课: the whole book's text, section by section, from the reading page. */
+  const readBook = useCallback(
+    (onProgress: (done: number, total: number) => void) =>
+      extractBook(
+        (index) =>
+          new Promise<BookSectionText | null>((resolve) => {
+            const id = ++aiSeq.current
+            bookWaiters.current.set(id, resolve)
+            send({ type: 'bookSection', id, index })
+            setTimeout(() => {
+              if (bookWaiters.current.delete(id)) resolve(null)
+            }, 10000)
+          }),
+        onProgress,
+      ),
     [send],
   )
   const aiNote = (answer: string) => {
@@ -927,6 +954,18 @@ export default function ReaderScreen() {
         onOpenSettings={() => {
           setPanel(null)
           router.push('/ai')
+        }}
+        teach={{
+          bookId: id,
+          readBook,
+          onOpenCourse: () => {
+            setPanel(null)
+            router.push(`/teach/${id}`)
+          },
+          onOpenLesson: (lesson) => {
+            setPanel(null)
+            router.push(`/lesson/${lesson}`)
+          },
         }}
       />
       <IdeaSheet
