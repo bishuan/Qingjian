@@ -34,6 +34,9 @@ export type SyncPushItem = Schemas['SyncPushItem']
 export type SyncPushResult = Schemas['SyncPushResult']
 export type SyncPush = Schemas['SyncPushOutputBody']
 export type SyncEntity = SyncChange['entity']
+export type ShelfGroup = Schemas['Group']
+export type PrefValue = Schemas['PrefValue']
+export type SyncReading = Schemas['SyncReading']
 
 /** Options of the Markdown exports (F-NT-05). */
 export interface ExportOptions {

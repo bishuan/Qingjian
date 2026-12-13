@@ -216,9 +216,19 @@ func TestProgressBookmarksStats(t *testing.T) {
 
 	today := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	for day, secs := range map[string]int{"2026-12-09": 60, "2026-12-08": 120, "2026-12-07": 30, "2026-12-01": 600} {
-		must(t, st.AddReadingTime(ctx, u.ID, b.ID, day, secs))
+		must(t, st.AddReadingTime(ctx, u.ID, "web", b.ID, day, secs))
 	}
-	must(t, st.AddReadingTime(ctx, u.ID, b.ID, "2026-12-09", 40))
+	must(t, st.AddReadingTime(ctx, u.ID, "web", b.ID, "2026-12-09", 25))
+	// A phone pushes its own total for the day twice (a retry): counted once,
+	// added to the browser's time; a smaller total never lowers it.
+	for _, n := range []int64{15, 15, 10} {
+		if _, err := st.SetReadingTime(ctx, u.ID, "phone", b.ID, "2026-12-09", n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, err := st.ReadingForSync(ctx, u.ID, store.ReadingID(b.ID, "2026-12-09", "phone")); err != nil || r.Seconds != 15 {
+		t.Fatalf("phone row: %+v %v", r, err)
+	}
 	stats, err := st.ReadingStats(ctx, u.ID, today)
 	must(t, err)
 	if stats.TodaySeconds != 100 || stats.WeekSeconds != 250 || stats.StreakDays != 3 {

@@ -11,23 +11,30 @@ import (
 )
 
 const addReadingTime = `-- name: AddReadingTime :exec
-INSERT INTO reading_sessions (user_id, book_id, day, seconds) VALUES (?, ?, ?, ?)
-ON CONFLICT(user_id, book_id, day) DO UPDATE SET seconds = seconds + excluded.seconds
+INSERT INTO reading_time (user_id, device_id, book_id, day, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(user_id, device_id, book_id, day) DO UPDATE SET seconds = seconds + excluded.seconds,
+    updated_at = excluded.updated_at
 `
 
 type AddReadingTimeParams struct {
-	UserID  string
-	BookID  string
-	Day     string
-	Seconds int64
+	UserID    string
+	DeviceID  string
+	BookID    string
+	Day       string
+	Seconds   int64
+	UpdatedAt int64
 }
 
+// REST saves add to the device's row (a progress save carries the seconds
+// read since the last one).
 func (q *Queries) AddReadingTime(ctx context.Context, arg AddReadingTimeParams) error {
 	_, err := q.db.ExecContext(ctx, addReadingTime,
 		arg.UserID,
+		arg.DeviceID,
 		arg.BookID,
 		arg.Day,
 		arg.Seconds,
+		arg.UpdatedAt,
 	)
 	return err
 }
@@ -139,7 +146,7 @@ func (q *Queries) GetProgress(ctx context.Context, arg GetProgressParams) (GetPr
 }
 
 const readingDays = `-- name: ReadingDays :many
-SELECT day, CAST(sum(seconds) AS INTEGER) AS seconds FROM reading_sessions WHERE user_id = ? GROUP BY day
+SELECT day, CAST(sum(seconds) AS INTEGER) AS seconds FROM reading_time WHERE user_id = ? GROUP BY day
 `
 
 type ReadingDaysRow struct {
@@ -168,6 +175,34 @@ func (q *Queries) ReadingDays(ctx context.Context, userID string) ([]ReadingDays
 		return nil, err
 	}
 	return items, nil
+}
+
+const readingTimeRow = `-- name: ReadingTimeRow :one
+SELECT seconds, updated_at FROM reading_time WHERE user_id = ? AND device_id = ? AND book_id = ? AND day = ?
+`
+
+type ReadingTimeRowParams struct {
+	UserID   string
+	DeviceID string
+	BookID   string
+	Day      string
+}
+
+type ReadingTimeRowRow struct {
+	Seconds   int64
+	UpdatedAt int64
+}
+
+func (q *Queries) ReadingTimeRow(ctx context.Context, arg ReadingTimeRowParams) (ReadingTimeRowRow, error) {
+	row := q.db.QueryRowContext(ctx, readingTimeRow,
+		arg.UserID,
+		arg.DeviceID,
+		arg.BookID,
+		arg.Day,
+	)
+	var i ReadingTimeRowRow
+	err := row.Scan(&i.Seconds, &i.UpdatedAt)
+	return i, err
 }
 
 const saveBookmark = `-- name: SaveBookmark :execrows
@@ -242,6 +277,39 @@ func (q *Queries) SaveProgress(ctx context.Context, arg SaveProgressParams) (int
 		arg.Chapter,
 		arg.DeviceID,
 		arg.Finished,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setReadingTime = `-- name: SetReadingTime :execrows
+INSERT INTO reading_time (user_id, device_id, book_id, day, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(user_id, device_id, book_id, day) DO UPDATE SET seconds = excluded.seconds,
+    updated_at = excluded.updated_at
+WHERE excluded.seconds > reading_time.seconds
+`
+
+type SetReadingTimeParams struct {
+	UserID    string
+	DeviceID  string
+	BookID    string
+	Day       string
+	Seconds   int64
+	UpdatedAt int64
+}
+
+// A device's own total for a book and day (sync push): the larger total
+// wins, so a retried or repeated push never counts twice.
+func (q *Queries) SetReadingTime(ctx context.Context, arg SetReadingTimeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setReadingTime,
+		arg.UserID,
+		arg.DeviceID,
+		arg.BookID,
+		arg.Day,
+		arg.Seconds,
 		arg.UpdatedAt,
 	)
 	if err != nil {

@@ -12,7 +12,7 @@ import (
 
 const annotationByID = `-- name: AnnotationByID :one
 SELECT a.id, a.book_id, a.kind, a.locator, a.chapter, a.quote, a.body, a.color, a.tags, a.position,
-    a.created_at, a.updated_at, a.deleted_at, b.title AS book_title
+    a.created_at, a.updated_at, a.deleted_at, a.text_at, a.color_at, b.title AS book_title
 FROM annotations a JOIN books b ON b.id = a.book_id
 WHERE a.id = ? AND a.user_id = ?
 `
@@ -36,6 +36,8 @@ type AnnotationByIDRow struct {
 	CreatedAt int64
 	UpdatedAt int64
 	DeletedAt sql.NullInt64
+	TextAt    int64
+	ColorAt   int64
 	BookTitle string
 }
 
@@ -56,6 +58,8 @@ func (q *Queries) AnnotationByID(ctx context.Context, arg AnnotationByIDParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.TextAt,
+		&i.ColorAt,
 		&i.BookTitle,
 	)
 	return i, err
@@ -146,7 +150,7 @@ func (q *Queries) IdeaByID(ctx context.Context, arg IdeaByIDParams) (IdeaByIDRow
 
 const listAnnotations = `-- name: ListAnnotations :many
 SELECT a.id, a.book_id, a.kind, a.locator, a.chapter, a.quote, a.body, a.color, a.tags, a.position,
-    a.created_at, a.updated_at, b.title AS book_title
+    a.created_at, a.updated_at, a.text_at, a.color_at, b.title AS book_title
 FROM annotations a JOIN books b ON b.id = a.book_id
 WHERE a.user_id = ?1 AND a.deleted_at IS NULL
   AND (CAST(?2 AS TEXT) = '' OR a.book_id = ?2)
@@ -180,6 +184,8 @@ type ListAnnotationsRow struct {
 	Position  float64
 	CreatedAt int64
 	UpdatedAt int64
+	TextAt    int64
+	ColorAt   int64
 	BookTitle string
 }
 
@@ -213,6 +219,8 @@ func (q *Queries) ListAnnotations(ctx context.Context, arg ListAnnotationsParams
 			&i.Position,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TextAt,
+			&i.ColorAt,
 			&i.BookTitle,
 		); err != nil {
 			return nil, err
@@ -297,11 +305,12 @@ func (q *Queries) ListIdeas(ctx context.Context, arg ListIdeasParams) ([]ListIde
 const saveAnnotation = `-- name: SaveAnnotation :execrows
 
 INSERT INTO annotations (id, user_id, book_id, kind, locator, chapter, quote, body, color, tags, position,
-    created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    created_at, updated_at, text_at, color_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, locator = excluded.locator, chapter = excluded.chapter,
     quote = excluded.quote, body = excluded.body, color = excluded.color, tags = excluded.tags,
-    position = excluded.position, updated_at = excluded.updated_at, deleted_at = NULL
+    position = excluded.position, updated_at = excluded.updated_at, text_at = excluded.text_at,
+    color_at = excluded.color_at, deleted_at = NULL
 WHERE annotations.user_id = excluded.user_id AND annotations.book_id = excluded.book_id
   AND excluded.updated_at >= annotations.updated_at
 `
@@ -320,6 +329,8 @@ type SaveAnnotationParams struct {
 	Position  float64
 	CreatedAt int64
 	UpdatedAt int64
+	TextAt    int64
+	ColorAt   int64
 }
 
 // Highlights, notes, AI explanations (annotations) and ideas. Every query is scoped to one user.
@@ -341,6 +352,8 @@ func (q *Queries) SaveAnnotation(ctx context.Context, arg SaveAnnotationParams) 
 		arg.Position,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.TextAt,
+		arg.ColorAt,
 	)
 	if err != nil {
 		return 0, err

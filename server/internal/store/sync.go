@@ -22,6 +22,10 @@ const (
 	EntityAnnotation = "annotation" // id: the annotation id
 	EntityIdea       = "idea"       // id: the idea id
 	EntityBook       = "book"       // id: the book id; shared by every user (user id '')
+	EntityGroup      = "group"      // id: the shelf group id
+	EntityMember     = "member"     // id: MemberID(group, book)
+	EntityPref       = "pref"       // id: the preference key
+	EntityReading    = "reading"    // id: ReadingID(book, day, device)
 )
 
 // TombstoneTTL is how long deleted records stay as tombstones (90 days).
@@ -120,6 +124,7 @@ func (s *Store) PurgeTombstones(ctx context.Context, before int64) error {
 		}
 		for _, f := range []func(context.Context, sql.NullInt64) error{
 			q.PurgeAnnotationTombstones, q.PurgeIdeaTombstones, q.PurgeBookmarkTombstones,
+			q.PurgeGroupTombstones, q.PurgeMemberTombstones,
 		} {
 			if err := f(ctx, b); err != nil {
 				return err
@@ -167,7 +172,8 @@ func (s *Store) AnnotationForSync(ctx context.Context, userID, id string) (*Sync
 	}
 	return &SyncAnnotation{Annotation: Annotation{ID: r.ID, BookID: r.BookID, BookTitle: r.BookTitle, Kind: r.Kind,
 		Locator: r.Locator, Chapter: r.Chapter, Quote: r.Quote, Body: r.Body, Color: r.Color, Tags: parseTags(r.Tags),
-		Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, DeletedAt: r.DeletedAt.Int64}, nil
+		Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TextAt: r.TextAt, ColorAt: r.ColorAt},
+		DeletedAt: r.DeletedAt.Int64}, nil
 }
 
 // SyncIdea is an idea with its tombstone.

@@ -111,6 +111,7 @@ func Register(r chi.Router, d *Deps) huma.API {
 	h.registerUploads(a)
 	h.registerReading(a)
 	h.registerNotes(a)
+	h.registerShelf(a)
 	h.registerAI(a)
 	h.registerTTS(a)
 	h.registerSync(a, r)

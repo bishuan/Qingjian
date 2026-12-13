@@ -161,6 +161,9 @@ DELETE FROM sync_changes
 WHERE (entity = 'annotation' AND entity_id IN (SELECT xa.id FROM annotations xa WHERE xa.deleted_at < ?1))
    OR (entity = 'idea' AND entity_id IN (SELECT xi.id FROM ideas xi WHERE xi.deleted_at < ?1))
    OR (entity = 'bookmark' AND entity_id IN (SELECT xb.id FROM bookmarks xb WHERE xb.deleted_at < ?1))
+   OR (entity = 'group' AND entity_id IN (SELECT xg.id FROM shelf_groups xg WHERE xg.deleted_at < ?1))
+   OR (entity = 'member' AND entity_id IN (SELECT xm.group_id || '|' || xm.book_id FROM shelf_members xm
+                                             WHERE xm.user_id = sync_changes.user_id AND xm.deleted_at < ?1))
    OR (entity = 'book' AND changed_at < ?1 AND entity_id NOT IN (SELECT xk.id FROM books xk))
    OR (entity = 'progress' AND changed_at < ?1
        AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.user_id = sync_changes.user_id AND p.book_id = sync_changes.entity_id))
@@ -185,6 +188,9 @@ SELECT CAST(coalesce(max(seq), 0) AS INTEGER) AS seq FROM sync_changes c
 WHERE (c.entity = 'annotation' AND c.entity_id IN (SELECT xa.id FROM annotations xa WHERE xa.deleted_at < ?1))
    OR (c.entity = 'idea' AND c.entity_id IN (SELECT xi.id FROM ideas xi WHERE xi.deleted_at < ?1))
    OR (c.entity = 'bookmark' AND c.entity_id IN (SELECT xb.id FROM bookmarks xb WHERE xb.deleted_at < ?1))
+   OR (c.entity = 'group' AND c.entity_id IN (SELECT xg.id FROM shelf_groups xg WHERE xg.deleted_at < ?1))
+   OR (c.entity = 'member' AND c.entity_id IN (SELECT xm.group_id || '|' || xm.book_id FROM shelf_members xm
+                                                 WHERE xm.user_id = c.user_id AND xm.deleted_at < ?1))
    OR (c.entity = 'book' AND c.changed_at < ?1 AND c.entity_id NOT IN (SELECT xk.id FROM books xk))
    OR (c.entity = 'progress' AND c.changed_at < ?1
        AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.user_id = c.user_id AND p.book_id = c.entity_id))

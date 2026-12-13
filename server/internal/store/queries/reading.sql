@@ -11,12 +11,26 @@ ON CONFLICT(user_id, book_id) DO UPDATE SET locator = excluded.locator, percent 
     updated_at = excluded.updated_at
 WHERE excluded.updated_at >= progress.updated_at;
 
+-- REST saves add to the device's row (a progress save carries the seconds
+-- read since the last one).
 -- name: AddReadingTime :exec
-INSERT INTO reading_sessions (user_id, book_id, day, seconds) VALUES (?, ?, ?, ?)
-ON CONFLICT(user_id, book_id, day) DO UPDATE SET seconds = seconds + excluded.seconds;
+INSERT INTO reading_time (user_id, device_id, book_id, day, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(user_id, device_id, book_id, day) DO UPDATE SET seconds = seconds + excluded.seconds,
+    updated_at = excluded.updated_at;
+
+-- A device's own total for a book and day (sync push): the larger total
+-- wins, so a retried or repeated push never counts twice.
+-- name: SetReadingTime :execrows
+INSERT INTO reading_time (user_id, device_id, book_id, day, seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(user_id, device_id, book_id, day) DO UPDATE SET seconds = excluded.seconds,
+    updated_at = excluded.updated_at
+WHERE excluded.seconds > reading_time.seconds;
+
+-- name: ReadingTimeRow :one
+SELECT seconds, updated_at FROM reading_time WHERE user_id = ? AND device_id = ? AND book_id = ? AND day = ?;
 
 -- name: ReadingDays :many
-SELECT day, CAST(sum(seconds) AS INTEGER) AS seconds FROM reading_sessions WHERE user_id = ? GROUP BY day;
+SELECT day, CAST(sum(seconds) AS INTEGER) AS seconds FROM reading_time WHERE user_id = ? GROUP BY day;
 
 -- name: Bookmarks :many
 SELECT id, book_id, locator, label, chapter, percent, created_at, updated_at FROM bookmarks

@@ -31,6 +31,8 @@ type Annotation struct {
 	Position  float64  `json:"position" doc:"0..1 through the book; orders a book's notes"`
 	CreatedAt int64    `json:"createdAt" doc:"Unix ms"`
 	UpdatedAt int64    `json:"updatedAt" doc:"Unix ms; last writer wins"`
+	TextAt    int64    `json:"textAt" doc:"When body, kind or tags last changed (hybrid logical clock)"`
+	ColorAt   int64    `json:"colorAt" doc:"When the colour last changed"`
 }
 
 // Idea is a 灵感 (PRD §4.7), optionally with the passage it came from.
@@ -74,6 +76,8 @@ type AnnotationInput struct {
 	Position  float64  `json:"position,omitempty" minimum:"0" maximum:"1"`
 	CreatedAt int64    `json:"createdAt,omitempty" doc:"Client time, unix ms; defaults to updatedAt"`
 	UpdatedAt int64    `json:"updatedAt,omitempty" doc:"Client time of the change, unix ms; defaults to now"`
+	TextAt    int64    `json:"textAt,omitempty" doc:"When the text (body, kind, tags) last changed; inferred from the stored version when absent"`
+	ColorAt   int64    `json:"colorAt,omitempty" doc:"When the colour last changed; inferred when absent"`
 }
 
 // AnnotationPatch changes some fields of an annotation.
@@ -119,7 +123,7 @@ func toAnnotation(a *store.Annotation) Annotation {
 	}
 	return Annotation{ID: a.ID, BookID: a.BookID, BookTitle: a.BookTitle, Kind: a.Kind, Locator: a.Locator,
 		Chapter: a.Chapter, Quote: a.Quote, Body: a.Body, Color: a.Color, Tags: tags, Position: a.Position,
-		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt, TextAt: a.TextAt, ColorAt: a.ColorAt}
 }
 
 func toIdea(i *store.Idea) Idea {
@@ -268,7 +272,8 @@ func (h *handlers) registerNotes(a huma.API) {
 			an := &store.Annotation{ID: bd.ID, BookID: in.ID, Kind: normalizeKind(bd.Kind, bd.Body),
 				Locator: bd.Locator, Chapter: strings.TrimSpace(bd.Chapter), Quote: strings.TrimSpace(bd.Quote),
 				Body: strings.TrimSpace(bd.Body), Color: defaultString(bd.Color, "teal"), Tags: cleanTags(bd.Tags),
-				Position: bd.Position, CreatedAt: bd.CreatedAt, UpdatedAt: clientTime(bd.UpdatedAt)}
+				Position: bd.Position, CreatedAt: bd.CreatedAt, UpdatedAt: clientTime(bd.UpdatedAt),
+				TextAt: clientTime(bd.TextAt), ColorAt: clientTime(bd.ColorAt)}
 			if err := h.d.Store.SaveAnnotation(ctx, userFrom(ctx).ID, an); err != nil {
 				return nil, storeErr(h.d, err, "笔记")
 			}
@@ -303,6 +308,7 @@ func (h *handlers) registerNotes(a huma.API) {
 			}
 			an.Kind = normalizeKind(kind, an.Body)
 			an.UpdatedAt = clientTime(p.UpdatedAt)
+			an.TextAt, an.ColorAt = 0, 0 // the store stamps the fields that changed
 			if err := h.d.Store.SaveAnnotation(ctx, uid, an); err != nil {
 				return nil, storeErr(h.d, err, "笔记")
 			}

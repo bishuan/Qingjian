@@ -41,6 +41,8 @@ type Annotation struct {
 	CreatedAt int64
 	UpdatedAt int64
 	DeletedAt sql.NullInt64
+	TextAt    int64
+	ColorAt   int64
 }
 
 type Book struct {
@@ -136,11 +138,13 @@ type Progress struct {
 	UpdatedAt int64
 }
 
-type ReadingSession struct {
-	UserID  string
-	BookID  string
-	Day     string
-	Seconds int64
+type ReadingTime struct {
+	UserID    string
+	DeviceID  string
+	BookID    string
+	Day       string
+	Seconds   int64
+	UpdatedAt int64
 }
 
 type RemovedBook struct {
@@ -162,6 +166,24 @@ type Session struct {
 type Setting struct {
 	Key   string
 	Value string
+}
+
+type ShelfGroup struct {
+	ID        string
+	UserID    string
+	Name      string
+	Position  float64
+	CreatedAt int64
+	UpdatedAt int64
+	DeletedAt sql.NullInt64
+}
+
+type ShelfMember struct {
+	UserID    string
+	GroupID   string
+	BookID    string
+	UpdatedAt int64
+	DeletedAt sql.NullInt64
 }
 
 type SyncChange struct {
@@ -189,4 +211,11 @@ type User struct {
 	PasswordHash string
 	Role         string
 	CreatedAt    int64
+}
+
+type UserPref struct {
+	UserID    string
+	Key       string
+	Value     string
+	UpdatedAt int64
 }

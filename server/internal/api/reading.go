@@ -38,6 +38,8 @@ type StatsOutput struct {
 		GoalMinutes  int `json:"goalMinutes"`
 		WeekMinutes  int `json:"weekMinutes"`
 		StreakDays   int `json:"streakDays"`
+		TodaySeconds int `json:"todaySeconds" doc:"Reading time today, added up over every device"`
+		WeekSeconds  int `json:"weekSeconds" doc:"The last seven days, every device"`
 	}
 }
 
@@ -56,7 +58,7 @@ func (h *handlers) registerReading(a huma.API) {
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "saveProgress", Method: http.MethodPut, Path: "/api/books/{id}/progress",
-		Summary: "Save reading position", Description: "Last writer wins on `updatedAt` (client clock, unix ms). A stale update is ignored and the stored position is returned, so the client can offer to jump. `readSeconds` adds reading time to `day` (the client's local date).",
+		Summary: "Save reading position", Description: "Last writer wins on `updatedAt` (client clock, unix ms). A stale update is ignored and the stored position is returned, so the client can offer to jump. `readSeconds` adds reading time to `day` (the client's local date) on this device's row (`deviceId`); totals add up every device.",
 		Tags: tags, Security: secUser},
 		func(ctx context.Context, in *struct {
 			ID   string `path:"id"`
@@ -89,7 +91,7 @@ func (h *handlers) registerReading(a huma.API) {
 				if !dayRe.MatchString(day) {
 					day = time.Now().Format("2006-01-02")
 				}
-				if err := h.d.Store.AddReadingTime(ctx, uid, in.ID, day, bd.ReadSeconds); err != nil {
+				if err := h.d.Store.AddReadingTime(ctx, uid, bd.DeviceID, in.ID, day, bd.ReadSeconds); err != nil {
 					return nil, internal(h.d, err)
 				}
 			}
@@ -166,6 +168,8 @@ func (h *handlers) registerReading(a huma.API) {
 			out.Body.TodayMinutes = st.TodaySeconds / 60
 			out.Body.WeekMinutes = st.WeekSeconds / 60
 			out.Body.StreakDays = st.StreakDays
+			out.Body.TodaySeconds = st.TodaySeconds
+			out.Body.WeekSeconds = st.WeekSeconds
 			out.Body.GoalMinutes = 45
 			return out, nil
 		})

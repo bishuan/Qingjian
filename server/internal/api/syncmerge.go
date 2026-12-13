@@ -3,6 +3,7 @@ package api
 import (
 	"strconv"
 
+	"github.com/bishuan/Qingjian/server/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -77,3 +78,60 @@ const (
 	ConflictTag    = "冲突副本"
 	ConflictPrefix = "【冲突副本】"
 )
+
+// Annotations merge field by field (技术方案 §8.3): the text (body, kind,
+// tags) and the colour each carry their own stamp, so a colour changed on
+// one device and the text changed on another both survive. Only when both
+// devices changed the text since the pushing device last synced (base) is
+// the older text kept as a conflict copy. The passage itself (locator,
+// quote, chapter, position) follows the record's updatedAt.
+type annotationMerge struct {
+	out    store.Annotation  // the merged record (stamps included)
+	write  bool              // out differs from what is stored
+	fromIn bool              // out is the incoming record as pushed
+	loser  *store.Annotation // the text to keep as a conflict copy, if any
+}
+
+// mergeAnnotation merges a live incoming annotation into a live stored one.
+// Both carry their field stamps (store.FillStamps).
+func mergeAnnotation(stored, in *store.Annotation, base int64) annotationMerge {
+	m := annotationMerge{}
+	rec := stored
+	if in.UpdatedAt > stored.UpdatedAt {
+		rec = in
+	}
+	m.out = *rec
+	m.out.BookTitle = stored.BookTitle
+	textIn := in.TextAt > stored.TextAt
+	src := stored
+	if textIn {
+		src = in
+	}
+	m.out.Body, m.out.Kind, m.out.Tags, m.out.TextAt = src.Body, src.Kind, src.Tags, src.TextAt
+	src = stored
+	if in.ColorAt > stored.ColorAt {
+		src = in
+	}
+	m.out.Color, m.out.ColorAt = src.Color, src.ColorAt
+	if base > 0 && stored.TextAt > base && in.TextAt > base && in.Body != stored.Body &&
+		in.Body != "" && stored.Body != "" {
+		if textIn {
+			m.loser = stored
+		} else {
+			m.loser = in
+		}
+	}
+	switch {
+	case sameAnnotation(&m.out, stored):
+	case sameAnnotation(&m.out, in) && in.UpdatedAt > stored.UpdatedAt:
+		m.write, m.fromIn = true, true
+	default:
+		m.write = true
+	}
+	return m
+}
+
+func sameAnnotation(a, b *store.Annotation) bool {
+	return store.SameText(a, b) && a.Color == b.Color && a.Locator == b.Locator && a.Chapter == b.Chapter &&
+		a.Quote == b.Quote && a.Position == b.Position
+}

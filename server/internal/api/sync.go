@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -61,10 +62,40 @@ type SyncBook struct {
 	Missing bool   `json:"missing"`
 }
 
+// SyncGroup is a shelf group in a pull or a push.
+type SyncGroup struct {
+	Name      string  `json:"name" minLength:"1" maxLength:"64"`
+	Position  float64 `json:"position"`
+	CreatedAt int64   `json:"createdAt,omitempty"`
+}
+
+// SyncMember is a book in a group, in a pull or a push (deleted / op delete:
+// the book was taken out).
+type SyncMember struct {
+	GroupID string `json:"groupId" minLength:"1" maxLength:"64"`
+	BookID  string `json:"bookId" minLength:"1" maxLength:"64"`
+}
+
+// SyncPref is a synced preference (see getPrefs for the keys).
+type SyncPref struct {
+	Value any `json:"value"`
+}
+
+// SyncReading is one device's reading time for a book on a day. A push
+// carries the device's own total (seconds), which never goes down; the
+// server keeps the larger total, so totals of different devices add up and
+// a repeated push counts once.
+type SyncReading struct {
+	BookID   string `json:"bookId" minLength:"1" maxLength:"64"`
+	Day      string `json:"day" pattern:"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"`
+	DeviceID string `json:"deviceId,omitempty" doc:"In a pull: the device that read (compare with your own id)"`
+	Seconds  int64  `json:"seconds" minimum:"0" maximum:"86400"`
+}
+
 // SyncChange is one record that changed after the cursor, as it is now.
 type SyncChange struct {
 	Seq       int64  `json:"seq"`
-	Entity    string `json:"entity" enum:"progress,bookmark,annotation,idea,book"`
+	Entity    string `json:"entity" enum:"progress,bookmark,annotation,idea,book,group,member,pref,reading"`
 	ID        string `json:"id" doc:"Record id; for progress the book id"`
 	Deleted   bool   `json:"deleted" doc:"A tombstone (or a removed book / progress): delete it locally"`
 	UpdatedAt int64  `json:"updatedAt" doc:"Hybrid logical clock, unix ms"`
@@ -74,6 +105,10 @@ type SyncChange struct {
 	Annotation *Annotation   `json:"annotation,omitempty"`
 	Idea       *Idea         `json:"idea,omitempty"`
 	Book       *SyncBook     `json:"book,omitempty"`
+	Group      *SyncGroup    `json:"group,omitempty"`
+	Member     *SyncMember   `json:"member,omitempty" doc:"Also on a deleted member: which pair left"`
+	Pref       *SyncPref     `json:"pref,omitempty"`
+	Reading    *SyncReading  `json:"reading,omitempty"`
 }
 
 // SyncPullOutput is one page of changes.
@@ -102,8 +137,8 @@ type SyncAnnotationPush struct {
 
 // SyncPushItem is one local change.
 type SyncPushItem struct {
-	Entity    string `json:"entity" enum:"progress,bookmark,annotation,idea"`
-	ID        string `json:"id" minLength:"1" maxLength:"64" doc:"Record id; for progress the book id"`
+	Entity    string `json:"entity" enum:"progress,bookmark,annotation,idea,group,member,pref,reading"`
+	ID        string `json:"id" minLength:"1" maxLength:"140" doc:"Record id; for progress and reading the book id, for a member groupId|bookId, for a pref its key"`
 	Op        string `json:"op" enum:"upsert,delete"`
 	UpdatedAt int64  `json:"updatedAt" minimum:"1" doc:"Hybrid logical clock of the change (for a delete: when it was deleted)"`
 	Base      int64  `json:"base,omitempty" doc:"The record's updatedAt when this device last synced it (0: never); detects edits on both sides"`
@@ -112,13 +147,17 @@ type SyncPushItem struct {
 	Bookmark   *SyncBookmark       `json:"bookmark,omitempty"`
 	Annotation *SyncAnnotationPush `json:"annotation,omitempty"`
 	Idea       *IdeaInput          `json:"idea,omitempty"`
+	Group      *SyncGroup          `json:"group,omitempty"`
+	Member     *SyncMember         `json:"member,omitempty" doc:"For a member, upsert (put the book in) or delete (take it out)"`
+	Pref       *SyncPref           `json:"pref,omitempty"`
+	Reading    *SyncReading        `json:"reading,omitempty"`
 }
 
 // SyncPushResult says what became of one change.
 type SyncPushResult struct {
 	Entity string `json:"entity"`
 	ID     string `json:"id"`
-	Status string `json:"status" enum:"applied,stale,conflict,missing,invalid" doc:"applied: stored; stale: the server has a newer version (pull it); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed"`
+	Status string `json:"status" enum:"applied,stale,merged,conflict,missing,invalid" doc:"applied: stored; stale: the server has a newer version (pull it); merged: an annotation was merged field by field with the server's (pull the result); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed"`
 	// The stored version after the push.
 	UpdatedAt  int64  `json:"updatedAt"`
 	ConflictID string `json:"conflictId,omitempty" doc:"The conflict copy holding the older text"`
@@ -291,6 +330,44 @@ func (h *handlers) syncChange(ctx context.Context, uid string, c store.Change) (
 		}
 		sc.UpdatedAt = b.UpdatedAt
 		sc.Book = &SyncBook{Title: b.Title, Hash: b.Hash, Format: b.Format, Type: b.Type, Missing: b.Missing}
+	case store.EntityGroup:
+		g, err := h.d.Store.GroupForSync(ctx, uid, c.ID)
+		if err != nil {
+			return gone(err)
+		}
+		sc.UpdatedAt, sc.Deleted = g.UpdatedAt, g.DeletedAt != 0
+		if !sc.Deleted {
+			sc.Group = &SyncGroup{Name: g.Name, Position: g.Position, CreatedAt: g.CreatedAt}
+		}
+	case store.EntityMember:
+		gid, bid, ok := store.SplitMemberID(c.ID)
+		if !ok {
+			return gone(store.ErrNotFound)
+		}
+		sc.Member = &SyncMember{GroupID: gid, BookID: bid}
+		m, err := h.d.Store.MemberForSync(ctx, uid, gid, bid)
+		if err != nil {
+			return gone(err)
+		}
+		sc.UpdatedAt, sc.Deleted = m.UpdatedAt, m.DeletedAt != 0
+	case store.EntityPref:
+		p, err := h.d.Store.PrefForSync(ctx, uid, c.ID)
+		if err != nil {
+			return gone(err)
+		}
+		var v any
+		if json.Unmarshal([]byte(p.Value), &v) != nil {
+			return gone(store.ErrNotFound)
+		}
+		sc.UpdatedAt = p.UpdatedAt
+		sc.Pref = &SyncPref{Value: v}
+	case store.EntityReading:
+		r, err := h.d.Store.ReadingForSync(ctx, uid, c.ID)
+		if err != nil {
+			return gone(err)
+		}
+		sc.UpdatedAt = r.UpdatedAt
+		sc.Reading = &SyncReading{BookID: r.BookID, Day: r.Day, DeviceID: r.DeviceID, Seconds: r.Seconds}
 	default:
 		return sc, fmt.Errorf("sync: unknown entity %q", c.Entity)
 	}
@@ -381,27 +458,17 @@ func (h *handlers) pushOne(ctx context.Context, uid, deviceID string, it *SyncPu
 			body := strings.TrimSpace(ap.Body)
 			a = &store.Annotation{ID: it.ID, BookID: ap.BookID, Kind: normalizeKind(ap.Kind, body), Locator: ap.Locator,
 				Chapter: ap.Chapter, Quote: ap.Quote, Body: body, Color: defaultString(ap.Color, "teal"),
-				Tags: cleanTags(ap.Tags), Position: ap.Position, CreatedAt: ap.CreatedAt, UpdatedAt: at}
+				Tags: cleanTags(ap.Tags), Position: ap.Position, CreatedAt: ap.CreatedAt, UpdatedAt: at,
+				TextAt: clientTime(ap.TextAt), ColorAt: clientTime(ap.ColorAt)}
 			in.Body = body
-		}
-		apply, keep := decide(stored, in, it.Base)
-		if keep != copyNone {
-			loser := &cur.Annotation
-			if keep == copyIncoming {
-				loser = a
+			if cur != nil && cur.DeletedAt == 0 {
+				return h.pushAnnotationMerge(ctx, uid, res, &cur.Annotation, a, it.Base)
 			}
-			id, err := h.annotationCopy(ctx, uid, cur.Annotation, loser)
-			if err != nil {
-				return res, err
-			}
-			res.ConflictID = id
 		}
+		// A new record, a delete, or an edit of a tombstone: the record rules.
+		apply, _ := decide(stored, in, it.Base)
 		if !apply {
-			r, err := h.settled(res, stored, del)
-			if res.ConflictID != "" {
-				r.Status = "conflict"
-			}
-			return r, err
+			return h.settled(res, stored, del)
 		}
 		if del {
 			if err := h.d.Store.DeleteAnnotationAt(ctx, uid, it.ID, at); err != nil {
@@ -414,9 +481,6 @@ func (h *handlers) pushOne(ctx context.Context, uid, deviceID string, it *SyncPu
 			return h.missing(res, err)
 		}
 		res.Status, res.UpdatedAt = status(a.UpdatedAt == at), a.UpdatedAt
-		if res.ConflictID != "" {
-			res.Status = "conflict"
-		}
 		return res, nil
 
 	case store.EntityIdea:
@@ -474,8 +538,147 @@ func (h *handlers) pushOne(ctx context.Context, uid, deviceID string, it *SyncPu
 			res.Status = "conflict"
 		}
 		return res, nil
+
+	case store.EntityGroup:
+		cur, err := h.d.Store.GroupForSync(ctx, uid, it.ID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return res, err
+		}
+		var stored *version
+		if cur != nil {
+			stored = &version{UpdatedAt: cur.UpdatedAt, Deleted: cur.DeletedAt != 0}
+		}
+		var g *store.Group
+		if !del {
+			gp := it.Group
+			if gp == nil || cleanGroupName(gp.Name) == "" {
+				return invalid("group missing")
+			}
+			g = &store.Group{ID: it.ID, Name: cleanGroupName(gp.Name), Position: gp.Position,
+				CreatedAt: gp.CreatedAt, UpdatedAt: at}
+		}
+		if apply, _ := decide(stored, version{UpdatedAt: at, Deleted: del}, it.Base); !apply {
+			return h.settled(res, stored, del)
+		}
+		if del {
+			if err := h.d.Store.DeleteGroupAt(ctx, uid, it.ID, at); err != nil {
+				return res, err
+			}
+			res.Status, res.UpdatedAt = "applied", at
+			return res, nil
+		}
+		if err := h.d.Store.SaveGroup(ctx, uid, g); err != nil {
+			return res, err
+		}
+		res.Status, res.UpdatedAt = status(g.UpdatedAt == at), g.UpdatedAt
+		return res, nil
+
+	case store.EntityMember:
+		m := it.Member
+		if m == nil {
+			gid, bid, ok := store.SplitMemberID(it.ID)
+			if !ok {
+				return invalid("member missing")
+			}
+			m = &SyncMember{GroupID: gid, BookID: bid}
+		}
+		if store.MemberID(m.GroupID, m.BookID) != it.ID {
+			return invalid("member id is not groupId|bookId")
+		}
+		if g, err := h.d.Store.GroupForSync(ctx, uid, m.GroupID); err == nil && g == nil {
+			return invalid("group of another user")
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return res, err
+		}
+		changed, err := h.d.Store.SetMember(ctx, uid, m.GroupID, m.BookID, !del, at)
+		if err != nil {
+			return h.missing(res, err)
+		}
+		res.Status, res.UpdatedAt = "applied", at
+		if !changed {
+			if st, err := h.d.Store.MemberForSync(ctx, uid, m.GroupID, m.BookID); err == nil {
+				res.UpdatedAt = st.UpdatedAt
+				if st.UpdatedAt != at || (st.DeletedAt != 0) != del {
+					res.Status = "stale"
+				}
+			}
+		}
+		return res, nil
+
+	case store.EntityPref:
+		if del || it.Pref == nil {
+			return invalid("a preference is only set")
+		}
+		v, ok := checkPref(it.ID, it.Pref.Value)
+		if !ok {
+			return invalid("preference not synced: " + it.ID)
+		}
+		p, err := h.d.Store.SavePref(ctx, uid, store.Pref{Key: it.ID, Value: v, UpdatedAt: at})
+		if err != nil {
+			return res, err
+		}
+		res.Status, res.UpdatedAt = status(p.UpdatedAt == at && p.Value == v), p.UpdatedAt
+		return res, nil
+
+	case store.EntityReading:
+		r := it.Reading
+		if del || r == nil || !dayRe.MatchString(r.Day) || r.BookID != it.ID {
+			return invalid("reading missing")
+		}
+		if deviceID == "" || strings.Contains(deviceID, "|") {
+			return invalid("reading needs a deviceId")
+		}
+		if _, err := h.d.Store.SetReadingTime(ctx, uid, deviceID, it.ID, r.Day, r.Seconds); err != nil {
+			return h.missing(res, err)
+		}
+		res.Status, res.UpdatedAt = "applied", at
+		return res, nil
 	}
 	return invalid("unknown entity")
+}
+
+// pushAnnotationMerge applies a pushed annotation over a live stored one,
+// field by field (mergeAnnotation).
+func (h *handlers) pushAnnotationMerge(ctx context.Context, uid string, res SyncPushResult, stored,
+	in *store.Annotation, base int64) (SyncPushResult, error) {
+	at := in.UpdatedAt
+	store.FillStamps(in, stored)
+	store.Clock.Observe(at)
+	m := mergeAnnotation(stored, in, base)
+	if m.loser != nil {
+		id, err := h.annotationCopy(ctx, uid, m.out, m.loser)
+		if err != nil {
+			return res, err
+		}
+		res.ConflictID = id
+	}
+	done := func(st string) (SyncPushResult, error) {
+		res.Status = st
+		if res.ConflictID != "" {
+			res.Status = "conflict"
+		}
+		return res, nil
+	}
+	if !m.write {
+		res.UpdatedAt = stored.UpdatedAt
+		return done("stale")
+	}
+	out := m.out
+	if !m.fromIn {
+		out.UpdatedAt = store.Now() // after both versions: every device pulls the merge
+	}
+	if err := h.d.Store.SaveAnnotation(ctx, uid, &out); err != nil {
+		return h.missing(res, err)
+	}
+	res.UpdatedAt = out.UpdatedAt
+	switch {
+	case m.fromIn && out.UpdatedAt == at:
+		return done("applied")
+	case m.fromIn:
+		return done("stale")
+	default:
+		return done("merged")
+	}
 }
 
 func status(applied bool) string {
@@ -525,6 +728,7 @@ func (h *handlers) annotationCopy(ctx context.Context, uid string, winner store.
 	c.Kind = normalizeKind(store.KindNote, loser.Body)
 	c.Tags = cleanTags(append(append([]string{}, loser.Tags...), ConflictTag))
 	c.CreatedAt, c.UpdatedAt = 0, store.Now()
+	c.TextAt, c.ColorAt = 0, 0 // a new record: stamped as of now
 	if err := h.d.Store.SaveAnnotation(ctx, uid, &c); err != nil {
 		return "", err
 	}

@@ -367,7 +367,7 @@ export interface paths {
         get: operations["getProgress"];
         /**
          * Save reading position
-         * @description Last writer wins on `updatedAt` (client clock, unix ms). A stale update is ignored and the stored position is returned, so the client can offer to jump. `readSeconds` adds reading time to `day` (the client's local date).
+         * @description Last writer wins on `updatedAt` (client clock, unix ms). A stale update is ignored and the stored position is returned, so the client can offer to jump. `readSeconds` adds reading time to `day` (the client's local date) on this device's row (`deviceId`); totals add up every device.
          */
         put: operations["saveProgress"];
         post?: never;
@@ -434,6 +434,66 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shelf groups
+         * @description The caller's 书架分组 in order, each with the ids of its books.
+         */
+        get: operations["listGroups"];
+        put?: never;
+        /** Create a shelf group */
+        post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a shelf group
+         * @description The books stay on the shelf.
+         */
+        delete: operations["deleteGroup"];
+        options?: never;
+        head?: never;
+        /** Rename or move a shelf group */
+        patch: operations["updateGroup"];
+        trace?: never;
+    };
+    "/api/groups/{id}/books/{bookId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put a book in a group */
+        put: operations["addGroupBook"];
+        post?: never;
+        /** Take a book out of a group */
+        delete: operations["removeGroupBook"];
         options?: never;
         head?: never;
         patch?: never;
@@ -570,6 +630,30 @@ export interface paths {
         put?: never;
         /** Scan a book directory now */
         post: operations["scanLibrary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Synced preferences
+         * @description Preferences that follow the user across devices: `reader.theme` (paper / green / sepia / night), `reader.fontSize` (px), `reader.font` (serif / kai / sans), `reader.spacing` (compact / standard / loose). Device-local settings are never stored here.
+         */
+        get: operations["getPrefs"];
+        /**
+         * Save synced preferences
+         * @description Per key, the newer `updatedAt` wins (default: now). Unknown keys and invalid values are refused with 422 and nothing is saved.
+         */
+        put: operations["savePrefs"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -872,6 +956,11 @@ export interface components {
             color: "teal" | "amber" | "blue" | "rose";
             /**
              * Format: int64
+             * @description When the colour last changed
+             */
+            colorAt: number;
+            /**
+             * Format: int64
              * @description Unix ms
              */
             createdAt: number;
@@ -891,6 +980,11 @@ export interface components {
             /** @description The passage text */
             quote: string;
             tags: string[];
+            /**
+             * Format: int64
+             * @description When body, kind or tags last changed (hybrid logical clock)
+             */
+            textAt: number;
             /**
              * Format: int64
              * @description Unix ms; last writer wins
@@ -913,6 +1007,11 @@ export interface components {
             color: "teal" | "amber" | "blue" | "rose";
             /**
              * Format: int64
+             * @description When the colour last changed; inferred when absent
+             */
+            colorAt?: number;
+            /**
+             * Format: int64
              * @description Client time, unix ms; defaults to updatedAt
              */
             createdAt?: number;
@@ -928,6 +1027,11 @@ export interface components {
             position?: number;
             quote?: string;
             tags?: string[];
+            /**
+             * Format: int64
+             * @description When the text (body, kind, tags) last changed; inferred from the stored version when absent
+             */
+            textAt?: number;
             /**
              * Format: int64
              * @description Client time of the change, unix ms; defaults to now
@@ -1171,6 +1275,59 @@ export interface components {
              */
             type: string;
         };
+        Group: {
+            bookIds: string[];
+            /** Format: int64 */
+            createdAt: number;
+            id: string;
+            name: string;
+            /**
+             * Format: double
+             * @description Groups are listed by position, then creation
+             */
+            position: number;
+            /**
+             * Format: int64
+             * @description Hybrid logical clock, unix ms
+             */
+            updatedAt: number;
+        };
+        GroupInput: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/GroupInput.json
+             */
+            readonly $schema?: string;
+            /** @description Client-generated id (UUIDv7) */
+            id?: string;
+            name: string;
+            /**
+             * Format: double
+             * @description Default: after the last group
+             */
+            position?: number;
+        };
+        GroupPatch: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/GroupPatch.json
+             */
+            readonly $schema?: string;
+            name?: string;
+            /** Format: double */
+            position?: number;
+        };
+        GroupsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/GroupsOutputBody.json
+             */
+            readonly $schema?: string;
+            groups: components["schemas"]["Group"][];
+        };
         HealthOutputBody: {
             /**
              * Format: uri
@@ -1341,6 +1498,26 @@ export interface components {
             /** Format: int64 */
             width: number;
         };
+        PrefsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/PrefsOutputBody.json
+             */
+            readonly $schema?: string;
+            prefs: {
+                [key: string]: components["schemas"]["PrefValue"];
+            };
+        };
+        PrefValue: {
+            /**
+             * Format: int64
+             * @description When it was set (hybrid logical clock, unix ms); a newer value wins per key
+             */
+            updatedAt?: number;
+            /** @description A JSON value (see the key list) */
+            value: unknown;
+        };
         ProgressView: {
             /**
              * Format: uri
@@ -1387,6 +1564,17 @@ export interface components {
             id?: string;
             label?: string;
             locator: string;
+        };
+        SavePrefsRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/SavePrefsRequest.json
+             */
+            readonly $schema?: string;
+            prefs: {
+                [key: string]: components["schemas"]["PrefValue"];
+            };
         };
         SaveProgressRequest: {
             /**
@@ -1472,8 +1660,18 @@ export interface components {
             streakDays: number;
             /** Format: int64 */
             todayMinutes: number;
+            /**
+             * Format: int64
+             * @description Reading time today, added up over every device
+             */
+            todaySeconds: number;
             /** Format: int64 */
             weekMinutes: number;
+            /**
+             * Format: int64
+             * @description The last seven days, every device
+             */
+            weekSeconds: number;
         };
         SyncAnnotationPush: {
             body?: string;
@@ -1484,6 +1682,11 @@ export interface components {
              * @enum {string}
              */
             color: "teal" | "amber" | "blue" | "rose";
+            /**
+             * Format: int64
+             * @description When the colour last changed; inferred when absent
+             */
+            colorAt?: number;
             /**
              * Format: int64
              * @description Client time, unix ms; defaults to updatedAt
@@ -1501,6 +1704,11 @@ export interface components {
             position?: number;
             quote?: string;
             tags?: string[];
+            /**
+             * Format: int64
+             * @description When the text (body, kind, tags) last changed; inferred from the stored version when absent
+             */
+            textAt?: number;
             /**
              * Format: int64
              * @description Client time of the change, unix ms; defaults to now
@@ -1532,11 +1740,16 @@ export interface components {
             /** @description A tombstone (or a removed book / progress): delete it locally */
             deleted: boolean;
             /** @enum {string} */
-            entity: "progress" | "bookmark" | "annotation" | "idea" | "book";
+            entity: "progress" | "bookmark" | "annotation" | "idea" | "book" | "group" | "member" | "pref" | "reading";
+            group?: components["schemas"]["SyncGroup"];
             /** @description Record id; for progress the book id */
             id: string;
             idea?: components["schemas"]["Idea"];
+            /** @description Also on a deleted member: which pair left */
+            member?: components["schemas"]["SyncMember"];
+            pref?: components["schemas"]["SyncPref"];
             progress?: components["schemas"]["SyncProgress"];
+            reading?: components["schemas"]["SyncReading"];
             /** Format: int64 */
             seq: number;
             /**
@@ -1544,6 +1757,20 @@ export interface components {
              * @description Hybrid logical clock, unix ms
              */
             updatedAt: number;
+        };
+        SyncGroup: {
+            /** Format: int64 */
+            createdAt?: number;
+            name: string;
+            /** Format: double */
+            position: number;
+        };
+        SyncMember: {
+            bookId: string;
+            groupId: string;
+        };
+        SyncPref: {
+            value: unknown;
         };
         SyncProgress: {
             bookId: string;
@@ -1590,13 +1817,18 @@ export interface components {
             base?: number;
             bookmark?: components["schemas"]["SyncBookmark"];
             /** @enum {string} */
-            entity: "progress" | "bookmark" | "annotation" | "idea";
-            /** @description Record id; for progress the book id */
+            entity: "progress" | "bookmark" | "annotation" | "idea" | "group" | "member" | "pref" | "reading";
+            group?: components["schemas"]["SyncGroup"];
+            /** @description Record id; for progress and reading the book id, for a member groupId|bookId, for a pref its key */
             id: string;
             idea?: components["schemas"]["IdeaInput"];
+            /** @description For a member, upsert (put the book in) or delete (take it out) */
+            member?: components["schemas"]["SyncMember"];
             /** @enum {string} */
             op: "upsert" | "delete";
+            pref?: components["schemas"]["SyncPref"];
             progress?: components["schemas"]["SyncProgressPush"];
+            reading?: components["schemas"]["SyncReading"];
             /**
              * Format: int64
              * @description Hybrid logical clock of the change (for a delete: when it was deleted)
@@ -1634,12 +1866,20 @@ export interface components {
             error?: string;
             id: string;
             /**
-             * @description applied: stored; stale: the server has a newer version (pull it); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed
+             * @description applied: stored; stale: the server has a newer version (pull it); merged: an annotation was merged field by field with the server's (pull the result); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed
              * @enum {string}
              */
-            status: "applied" | "stale" | "conflict" | "missing" | "invalid";
+            status: "applied" | "stale" | "merged" | "conflict" | "missing" | "invalid";
             /** Format: int64 */
             updatedAt: number;
+        };
+        SyncReading: {
+            bookId: string;
+            day: string;
+            /** @description In a pull: the device that read (compare with your own id) */
+            deviceId?: string;
+            /** Format: int64 */
+            seconds: number;
         };
         TTSSettings: {
             /**
@@ -2848,6 +3088,198 @@ export interface operations {
             };
         };
     };
+    listGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    addGroupBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeGroupBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -3151,6 +3583,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Library"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getPrefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    savePrefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePrefsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefsOutputBody"];
                 };
             };
             /** @description Error */

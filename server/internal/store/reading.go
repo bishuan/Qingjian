@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/bishuan/Qingjian/server/internal/store/sqlcdb"
@@ -60,13 +61,73 @@ func (s *Store) SaveProgress(ctx context.Context, userID string, p *Progress) (*
 	return s.ProgressForSync(ctx, userID, p.BookID)
 }
 
-// AddReadingTime accumulates seconds read on a day (client local date).
-func (s *Store) AddReadingTime(ctx context.Context, userID, bookID, day string, seconds int) error {
+// ReadingID is the sync id of a device's reading time for a book on a day.
+func ReadingID(bookID, day, deviceID string) string { return bookID + "|" + day + "|" + deviceID }
+
+// SplitReadingID undoes ReadingID.
+func SplitReadingID(id string) (bookID, day, deviceID string, ok bool) {
+	p := strings.SplitN(id, "|", 3)
+	if len(p) != 3 {
+		return "", "", "", false
+	}
+	return p[0], p[1], p[2], true
+}
+
+// AddReadingTime adds seconds read on a day (client local date) to the
+// device's row (REST saves send the seconds since their last save).
+func (s *Store) AddReadingTime(ctx context.Context, userID, deviceID, bookID, day string, seconds int) error {
 	if seconds <= 0 {
 		return nil
 	}
-	return s.wq.AddReadingTime(ctx, sqlcdb.AddReadingTimeParams{UserID: userID, BookID: bookID, Day: day,
-		Seconds: int64(seconds)})
+	if err := s.wq.AddReadingTime(ctx, sqlcdb.AddReadingTimeParams{UserID: userID, DeviceID: deviceID,
+		BookID: bookID, Day: day, Seconds: int64(seconds), UpdatedAt: Now()}); err != nil {
+		if isForeignKey(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	_ = s.record(ctx, userID, EntityReading, ReadingID(bookID, day, deviceID))
+	return nil
+}
+
+// SetReadingTime stores a device's total for a book and day (a sync push).
+// The larger total wins, so pushing the same total twice counts it once.
+// It reports whether the stored total changed.
+func (s *Store) SetReadingTime(ctx context.Context, userID, deviceID, bookID, day string, seconds int64) (bool, error) {
+	n, err := s.wq.SetReadingTime(ctx, sqlcdb.SetReadingTimeParams{UserID: userID, DeviceID: deviceID,
+		BookID: bookID, Day: day, Seconds: seconds, UpdatedAt: Now()})
+	if err != nil {
+		if isForeignKey(err) {
+			return false, ErrNotFound
+		}
+		return false, err
+	}
+	if n > 0 {
+		_ = s.record(ctx, userID, EntityReading, ReadingID(bookID, day, deviceID))
+	}
+	return n > 0, nil
+}
+
+// ReadingTime is one device's reading of a book on a day.
+type ReadingTime struct {
+	BookID    string
+	Day       string
+	DeviceID  string
+	Seconds   int64
+	UpdatedAt int64
+}
+
+// ReadingForSync returns the row a reading change refers to.
+func (s *Store) ReadingForSync(ctx context.Context, userID, id string) (*ReadingTime, error) {
+	book, day, dev, ok := SplitReadingID(id)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	r, err := s.wq.ReadingTimeRow(ctx, sqlcdb.ReadingTimeRowParams{UserID: userID, DeviceID: dev, BookID: book, Day: day})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return &ReadingTime{BookID: book, Day: day, DeviceID: dev, Seconds: r.Seconds, UpdatedAt: r.UpdatedAt}, nil
 }
 
 // Stats summarises reading time.

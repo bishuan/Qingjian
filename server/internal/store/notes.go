@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/bishuan/Qingjian/server/internal/store/sqlcdb"
@@ -32,6 +33,41 @@ type Annotation struct {
 	Position  float64 // 0..1 through the book
 	CreatedAt int64
 	UpdatedAt int64
+	// When the text (body, kind, tags) and the colour last changed (hybrid
+	// logical clock). 0 on a save: inferred from what is stored (see
+	// FillStamps).
+	TextAt  int64
+	ColorAt int64
+}
+
+// SameText reports whether two annotations carry the same text fields.
+func SameText(a, b *Annotation) bool {
+	return a.Body == b.Body && a.Kind == b.Kind && tagsJSON(a.Tags) == tagsJSON(b.Tags)
+}
+
+// FillStamps fills in the per-field stamps a save did not give: a field that
+// is the same as stored keeps its stamp, a changed one takes the save's time.
+// A REST client edits the version it read, so this tells a colour change
+// from a text change; sync clients send their own stamps.
+func FillStamps(a *Annotation, stored *Annotation) {
+	if a.TextAt == 0 {
+		a.TextAt = a.UpdatedAt
+		if stored != nil && SameText(a, stored) {
+			a.TextAt = stored.TextAt
+		}
+	}
+	if a.ColorAt == 0 {
+		a.ColorAt = a.UpdatedAt
+		if stored != nil && a.Color == stored.Color {
+			a.ColorAt = stored.ColorAt
+		}
+	}
+	if a.TextAt > a.UpdatedAt {
+		a.TextAt = a.UpdatedAt
+	}
+	if a.ColorAt > a.UpdatedAt {
+		a.ColorAt = a.UpdatedAt
+	}
 }
 
 // Idea is a 灵感: a short thought, optionally with the passage it came from.
@@ -85,9 +121,19 @@ func (s *Store) SaveAnnotation(ctx context.Context, userID string, a *Annotation
 	if a.CreatedAt == 0 || a.CreatedAt > a.UpdatedAt {
 		a.CreatedAt = a.UpdatedAt
 	}
+	if a.TextAt == 0 || a.ColorAt == 0 {
+		prev, err := s.annotation(ctx, userID, a.ID, true)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		FillStamps(a, prev)
+	} else {
+		FillStamps(a, nil)
+	}
 	n, err := s.wq.SaveAnnotation(ctx, sqlcdb.SaveAnnotationParams{ID: a.ID, UserID: userID, BookID: a.BookID,
 		Kind: a.Kind, Locator: a.Locator, Chapter: a.Chapter, Quote: a.Quote, Body: a.Body, Color: a.Color,
-		Tags: tagsJSON(a.Tags), Position: a.Position, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt})
+		Tags: tagsJSON(a.Tags), Position: a.Position, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+		TextAt: a.TextAt, ColorAt: a.ColorAt})
 	if err != nil {
 		if isForeignKey(err) {
 			return ErrNotFound
@@ -127,7 +173,8 @@ func (s *Store) annotation(ctx context.Context, userID, id string, write bool) (
 	}
 	return &Annotation{ID: r.ID, BookID: r.BookID, BookTitle: r.BookTitle, Kind: r.Kind, Locator: r.Locator,
 		Chapter: r.Chapter, Quote: r.Quote, Body: r.Body, Color: r.Color, Tags: parseTags(r.Tags),
-		Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, nil
+		Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TextAt: r.TextAt,
+		ColorAt: r.ColorAt}, nil
 }
 
 // Annotations lists the user's live annotations, newest first.
@@ -141,7 +188,8 @@ func (s *Store) Annotations(ctx context.Context, userID string, f NoteFilter) ([
 	for _, r := range rows {
 		out = append(out, Annotation{ID: r.ID, BookID: r.BookID, BookTitle: r.BookTitle, Kind: r.Kind,
 			Locator: r.Locator, Chapter: r.Chapter, Quote: r.Quote, Body: r.Body, Color: r.Color,
-			Tags: parseTags(r.Tags), Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
+			Tags: parseTags(r.Tags), Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			TextAt: r.TextAt, ColorAt: r.ColorAt})
 	}
 	return out, nil
 }

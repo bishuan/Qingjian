@@ -5,17 +5,18 @@
 -- tombstoned row when the save is newer than the delete.
 -- name: SaveAnnotation :execrows
 INSERT INTO annotations (id, user_id, book_id, kind, locator, chapter, quote, body, color, tags, position,
-    created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    created_at, updated_at, text_at, color_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, locator = excluded.locator, chapter = excluded.chapter,
     quote = excluded.quote, body = excluded.body, color = excluded.color, tags = excluded.tags,
-    position = excluded.position, updated_at = excluded.updated_at, deleted_at = NULL
+    position = excluded.position, updated_at = excluded.updated_at, text_at = excluded.text_at,
+    color_at = excluded.color_at, deleted_at = NULL
 WHERE annotations.user_id = excluded.user_id AND annotations.book_id = excluded.book_id
   AND excluded.updated_at >= annotations.updated_at;
 
 -- name: AnnotationByID :one
 SELECT a.id, a.book_id, a.kind, a.locator, a.chapter, a.quote, a.body, a.color, a.tags, a.position,
-    a.created_at, a.updated_at, a.deleted_at, b.title AS book_title
+    a.created_at, a.updated_at, a.deleted_at, a.text_at, a.color_at, b.title AS book_title
 FROM annotations a JOIN books b ON b.id = a.book_id
 WHERE a.id = ? AND a.user_id = ?;
 
@@ -24,7 +25,7 @@ WHERE a.id = ? AND a.user_id = ?;
 -- % and _ literal).
 -- name: ListAnnotations :many
 SELECT a.id, a.book_id, a.kind, a.locator, a.chapter, a.quote, a.body, a.color, a.tags, a.position,
-    a.created_at, a.updated_at, b.title AS book_title
+    a.created_at, a.updated_at, a.text_at, a.color_at, b.title AS book_title
 FROM annotations a JOIN books b ON b.id = a.book_id
 WHERE a.user_id = sqlc.arg(user_id) AND a.deleted_at IS NULL
   AND (CAST(sqlc.arg(book_id) AS TEXT) = '' OR a.book_id = sqlc.arg(book_id))
