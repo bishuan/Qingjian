@@ -1,6 +1,6 @@
 # Shared by the listen-edge flows: open 听书边界 Edge (e2e/fixtures/listen,
-# pushed into the inbox by scripts/android-e2e.sh) so it is the book to
-# continue, then start 听书 from the shelf.
+# pushed into the inbox by scripts/android-e2e.sh) and start 听书 from the
+# reader's menu, at its first page.
 appId: io.github.bishuan.qingjian
 ---
 - launchApp:
@@ -36,15 +36,10 @@ appId: io.github.bishuan.qingjian
     visible:
       id: reader-back
     timeout: 10000
+# 听书 from the reader's menu (the shelf's 听书 is for the book being
+# continued, which an unread book is not).
 - tapOn:
-    id: reader-back
-- scrollUntilVisible:
-    element:
-      id: shelf-listen
-    direction: UP
-    timeout: 20000
-- tapOn:
-    id: shelf-listen
+    id: reader-listen
 - extendedWaitUntil:
     visible:
       id: listen
