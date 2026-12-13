@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/bishuan/Qingjian/server/internal/auth"
+	"github.com/bishuan/Qingjian/server/internal/files"
 	"github.com/bishuan/Qingjian/server/internal/store"
 	"github.com/bishuan/Qingjian/server/internal/upload"
 )
@@ -183,6 +184,23 @@ func (e *Engine) LocalBooks(ctx context.Context) ([]LocalBook, error) {
 		out = append(out, lb)
 	}
 	return out, nil
+}
+
+// LocalBookFile is the original file of a local book: its path on disk and
+// its file name (for an upload to a sync server).
+func (e *Engine) LocalBookFile(ctx context.Context, id string) (path, name string, err error) {
+	b, err := e.store.BookByID(ctx, id)
+	if err != nil {
+		return "", "", err
+	}
+	if b.Missing {
+		return "", "", fmt.Errorf("engine: the file of %q is missing", b.Title)
+	}
+	p, err := files.BookPath(b)
+	if err != nil {
+		return "", "", err
+	}
+	return p, filepath.Base(b.FilePath), nil
 }
 
 // LocalChanges notifies (with the new sync cursor) whenever the local user's

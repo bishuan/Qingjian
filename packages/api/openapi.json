@@ -545,6 +545,10 @@
           "hasCover": {
             "type": "boolean"
           },
+          "hash": {
+            "description": "SHA-256 of the original file (the same book on another device has the same hash)",
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -589,7 +593,8 @@
           "pageCount",
           "hasCover",
           "addedAt",
-          "uploaded"
+          "uploaded",
+          "hash"
         ],
         "type": "object"
       },
@@ -653,6 +658,10 @@
           },
           "hasCover": {
             "type": "boolean"
+          },
+          "hash": {
+            "description": "SHA-256 of the original file (the same book on another device has the same hash)",
+            "type": "string"
           },
           "id": {
             "type": "string"
@@ -720,7 +729,8 @@
           "pageCount",
           "hasCover",
           "addedAt",
-          "uploaded"
+          "uploaded",
+          "hash"
         ],
         "type": "object"
       },
@@ -1081,10 +1091,18 @@
           "name": {
             "type": "string"
           },
+          "nameAt": {
+            "format": "int64",
+            "type": "integer"
+          },
           "position": {
             "description": "Groups are listed by position, then creation",
             "format": "double",
             "type": "number"
+          },
+          "positionAt": {
+            "format": "int64",
+            "type": "integer"
           },
           "updatedAt": {
             "description": "Hybrid logical clock, unix ms",
@@ -1098,7 +1116,9 @@
           "position",
           "bookIds",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "nameAt",
+          "positionAt"
         ],
         "type": "object"
       },
@@ -2275,9 +2295,19 @@
             "minLength": 1,
             "type": "string"
           },
+          "nameAt": {
+            "description": "When the name last changed (hybrid logical clock)",
+            "format": "int64",
+            "type": "integer"
+          },
           "position": {
             "format": "double",
             "type": "number"
+          },
+          "positionAt": {
+            "description": "When the position last changed (hybrid logical clock)",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -2572,7 +2602,7 @@
             "type": "string"
           },
           "status": {
-            "description": "applied: stored; stale: the server has a newer version (pull it); merged: an annotation was merged field by field with the server's (pull the result); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed",
+            "description": "applied: stored; stale: the server has a newer version (pull it); merged: an annotation or a shelf group was merged field by field with the server's (pull the result); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed",
             "enum": [
               "applied",
               "stale",

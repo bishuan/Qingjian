@@ -1080,6 +1080,8 @@ export interface components {
             /** @enum {string} */
             format: "epub" | "txt" | "pdf" | "cbz" | "cbr" | "cb7" | "mobi" | "azw3" | "fb2";
             hasCover: boolean;
+            /** @description SHA-256 of the original file (the same book on another device has the same hash) */
+            hash: string;
             id: string;
             lang: string;
             /** Format: int64 */
@@ -1114,6 +1116,8 @@ export interface components {
             /** @enum {string} */
             format: "epub" | "txt" | "pdf" | "cbz" | "cbr" | "cb7" | "mobi" | "azw3" | "fb2";
             hasCover: boolean;
+            /** @description SHA-256 of the original file (the same book on another device has the same hash) */
+            hash: string;
             id: string;
             lang: string;
             libraryId: string;
@@ -1281,11 +1285,15 @@ export interface components {
             createdAt: number;
             id: string;
             name: string;
+            /** Format: int64 */
+            nameAt: number;
             /**
              * Format: double
              * @description Groups are listed by position, then creation
              */
             position: number;
+            /** Format: int64 */
+            positionAt: number;
             /**
              * Format: int64
              * @description Hybrid logical clock, unix ms
@@ -1762,8 +1770,18 @@ export interface components {
             /** Format: int64 */
             createdAt?: number;
             name: string;
+            /**
+             * Format: int64
+             * @description When the name last changed (hybrid logical clock)
+             */
+            nameAt?: number;
             /** Format: double */
             position: number;
+            /**
+             * Format: int64
+             * @description When the position last changed (hybrid logical clock)
+             */
+            positionAt?: number;
         };
         SyncMember: {
             bookId: string;
@@ -1866,7 +1884,7 @@ export interface components {
             error?: string;
             id: string;
             /**
-             * @description applied: stored; stale: the server has a newer version (pull it); merged: an annotation was merged field by field with the server's (pull the result); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed
+             * @description applied: stored; stale: the server has a newer version (pull it); merged: an annotation or a shelf group was merged field by field with the server's (pull the result); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed
              * @enum {string}
              */
             status: "applied" | "stale" | "merged" | "conflict" | "missing" | "invalid";

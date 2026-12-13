@@ -52,6 +52,7 @@ type Book struct {
 	Error     string        `json:"error,omitempty" doc:"Set when the file could not be parsed"`
 	AddedAt   int64         `json:"addedAt"`
 	Uploaded  bool          `json:"uploaded" doc:"In the uploads library: deleting the book also deletes its file"`
+	Hash      string        `json:"hash" doc:"SHA-256 of the original file (the same book on another device has the same hash)"`
 	Progress  *ProgressView `json:"progress,omitempty"`
 }
 
@@ -98,7 +99,7 @@ func (h *handlers) toBook(b *store.Book) Book {
 	return Book{ID: b.ID, Type: b.Type, Format: b.Format, Title: b.Title, Authors: authors, Series: b.Series,
 		Lang: b.Lang, Direction: b.Direction, PageCount: b.PageCount, HasCover: b.CoverID != "",
 		Error: parseMeta(b.MetaJSON).Error, AddedAt: b.AddedAt, Progress: toProgress(b.Progress),
-		Uploaded: h.d.Uploads != nil && b.LibraryDir == h.d.Uploads.DefaultPath()}
+		Uploaded: h.d.Uploads != nil && b.LibraryDir == h.d.Uploads.DefaultPath(), Hash: b.FileHash}
 }
 
 // BookIDInput addresses a book.
