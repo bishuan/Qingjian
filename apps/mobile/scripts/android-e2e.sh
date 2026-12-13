@@ -42,6 +42,10 @@
 #                                listening carry on with the offline voice
 #   9. maestro/sync-live-open.yaml + sync-live-check.yaml: live sync — the App
 #      in the foreground shows a note edited on the server (curl) by itself
+#  10. maestro/sync-remote-open.yaml + sync-remote-check.yaml: a shelf group
+#      made on the server (curl) shows as a chip; with 呐喊 open, its position
+#      moved on the server (as by another device) brings the prompt
+#      「另一台设备读到 …，跳转？」, and 跳转 goes there
 #   3b. 听书 edge cases (v0.3.1 froze on some books): e2e/fixtures/listen/
 #      听书边界样张.epub (a 1,500-character paragraph without punctuation, an
 #      empty and a picture-only chapter, special characters) is pushed into
@@ -438,6 +442,35 @@ PY
     echo "::error::could not edit the phone's note on the server for the live sync check"
     status=1
     failed+=("sync-live-edit")
+  fi
+  # 10: shelf groups and reading positions (sync gaps). A group 鲁迅 holding
+  # 呐喊（选） is made on the server; the App, started again, shows its chip
+  # and opens 呐喊 from it (maestro/sync-remote-open.yaml). Then 呐喊's
+  # position moves on the server to 故乡, as another device reading on would:
+  # the open reader offers to jump and 跳转 goes there
+  # (maestro/sync-remote-check.yaml).
+  book="${edit%%$'\t'*}"
+  if [[ -n "$edit" && -n "$token" ]] &&
+    curl -sf -o /dev/null -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+      -d '{"id":"e2e-group-1","name":"鲁迅"}' "$SERVER/api/groups" &&
+    curl -sf -o /dev/null -X PUT -H "Authorization: Bearer $token" "$SERVER/api/groups/e2e-group-1/books/$book"; then
+    log "made the group 鲁迅 with 呐喊 on the server"
+    run_flow sync-remote-open
+    if curl -sf -o "$OUT/server-progress.json" -X PUT -H "Authorization: Bearer $token" \
+      -H 'Content-Type: application/json' \
+      -d "{\"locator\":\"epubcfi(/6/8!/4/4/1:0)\",\"percent\":0.62,\"chapter\":\"故乡\",\"deviceId\":\"e2e-other-device\",\"updatedAt\":$(($(date +%s%3N) + 1000))}" \
+      "$SERVER/api/books/$book/progress"; then
+      log "moved 呐喊 to 故乡 on the server; waiting for the reader's prompt"
+      run_flow sync-remote-check
+    else
+      echo "::error::could not move 呐喊's position on the server"
+      status=1
+      failed+=("sync-remote-progress")
+    fi
+  else
+    echo "::error::could not make a shelf group on the server"
+    status=1
+    failed+=("sync-remote-group")
   fi
 elif [[ "$SYNC" == required ]]; then
   echo "::error::the sync server ($SERVER) is not running"

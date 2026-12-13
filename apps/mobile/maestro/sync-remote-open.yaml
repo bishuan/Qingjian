@@ -1,0 +1,49 @@
+# Android E2E, live sync of reading positions and shelf groups (sync gaps),
+# first half. Before it, scripts/android-e2e.sh made a group 鲁迅 on the
+# server holding 呐喊（选）: the App, started again, pulls it and shows the
+# group chip on the shelf. 呐喊 is opened from the group; the script then
+# moves 呐喊's position on the server (curl, as another device would) and
+# runs sync-remote-check.yaml.
+appId: io.github.bishuan.qingjian
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: tab-shelf
+    timeout: 60000
+- tapOn:
+    id: tab-shelf
+- scrollUntilVisible:
+    element:
+      id: filter-all
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: filter-all
+# The group chips follow the six filters, past the right edge of the
+# screen: scroll the chip row (a swipe from 小说 to the left edge).
+- swipe:
+    from:
+      id: filter-novel
+    direction: LEFT
+# The group made on the server arrives with the sync on start.
+- extendedWaitUntil:
+    visible:
+      id: group-鲁迅
+    timeout: 45000
+- tapOn:
+    id: group-鲁迅
+- extendedWaitUntil:
+    visible:
+      id: book-呐喊（选）
+    timeout: 10000
+- takeScreenshot: 53-sync-group
+- tapOn:
+    id: book-呐喊（选）
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*%"
+    timeout: 45000
+- waitForAnimationToEnd
+- takeScreenshot: 54-sync-remote-open

@@ -1,0 +1,28 @@
+# Android E2E, live sync of reading positions, second half: no launch. 呐喊
+# is open; its position was moved on the server to 故乡 (62%) as by another
+# device. The reader does not jump by itself: it offers
+# 「另一台设备读到 故乡 · 62%，跳转？」, and 跳转 goes there.
+appId: io.github.bishuan.qingjian
+---
+- extendedWaitUntil:
+    visible:
+      id: remote-progress
+    timeout: 30000
+- assertVisible:
+    text: ".*另一台设备读到.*故乡.*"
+- assertVisible:
+    id: remote-stay
+- takeScreenshot: 55-sync-remote-prompt
+- tapOn:
+    id: remote-jump
+- extendedWaitUntil:
+    notVisible:
+      id: remote-progress
+    timeout: 10000
+# 故乡 is the last of three chapters: past 40% of the book.
+- extendedWaitUntil:
+    visible:
+      id: reader-progress
+      text: ".*([4-9][0-9]|100)%"
+    timeout: 15000
+- takeScreenshot: 56-sync-remote-jumped
