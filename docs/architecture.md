@@ -1,8 +1,8 @@
 ---
 title: 青简 · 阅读器
 subtitle: 技术方案
-version: v1.5
-date: 2026-12-11
+version: v1.13
+date: 2026-12-13
 ---
 
 # 1. 文档信息
@@ -10,7 +10,7 @@ date: 2026-12-11
 | 项目 | 内容 |
 |---|---|
 | 文档类型 | 技术方案（架构与选型） |
-| 版本 / 日期 | v1.12 · 2026-12-13 |
+| 版本 / 日期 | v1.13 · 2026-12-13 |
 | 对应文档 | 青简-PRD v1.3、青简-DRD v1.2、UI 设计规范 v1.0 |
 | 已确定 | 服务端 Go + SQLite；App 用 Expo（React Native）；Web 用 React；桌面端用 Wails v3 |
 | 定位 | 开源、可自托管；服务端支持多用户，默认以单用户模式启动 |
@@ -20,6 +20,7 @@ date: 2026-12-11
 | 版本 | 日期 | 内容 |
 |---|---|---|
 | v1.0 | 2026-12-09 | 首版；许可证定为 GPL-3.0（T-01）；查询层改用 sqlc；仓库结构调整（server/ 独立 Go 模块）；漫画压缩包支持 CBR / CB7 |
+| v1.13 | 2026-12-13 | 书架分组按字段合并（8.3 / 8.7）：名称与位置各带字段戳 `name_at` / `position_at`（迁移 `00009_group_fields.sql`，App 本地库第 5 版），一台设备改名、另一台调整顺序时两者都保留，push 结果 `merged`，App 拉取用 `mergeGroupPull`，桌面 `Replicate` 原样带上字段戳（划线的 `textAt` / `colorAt` 也一并带上）；桌面连接模式可以传书（6.5）：书架「服务器上的书」逐本「下载到本机」、书的菜单「上传到服务器」，可选「自动下载服务器上的新书」「自动上传本机的新书」（默认关闭），按内容哈希匹配、不重复，带进度与错误；`GET /api/books` 的书带 `hash`；Web 书的菜单加「让 AI 带读本章」（漫画除外，所有用户可见，删除仍只给管理员） |
 | v1.12 | 2026-12-13 | 同步补齐（第 8 章）：书架分组与组内的书、阅读偏好（主题 / 字号 / 字体 / 行距）、按设备的阅读时长进入变更日志与 push / pull（迁移 `00008_sync_more.sql`，`/api/groups`、`/api/prefs`，`/api/stats` 加 `todaySeconds` / `weekSeconds`）；划线的颜色与正文按字段合并（`text_at` / `color_at`，push 结果 `merged`），去掉「只改颜色也生成冲突副本」的局限；App 本地库第 4 版、分组标签与「加入分组」、阅读页「另一台设备读到 …，跳转？」；Web 侧栏分组、偏好同步；桌面端连接模式（`syncclient.Replicate`）同样复制这些新记录 |
 | v1.11 | 2026-12-13 | M4 桌面端第二阶段（6.5）：连接模式（可选同步服务器）——共用的 Go 同步客户端 `server/pkg/syncclient` 在本机内嵌引擎与远端服务端之间双向复制（同一套第 8 章协议，两端各自按 HLC / 冲突副本规则应用，本机书库为主库，书本身不传），`internal/remote` 管连接、SSE 实时同步与断网补齐，会话令牌存系统钥匙串（无钥匙串时 AES-256-GCM 加密文件）；系统托盘（Linux 检测 StatusNotifierWatcher）与「关闭到托盘」；启动时查询 GitHub 最新发布并提示更新（只提示，不自动安装）；`desktop.json` 偏好；Web 设置页「桌面」与更新提示条 |
 | v1.10 | 2026-12-13 | Android「AI 教学」第一版（9.1）：书的 AI 入口分「助读 / 教学」；备课在手机上经阅读页协议 `bookSection`（`Reader.sectionPlain`，PDF 用文本层）读出全书，按 6000 字分块写读书笔记、按 9000 字分组编排课程大纲，逐段落库可断点续跑；上课按讲稿逐环节讲解 → 提问 → 批改（选择 / 精确填空本机判，其余交 AI），进度、得分、错题本存本地库（迁移第 3 版 teach_* 表）；提示词与解析在 `@qingjian/core/teach` |
@@ -170,7 +171,7 @@ qingjian/
 | 窗口 | `apps/desktop/main.go`、`gui.go` | Wails 应用与一个 WebviewWindow（Linux GTK 4 + WebKitGTK 6.0，Windows WebView2，macOS WKWebView）；原生文件夹对话框；macOS 的「打开文件」Apple 事件 |
 | 本机核心 | `apps/desktop/internal/local` | 不含 GUI 代码，单元测试覆盖：数据目录、启动 / 关闭内嵌引擎、免登录本地会话、回环 HTTP 服务、文件参数导入、单实例转交、代理绕过 |
 | 服务端核心 | `server/pkg/engine` | 与服务端二进制同一个 `engine.New` / `Handler()`；为内嵌新增 `LocalSession`、`ImportFile`、`AddLibrary`、`DefaultConfig`，服务端二进制不调用它们 |
-| 连接模式 | `apps/desktop/internal/remote`、`server/pkg/syncclient` | 见下文「连接模式」；`internal/credentials` 存会话令牌，`internal/store` 原子写入数据目录里的小 JSON 文件（`desktop.json`、`sync.json`、`sync-state.json`） |
+| 连接模式 | `apps/desktop/internal/remote`、`server/pkg/syncclient` | 见下文「连接模式」与「传书」；`internal/credentials` 存会话令牌，`internal/store` 原子写入数据目录里的小 JSON 文件（`desktop.json`、`sync.json`、`sync-state.json`） |
 | 托盘与更新 | `apps/desktop/tray*.go`、`internal/update` | 见下文「系统托盘与更新提示」 |
 | 前端 | `apps/web`（不另建前端） | 读到 `window.__QINGJIAN_DESKTOP__` 时：问候语不带用户名、侧栏显示「本机」、设置 → 账号显示本机模式与数据目录且不显示退出登录、书库「浏览」改用系统文件夹对话框 |
 
@@ -186,7 +187,9 @@ qingjian/
 
 **打包**（`apps/desktop/scripts/package.sh`，CI 的 Desktop 任务三平台各跑一次）：Linux `qingjian-desktop-linux-<arch>.tar.gz`（含 .desktop 与 `install.sh`，注册「打开方式」）；Windows `qingjian-desktop-windows-<arch>.zip`（go-winres 写入图标与清单，`-H windowsgui`）；macOS `qingjian-desktop-macos-universal.zip`（arm64 + x86_64 的 `Qingjian.app`，Info.plist 声明文档类型与 `NSAllowsLocalNetworking`，ad-hoc 签名）。图标由 `scripts/desktop-icons.py` 从 `assets/brand` 生成。均未做代码签名 / 公证。
 
-**连接模式**（第二阶段）：本机书库始终是主库，可选连接一台自建青简服务端（「设置 → 同步」，`POST /desktop/api/sync/connect` / `disconnect`，`GET /desktop/api/sync` 查状态）。没有采用「窗口切到远端」或代理：两端都说第 8 章的同步协议，`syncclient.Replicate` 在本机引擎（进程内调用，用本地会话）与远端之间来回搬变更——按各自游标把本机的变更推到远端、远端的变更推到本机，两端各用自己的规则（HLC 后写者胜、正文冲突副本、墓碑）应用，客户端不做合并，只记住每条记录两边都有的版本（`synced`，作为推送的 base，并防止回声）。书不上传也不下载：进度、书签、划线笔记只同步两边都有的书（本机书按文件 SHA-256 经 `POST /api/books/match` 关联），灵感全部同步并映射来源书 id；关联的书变化时两边的变更日志从头重读一次。状态存 `sync-state.json`（游标只在一批应用成功后前移，出错也保持一致）。实时：连接期间保持远端 `GET /api/sync/events`（断线指数退避重连），本机写入经 `engine.LocalChanges` 通知；收到远端通知 300 ms、本机写入 1.5 s 后同步，每 5 分钟兜底一次，与 App 相同；断网照常使用，恢复后补齐。会话令牌（不存密码）放系统钥匙串（go-keyring：Windows 凭据管理器、macOS 钥匙串、Linux Secret Service），没有钥匙串时 AES-256-GCM 加密存数据目录（密钥文件仅本用户可读；`QINGJIAN_CREDENTIALS=file` 强制此方式）。「断开连接」停止同步、尽力退出远端登录并忘记服务器，本机数据不删；重连同一服务器与账号沿用同步状态。
+**连接模式**（第二阶段）：本机书库始终是主库，可选连接一台自建青简服务端（「设置 → 同步」，`POST /desktop/api/sync/connect` / `disconnect`，`GET /desktop/api/sync` 查状态）。没有采用「窗口切到远端」或代理：两端都说第 8 章的同步协议，`syncclient.Replicate` 在本机引擎（进程内调用，用本地会话）与远端之间来回搬变更——按各自游标把本机的变更推到远端、远端的变更推到本机，两端各用自己的规则（HLC 后写者胜、正文冲突副本、墓碑）应用，客户端不做合并，只记住每条记录两边都有的版本（`synced`，作为推送的 base，并防止回声）。复制本身不搬书（传书见下段）：进度、书签、划线笔记只同步两边都有的书（本机书按文件 SHA-256 经 `POST /api/books/match` 关联），灵感全部同步并映射来源书 id；关联的书变化时两边的变更日志从头重读一次。状态存 `sync-state.json`（游标只在一批应用成功后前移，出错也保持一致）。实时：连接期间保持远端 `GET /api/sync/events`（断线指数退避重连），本机写入经 `engine.LocalChanges` 通知；收到远端通知 300 ms、本机写入 1.5 s 后同步，每 5 分钟兜底一次，与 App 相同；断网照常使用，恢复后补齐。会话令牌（不存密码）放系统钥匙串（go-keyring：Windows 凭据管理器、macOS 钥匙串、Linux Secret Service），没有钥匙串时 AES-256-GCM 加密存数据目录（密钥文件仅本用户可读；`QINGJIAN_CREDENTIALS=file` 强制此方式）。「断开连接」停止同步、尽力退出远端登录并忘记服务器，本机数据不删；重连同一服务器与账号沿用同步状态。
+
+**传书**（v1.13）：连接后书架末尾列出「服务器上的书」（只在服务器上、本机没有同内容的书，`GET /desktop/api/sync/books` 按 SHA-256 比较本机书库与远端 `GET /api/books` 的 `hash`；没有 `hash` 的旧服务端不列出），每本可「下载到本机」：`internal/remote` 以 `GET /api/books/{id}/file?original=true` 流式下载到数据目录的 `transfers/` 临时目录，边下边算 SHA-256，与服务器给的哈希不符即失败，再经 `engine.ImportFile` 导入本机上传书库（同内容已存在则沿用）。本机独有的书在书的菜单里「上传到服务器」：`engine.LocalBookFile` 取原文件，multipart 流式 `POST /api/books/upload`（服务器上已有同内容时返回 `exists`，不重复）。传输一次一本，排队执行（`POST /desktop/api/sync/download` / `upload`，`GET /desktop/api/sync/transfers`），书架显示进度条、完成或失败原因（失败可重试）；完成后立即触发一次复制，两边按哈希关联，进度与笔记随之同步。`desktop.json` 的「自动下载服务器上的新书」「自动上传本机的新书」默认关闭，开启后每次复制成功都把新出现的书排进队列（自动传输失败的书本次运行不再自动重试，可手动重试）。断开连接会取消正在进行的传输。
 
 **系统托盘与更新提示**（第二阶段）：托盘菜单显示 / 隐藏窗口、最近读的书（`engine.LocalBooks`）、退出；`desktop.json` 的「关闭窗口时最小化到托盘」默认关闭。Linux 只有会话总线上有 `org.kde.StatusNotifierWatcher` 时才建托盘（否则不显示图标，该选项不可用），Windows / macOS 总是可用。启动时（可在「设置 → 桌面」关闭或手动检查）`internal/update` 请求 GitHub `releases/latest`，有更新的版本时窗口底部显示提示，只打开 GitHub 发布页链接，由用户自己下载安装（安装包未签名，不自动下载或替换自身）；`QINGJIAN_UPDATE_URL` 供测试改地址。`e2e/desktop.py --server-bin` 另起一个真实服务端，端到端覆盖连接、双向同步、断开与更新提示。
 
@@ -289,7 +292,8 @@ qingjian/
 | 笔记 / 灵感的正文两端都改了 | **保留较新、较旧的另存为冲突副本**（不采用「追加到历史」）：推送方的 `base` 早于服务器上这条记录的 updatedAt、且两边正文都非空且不同，就是两端都改过。较新的正文留在原记录；较旧的正文另存为一条新记录——笔记是同一段原文上的一条笔记，带 `冲突副本` 标签；灵感是一条新灵感，正文以「【冲突副本】」开头。副本 id 由（原 id，较旧版本的 updatedAt）确定性生成（服务端 UUIDv5，App 本地副本用 FNV 派生），重试推送不会产生第二份 |
 | 划线的颜色与正文 | **按字段合并**：每条划线另有两个字段戳 `text_at`（正文 / 类型 / 标签）与 `color_at`（颜色），两端各改一个字段时都保留——服务端 `mergeAnnotation` 逐字段取较新的，结果与推送方不同时返回 `merged`（合并结果以新的 updatedAt 保存，各设备再拉取）；App 拉取时用 `@qingjian/core` 的 `mergeAnnotationPull` 做同样的合并。只有两端都在 `base` 之后改了正文才生成冲突副本。旧数据与旧客户端没有字段戳时取 updatedAt |
 | 删除 vs 修改 | 删除是墓碑（`deleted_at`，并把 updated_at 设为删除时间）。删除时间 ≥ 修改时间：删除胜；修改晚于删除：记录复活（`deleted_at` 清空）；更早的修改不会复活已删除的记录 |
-| 分组、组内的书、偏好 | 记录级 LWW（组内的书按「分组 + 书」一条记录，移出是墓碑；删除分组是分组的墓碑，组内记录留在表里但不再列出，之后的修改让分组带着它们复活）；偏好每个键一条，只增不删 |
+| 分组 | **按字段合并**：名称与位置各带字段戳 `name_at` / `position_at`，一台设备改名、另一台调整顺序时两者都保留——服务端 `mergeGroup` 逐字段取较新的（相等时保留已存的），结果与推送方不同时以新的 updatedAt 保存并返回 `merged`；Web 的 `PATCH /api/groups/{id}` 只给改动的字段新戳；App 拉取时用 `mergeGroupPull`。推送不带字段戳的旧客户端：与服务器相同的字段沿用原戳，不同的字段取这次的 updatedAt。删除分组仍是记录级墓碑 |
+| 组内的书、偏好 | 记录级 LWW（组内的书按「分组 + 书」一条记录，移出是墓碑；删除分组是分组的墓碑，组内记录留在表里但不再列出，之后的修改让分组带着它们复活）；偏好每个键一条，只增不删 |
 | 阅读时长 | 不比较时间：每台设备一行（书 + 日期 + 设备），push 带这台设备的当天累计，服务端取较大值，重复推送不重复计数；合计是各设备之和 |
 | 推送失败的条目 | `stale` / `conflict`（本机输了）：本机把同步点设为服务器的 updatedAt，随后的 pull 拿到服务器版本；`merged`：同样等 pull 拿合并结果；`missing` / `invalid`：标记为已同步，不再反复推送 |
 
@@ -320,11 +324,11 @@ qingjian/
 
 | 记录 | 实现 |
 |---|---|
-| `group` | 表 `shelf_groups`（id 可由客户端生成，名称、位置、墓碑）；`GET/POST /api/groups`、`PATCH/DELETE /api/groups/{id}` |
+| `group` | 表 `shelf_groups`（id 可由客户端生成，名称、位置、字段戳 `name_at` / `position_at`、墓碑）；push / pull 的 `group` 带 `nameAt` / `positionAt`；`GET/POST /api/groups`、`PATCH/DELETE /api/groups/{id}` |
 | `member` | 表 `shelf_members`，id 为 `分组id\|书id`；`PUT/DELETE /api/groups/{id}/books/{bookId}`。一本书可在多个分组里 |
 | `pref` | 表 `user_prefs`，id 为键。只同步白名单：`reader.theme`、`reader.fontSize`、`reader.font`、`reader.spacing`（`GET/PUT /api/prefs`，每个键带 updatedAt）；AI 密钥、服务器地址、音色、设备 id 等留在各自设备 |
 | `reading` | 表 `reading_time` 按（用户、设备、书、日期）一行，id 为 `书id\|日期\|设备id`；REST 保存进度时的 `readSeconds` 记到请求的 `deviceId`，push 用请求的 `deviceId`；`/api/stats` 的 `todaySeconds` / `weekSeconds` 为各设备之和 |
-| App | 本地库第 4 版：`shelf_groups`、`shelf_members`（书不在手机上时记 `srv:` + 服务器书 id）、`prefs`、`reading_time.synced_seconds` 与 `reading_remote`（别的设备的时长，只用于统计）、划线的 `text_at` / `color_at`；书架分组标签与管理面板，长按菜单「加入分组」；阅读设置变化写入 `prefs` 并同步 |
+| App | 本地库第 4 版：`shelf_groups`、`shelf_members`（书不在手机上时记 `srv:` + 服务器书 id）、`prefs`、`reading_time.synced_seconds` 与 `reading_remote`（别的设备的时长，只用于统计）、划线的 `text_at` / `color_at`；第 5 版给 `shelf_groups` 加 `name_at` / `position_at`（改名只更新名称戳，上移 / 下移只更新位置戳）；书架分组标签与管理面板，长按菜单「加入分组」；阅读设置变化写入 `prefs` 并同步 |
 
 WebDAV 作为**备份目标**保留（导出 / 导入完整数据包），不作为同步方式。
 
@@ -346,7 +350,7 @@ WebDAV 作为**备份目标**保留（导出 / 导入完整数据包），不作
 - **Key 安全（Web）**：AES-256-GCM（`internal/secret`），主密钥取 `QJ_SECRET_KEY`（32 字节 base64），否则首次启动在数据目录生成 `secret.key`（0600，O_EXCL 防并发覆盖）；密文绑定 user_id，拷到别人的行里也解不开。主密钥丢失只影响已存 Key：用户重新填写即可。桌面本地模式下的 Key 存系统钥匙串（M6）。
 - **错误原因**（F-AI-09）：401 / 403 → Key 无效；402，或 429 / 400 且正文提到 quota / billing / 余额 → 额度；其他 429 → 限流；404 → 模型或地址不对；5xx → 服务出错；连接失败 → 网络；首字节 60 秒、两段之间 60 秒没有数据 → 超时；流中途的 error 对象也按同样规则归类。Go（`internal/ai`）与 TS（`classifyHttpError`）规则一致，各自有测试。
 - **隐私**（F-AI-07）：「仅发送选中内容」默认开启，只发选中文字（≤ 4000 字）、书名和章节标题；关闭后「本章总结」「带读本章」会附上当前渲染章节的文字（≤ 12000 字，阅读引擎 `sectionText()`；App 经阅读页协议 `sectionText` 取回）。开启时「本章总结」会在面板里提示只基于选段。
-- **入口**：选中工具条「问 AI」（Web / App，点已有划线也有），Web 阅读页顶栏按钮与 ⌘J，App 阅读菜单「AI 助读」，Web 书架继续阅读卡片「让 AI 带读本章」（`/read/$id?ai=guide`）。
+- **入口**：选中工具条「问 AI」（Web / App，点已有划线也有），Web 阅读页顶栏按钮与 ⌘J，App 阅读菜单「AI 助读」，Web 书架继续阅读卡片与每本书的菜单（漫画除外）「让 AI 带读本章」（`/read/$id?ai=guide`），App 书的长按菜单同样有。
 - **缓存**：相同用户 + 接口 + 模型 + 完整消息命中 ai_cache（30 天），不重复计费；失败不缓存。
 - **漫画翻译**：
   1. 默认用视觉模型：传入页面图片，要求返回 JSON（气泡框坐标、原文、译文、竖排与否），客户端按坐标叠加译文。
