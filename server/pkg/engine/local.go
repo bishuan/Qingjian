@@ -142,3 +142,56 @@ func (e *Engine) AddLibrary(ctx context.Context, dir string) (string, error) {
 
 // Extensions are the file extensions the shelf accepts (lower case, with the dot).
 func Extensions() []string { return append([]string(nil), upload.Extensions...) }
+
+// LocalBook is a book of the local shelf as the desktop app needs it.
+type LocalBook struct {
+	ID    string
+	Title string
+	Type  string // novel / pro / comic
+	// Hash is the SHA-256 of the file (matches the same book on a sync server).
+	Hash string
+	// ReadAt is when it was last read (unix ms); 0 when never opened.
+	ReadAt int64
+}
+
+// Route is the Web UI path that opens the book.
+func (b *LocalBook) Route() string {
+	return (&ImportedBook{ID: b.ID, Type: b.Type}).Route()
+}
+
+// LocalBooks lists the local user's shelf (books whose file is present),
+// most recently read first, then most recently added.
+func (e *Engine) LocalBooks(ctx context.Context) ([]LocalBook, error) {
+	u, err := e.localUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bs, err := e.store.ListBooks(ctx, store.BookFilter{UserID: u.ID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LocalBook, 0, len(bs))
+	for i := range bs {
+		b := &bs[i]
+		if b.Missing {
+			continue
+		}
+		lb := LocalBook{ID: b.ID, Title: b.Title, Type: b.Type, Hash: b.FileHash}
+		if b.Progress != nil {
+			lb.ReadAt = b.Progress.UpdatedAt
+		}
+		out = append(out, lb)
+	}
+	return out, nil
+}
+
+// LocalChanges notifies (with the new sync cursor) whenever the local user's
+// data or a library changes, as the sync event stream does; call cancel to stop.
+func (e *Engine) LocalChanges(ctx context.Context) (<-chan int64, func(), error) {
+	u, err := e.localUser(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	ch, cancel := e.broker.Subscribe(u.ID)
+	return ch, cancel, nil
+}
