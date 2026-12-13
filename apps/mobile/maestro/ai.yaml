@@ -2,11 +2,14 @@
 # scripts/android-e2e.sh runs scripts/fake-openai.mjs on the host (the
 # emulator reaches it as 10.0.2.2) and passes AI_SERVER (host:port). The App
 # talks to it directly: no Qingjian server is involved.
+# Before any AI service is set up, the book's long-press menu → 让 AI 带读本章
+# opens the reader with AI 助读 asking for the service (no request is sent).
 # Settings → AI 助读: the network note, base URL / model / key, 测试连接, save →
 # the novel → long press → 问 AI → 解释这段 streams an answer → 存为笔记 → a
 # long press at the bottom right keeps the whole toolbar on screen → the
 # note is in 笔记 under AI 讲解 → 书架「带读本章」opens the book with the
-# chapter guide streaming → the same in the dark theme. Each time the sheet
+# chapter guide streaming, and so does the book's long-press menu → the
+# same in the dark theme. Each time the sheet
 # opens, the question field and send button are on screen before any tap.
 # Typed text: digits, dots and a colon only (see reader.yaml on the IME).
 appId: io.github.bishuan.qingjian
@@ -21,6 +24,53 @@ env:
     visible:
       id: tab-settings
     timeout: 30000
+
+# No AI service yet: 带读本章 from the book's long-press menu asks for one.
+- scrollUntilVisible:
+    element:
+      id: filter-all
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: filter-all
+- tapOn:
+    id: filter-novel
+- scrollUntilVisible:
+    element:
+      id: book-呐喊（选）
+    direction: DOWN
+    timeout: 15000
+- longPressOn:
+    id: book-呐喊（选）
+- extendedWaitUntil:
+    visible:
+      id: book-menu-ai-guide
+    timeout: 10000
+- takeScreenshot: 49a-shelf-menu-ai-guide
+- tapOn:
+    id: book-menu-ai-guide
+- extendedWaitUntil:
+    visible:
+      id: ai-sheet
+    timeout: 45000
+- waitForAnimationToEnd
+- assertVisible:
+    id: ai-not-configured
+- assertVisible:
+    id: ai-open-settings
+- takeScreenshot: 49b-ai-guide-not-configured
+- tapOn:
+    id: ai-close
+- extendedWaitUntil:
+    notVisible:
+      id: ai-sheet
+    timeout: 10000
+- pressKey: back
+- extendedWaitUntil:
+    visible:
+      id: tab-settings
+    timeout: 10000
+
 - tapOn:
     id: tab-settings
 - scrollUntilVisible:
@@ -253,6 +303,46 @@ env:
 - assertVisible:
     id: ai-answer-text
 - takeScreenshot: 55-ai-guide
+- tapOn:
+    id: ai-close
+- extendedWaitUntil:
+    notVisible:
+      id: ai-sheet
+    timeout: 10000
+- pressKey: back
+
+# The same from the book's long-press menu (F-SH-09), now that AI is set up.
+- extendedWaitUntil:
+    visible:
+      id: tab-shelf
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: book-呐喊（选）
+    direction: DOWN
+    timeout: 15000
+- longPressOn:
+    id: book-呐喊（选）
+- extendedWaitUntil:
+    visible:
+      id: book-menu-ai-guide
+    timeout: 10000
+- tapOn:
+    id: book-menu-ai-guide
+- extendedWaitUntil:
+    visible:
+      id: ai-sheet
+    timeout: 45000
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: ai-not-configured
+- extendedWaitUntil:
+    visible:
+      id: ai-save-note
+    timeout: 45000
+- assertVisible:
+    id: ai-answer-text
+- takeScreenshot: 55b-shelf-menu-ai-guide
 - tapOn:
     id: ai-close
 - extendedWaitUntil:

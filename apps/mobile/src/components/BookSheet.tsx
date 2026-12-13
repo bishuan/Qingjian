@@ -13,7 +13,11 @@ import { Cover } from './Cover'
 import { Icon } from './Icon'
 import { Glass } from './ui'
 
-/** Long press on a book (F-SH-09): 详情 / 删除, and the details card. */
+/**
+ * Long press on a book (F-SH-09): 详情 / 让 AI 带读本章 / 删除, and the details card.
+ * 带读本章 opens the reader with ?ai=guide, the same flow as the 继续阅读 card and
+ * the Web shelf: AI 助读 guides the chapter, or asks for the AI service when none is set up.
+ */
 export function BookSheet({
   book,
   onClose,
@@ -117,6 +121,18 @@ export function BookSheet({
                 color={p.text1}
                 onPress={() => setDetails(true)}
               />
+              {book && book.type !== 'comic' ? (
+                <MenuRow
+                  testID="book-menu-ai-guide"
+                  icon="sparkles"
+                  label={t('shelf.aiGuide')}
+                  color={p.text1}
+                  onPress={() => {
+                    close()
+                    router.push({ pathname: '/read/[id]', params: { id: book.id, ai: 'guide' } })
+                  }}
+                />
+              ) : null}
               {teach && book ? (
                 <MenuRow
                   testID="book-menu-teach"
