@@ -183,4 +183,70 @@ func TestSyncHighlightColourVsText(t *testing.T) {
 	}
 }
 
+// A rename on one device and a reorder on another both survive (技术方案
+// §8.3): the name and the position merge by their own stamps, whether the
+// edits come as pushes or through the Web's REST calls.
+func TestSyncGroupRenameVsReorder(t *testing.T) {
+	_, c, _, _ := syncSetup(t)
+	group := func() map[string]any {
+		gs := list(c.do("GET", "/api/groups", nil, 200), "groups")
+		if len(gs) != 1 {
+			t.Fatalf("groups %v", gs)
+		}
+		return gs[0]
+	}
+	push(c, map[string]any{"entity": "group", "id": "g-1", "op": "upsert", "updatedAt": 1000,
+		"group": map[string]any{"name": "在读", "position": 1, "createdAt": 1000}})
+
+	// Phone A renames at 3000; phone B, synced at 1000, moved it at 2000 and pushes later.
+	res := push(c, map[string]any{"entity": "group", "id": "g-1", "op": "upsert", "updatedAt": 3000, "base": 1000,
+		"group": map[string]any{"name": "正在读", "position": 1, "nameAt": 3000, "positionAt": 1000}})
+	if res[0]["status"] != "applied" {
+		t.Fatalf("rename: %v", res[0])
+	}
+	res = push(c, map[string]any{"entity": "group", "id": "g-1", "op": "upsert", "updatedAt": 2000, "base": 1000,
+		"group": map[string]any{"name": "在读", "position": 7, "nameAt": 1000, "positionAt": 2000}})
+	if res[0]["status"] != "merged" || res[0]["updatedAt"].(float64) <= 3000 {
+		t.Fatalf("reorder after rename: %v", res[0])
+	}
+	if g := group(); g["name"] != "正在读" || g["position"] != float64(7) || g["nameAt"] != float64(3000) ||
+		g["positionAt"] != float64(2000) {
+		t.Fatalf("merged group: %v", g)
+	}
+	_, changes, _ := pull(c, 0)
+	pg := find(changes, "group", "g-1")["group"].(map[string]any)
+	if pg["name"] != "正在读" || pg["position"] != float64(7) || pg["nameAt"] != float64(3000) {
+		t.Fatalf("pulled merge: %v", pg)
+	}
+	// B retries: nothing changes.
+	if r := push(c, map[string]any{"entity": "group", "id": "g-1", "op": "upsert", "updatedAt": 2000, "base": 1000,
+		"group": map[string]any{"name": "在读", "position": 7, "nameAt": 1000, "positionAt": 2000}}); r[0]["status"] != "stale" {
+		t.Fatalf("retry: %v", r[0])
+	}
+
+	// The Web renames (REST) while a phone that last saw the old name moves the group:
+	// the phone's push carries the name it had, stamped before the Web's rename.
+	before := group()
+	c.do("PATCH", "/api/groups/g-1", map[string]any{"name": "网页改名"}, 200)
+	g := group()
+	if g["positionAt"] != before["positionAt"] || g["nameAt"].(float64) <= before["nameAt"].(float64) {
+		t.Fatalf("a REST rename stamps only the name: %v -> %v", before, g)
+	}
+	res = push(c, map[string]any{"entity": "group", "id": "g-1", "op": "upsert", "updatedAt": nowMs() + 5000,
+		"base": int64(before["updatedAt"].(float64)),
+		"group": map[string]any{"name": "正在读", "position": 3, "nameAt": int64(before["nameAt"].(float64)),
+			"positionAt": nowMs() + 5000}})
+	if res[0]["status"] != "merged" {
+		t.Fatalf("phone reorder after the Web rename: %v", res[0])
+	}
+	if g := group(); g["name"] != "网页改名" || g["position"] != float64(3) {
+		t.Fatalf("Web rename + phone reorder: %v", g)
+	}
+	// And the other way round: a Web move keeps a phone's newer rename.
+	c.do("PATCH", "/api/groups/g-1", map[string]any{"position": 0.5}, 200)
+	if g := group(); g["name"] != "网页改名" || g["position"] != 0.5 {
+		t.Fatalf("Web move: %v", g)
+	}
+}
+
 func nowMs() int64 { return time.Now().UnixMilli() }

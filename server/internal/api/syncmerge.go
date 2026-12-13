@@ -135,3 +135,35 @@ func sameAnnotation(a, b *store.Annotation) bool {
 	return store.SameText(a, b) && a.Color == b.Color && a.Locator == b.Locator && a.Chapter == b.Chapter &&
 		a.Quote == b.Quote && a.Position == b.Position
 }
+
+// Shelf groups merge field by field too (技术方案 §8.3): the name and the
+// position each carry their own stamp, so a rename on one device and a
+// reorder on another both survive. On a tie what is stored stays. Neither
+// field is text worth a conflict copy.
+type groupMerge struct {
+	out    store.Group // the merged record (stamps included)
+	write  bool        // out differs from what is stored
+	fromIn bool        // out is the incoming record as pushed
+}
+
+// mergeGroup merges a live incoming group into a live stored one. Both
+// carry their field stamps (store.FillGroupStamps).
+func mergeGroup(stored, in *store.Group) groupMerge {
+	m := groupMerge{out: *stored}
+	if in.NameAt > stored.NameAt {
+		m.out.Name, m.out.NameAt = in.Name, in.NameAt
+	}
+	if in.PositionAt > stored.PositionAt {
+		m.out.Position, m.out.PositionAt = in.Position, in.PositionAt
+	}
+	switch {
+	case m.out.Name == stored.Name && m.out.Position == stored.Position:
+		// Nothing of the push is newer: what is stored stays.
+	case m.out.Name == in.Name && m.out.Position == in.Position && in.UpdatedAt > stored.UpdatedAt:
+		m.write, m.fromIn = true, true
+		m.out.UpdatedAt = in.UpdatedAt
+	default:
+		m.write = true
+	}
+	return m
+}

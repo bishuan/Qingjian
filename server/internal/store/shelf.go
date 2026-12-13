@@ -17,6 +17,30 @@ type Group struct {
 	CreatedAt int64
 	UpdatedAt int64
 	DeletedAt int64 // 0: live
+	// When the name and the position last changed (hybrid logical clock).
+	// 0 on a save: inferred from what is stored (see FillGroupStamps).
+	NameAt     int64
+	PositionAt int64
+}
+
+// FillGroupStamps fills in the per-field stamps a save did not give: a
+// field that is the same as stored keeps its stamp, a changed one takes the
+// save's time. Stamps never run past UpdatedAt.
+func FillGroupStamps(g *Group, stored *Group) {
+	if g.NameAt == 0 {
+		g.NameAt = g.UpdatedAt
+		if stored != nil && stored.Name == g.Name && stored.NameAt > 0 {
+			g.NameAt = stored.NameAt
+		}
+	}
+	if g.PositionAt == 0 {
+		g.PositionAt = g.UpdatedAt
+		if stored != nil && stored.Position == g.Position && stored.PositionAt > 0 {
+			g.PositionAt = stored.PositionAt
+		}
+	}
+	g.NameAt = min(g.NameAt, g.UpdatedAt)
+	g.PositionAt = min(g.PositionAt, g.UpdatedAt)
 }
 
 // Member says a book is in a group.
@@ -42,7 +66,8 @@ func (s *Store) Groups(ctx context.Context, userID string) ([]Group, error) {
 	}
 	out := make([]Group, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Group{ID: r.ID, Name: r.Name, Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
+		out = append(out, Group{ID: r.ID, Name: r.Name, Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			NameAt: r.NameAt, PositionAt: r.PositionAt})
 	}
 	return out, nil
 }
@@ -70,7 +95,7 @@ func (s *Store) GroupForSync(ctx context.Context, userID, id string) (*Group, er
 		return nil, ErrNotFound
 	}
 	return &Group{ID: r.ID, Name: r.Name, Position: r.Position, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		DeletedAt: r.DeletedAt.Int64}, nil
+		DeletedAt: r.DeletedAt.Int64, NameAt: r.NameAt, PositionAt: r.PositionAt}, nil
 }
 
 // NextGroupPosition is a position after every live group.
@@ -84,7 +109,8 @@ func (s *Store) NextGroupPosition(ctx context.Context, userID string) (float64, 
 
 // SaveGroup creates or updates a group (the id may come from the client).
 // Last writer wins on UpdatedAt (0: now); g is overwritten with what is
-// stored. An id owned by another user is ErrNotFound.
+// stored. Field stamps left 0 are inferred from what is stored
+// (FillGroupStamps). An id owned by another user is ErrNotFound.
 func (s *Store) SaveGroup(ctx context.Context, userID string, g *Group) error {
 	if g.ID == "" {
 		g.ID = NewID()
@@ -96,8 +122,19 @@ func (s *Store) SaveGroup(ctx context.Context, userID string, g *Group) error {
 	if g.CreatedAt == 0 || g.CreatedAt > g.UpdatedAt {
 		g.CreatedAt = g.UpdatedAt
 	}
+	var prev *Group
+	if g.NameAt == 0 || g.PositionAt == 0 {
+		p, err := s.GroupForSync(ctx, userID, g.ID)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		if p != nil && p.DeletedAt == 0 {
+			prev = p
+		}
+	}
+	FillGroupStamps(g, prev)
 	n, err := s.wq.SaveGroup(ctx, sqlcdb.SaveGroupParams{ID: g.ID, UserID: userID, Name: g.Name, Position: g.Position,
-		CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt})
+		CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt, NameAt: g.NameAt, PositionAt: g.PositionAt})
 	if err != nil {
 		return err
 	}

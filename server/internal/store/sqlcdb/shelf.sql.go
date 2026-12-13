@@ -30,7 +30,7 @@ func (q *Queries) DeleteGroup(ctx context.Context, arg DeleteGroupParams) (int64
 }
 
 const groupByID = `-- name: GroupByID :one
-SELECT id, user_id, name, position, created_at, updated_at, deleted_at FROM shelf_groups WHERE id = ?
+SELECT id, user_id, name, position, created_at, updated_at, deleted_at, name_at, position_at FROM shelf_groups WHERE id = ?
 `
 
 func (q *Queries) GroupByID(ctx context.Context, id string) (ShelfGroup, error) {
@@ -44,22 +44,26 @@ func (q *Queries) GroupByID(ctx context.Context, id string) (ShelfGroup, error) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.NameAt,
+		&i.PositionAt,
 	)
 	return i, err
 }
 
 const listGroups = `-- name: ListGroups :many
-SELECT id, name, position, created_at, updated_at FROM shelf_groups
+SELECT id, name, position, created_at, updated_at, name_at, position_at FROM shelf_groups
 WHERE user_id = ? AND deleted_at IS NULL
 ORDER BY position, created_at, id
 `
 
 type ListGroupsRow struct {
-	ID        string
-	Name      string
-	Position  float64
-	CreatedAt int64
-	UpdatedAt int64
+	ID         string
+	Name       string
+	Position   float64
+	CreatedAt  int64
+	UpdatedAt  int64
+	NameAt     int64
+	PositionAt int64
 }
 
 func (q *Queries) ListGroups(ctx context.Context, userID string) ([]ListGroupsRow, error) {
@@ -77,6 +81,8 @@ func (q *Queries) ListGroups(ctx context.Context, userID string) ([]ListGroupsRo
 			&i.Position,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.NameAt,
+			&i.PositionAt,
 		); err != nil {
 			return nil, err
 		}
@@ -235,26 +241,30 @@ func (q *Queries) PurgeMemberTombstones(ctx context.Context, deletedAt sql.NullI
 
 const saveGroup = `-- name: SaveGroup :execrows
 
-INSERT INTO shelf_groups (id, user_id, name, position, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO shelf_groups (id, user_id, name, position, created_at, updated_at, name_at, position_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET name = excluded.name, position = excluded.position,
-    updated_at = excluded.updated_at, deleted_at = NULL
+    updated_at = excluded.updated_at, name_at = excluded.name_at, position_at = excluded.position_at,
+    deleted_at = NULL
 WHERE shelf_groups.user_id = excluded.user_id AND excluded.updated_at >= shelf_groups.updated_at
 `
 
 type SaveGroupParams struct {
-	ID        string
-	UserID    string
-	Name      string
-	Position  float64
-	CreatedAt int64
-	UpdatedAt int64
+	ID         string
+	UserID     string
+	Name       string
+	Position   float64
+	CreatedAt  int64
+	UpdatedAt  int64
+	NameAt     int64
+	PositionAt int64
 }
 
 // Shelf groups and the books in them, and the preferences that follow a
 // follow a user across devices. Every query is scoped to one user.
-// The id may come from the client. Last writer wins on updated_at; an id
-// owned by another user updates nothing; a newer save revives a tombstone.
+// The id may come from the client. Last writer wins on updated_at (the
+// caller merges the fields first, see api.mergeGroup); an id owned by
+// another user updates nothing; a newer save revives a tombstone.
 func (q *Queries) SaveGroup(ctx context.Context, arg SaveGroupParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, saveGroup,
 		arg.ID,
@@ -263,6 +273,8 @@ func (q *Queries) SaveGroup(ctx context.Context, arg SaveGroupParams) (int64, er
 		arg.Position,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.NameAt,
+		arg.PositionAt,
 	)
 	if err != nil {
 		return 0, err

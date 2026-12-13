@@ -80,3 +80,45 @@ func TestMergeAnnotation(t *testing.T) {
 		t.Fatalf("repeat: %+v", m)
 	}
 }
+
+func TestMergeGroup(t *testing.T) {
+	g := func(name string, pos float64, at, nameAt, posAt int64) *store.Group {
+		return &store.Group{ID: "g", Name: name, Position: pos, UpdatedAt: at, NameAt: nameAt, PositionAt: posAt}
+	}
+	cases := []struct {
+		name          string
+		stored, in    *store.Group
+		write, fromIn bool
+		wantName      string
+		wantPos       float64
+	}{
+		{"rename here, reorder there (incoming older): both kept",
+			g("新名", 1, 30, 30, 10), g("旧名", 5, 20, 10, 20), true, false, "新名", 5},
+		{"rename here, reorder there (incoming newer): both kept",
+			g("新名", 1, 30, 30, 10), g("旧名", 5, 40, 10, 40), true, false, "新名", 5},
+		{"plain newer edit takes both fields", g("a", 1, 10, 10, 10), g("b", 2, 20, 20, 20), true, true, "b", 2},
+		{"older edit of the same field loses", g("a", 1, 30, 30, 10), g("b", 1, 20, 20, 10), false, false, "a", 1},
+		{"tie keeps stored", g("a", 1, 30, 30, 30), g("b", 2, 30, 30, 30), false, false, "a", 1},
+		{"a retry of what is stored changes nothing", g("a", 2, 30, 10, 30), g("a", 2, 30, 10, 30), false, false, "a", 2},
+	}
+	for _, c := range cases {
+		m := mergeGroup(c.stored, c.in)
+		if m.write != c.write || m.fromIn != c.fromIn || m.out.Name != c.wantName || m.out.Position != c.wantPos {
+			t.Errorf("%s: write=%v fromIn=%v out=%+v", c.name, m.write, m.fromIn, m.out)
+		}
+	}
+}
+
+func TestFillGroupStamps(t *testing.T) {
+	stored := &store.Group{Name: "a", Position: 1, UpdatedAt: 10, NameAt: 5, PositionAt: 10}
+	in := &store.Group{Name: "a", Position: 2, UpdatedAt: 20}
+	store.FillGroupStamps(in, stored)
+	if in.NameAt != 5 || in.PositionAt != 20 {
+		t.Fatalf("an unchanged field keeps its stamp, a changed one takes the save's: %+v", in)
+	}
+	in = &store.Group{Name: "b", Position: 1, UpdatedAt: 20, NameAt: 99}
+	store.FillGroupStamps(in, nil)
+	if in.NameAt != 20 || in.PositionAt != 20 {
+		t.Fatalf("stamps never run past updatedAt: %+v", in)
+	}
+}

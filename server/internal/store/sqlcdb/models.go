@@ -169,13 +169,15 @@ type Setting struct {
 }
 
 type ShelfGroup struct {
-	ID        string
-	UserID    string
-	Name      string
-	Position  float64
-	CreatedAt int64
-	UpdatedAt int64
-	DeletedAt sql.NullInt64
+	ID         string
+	UserID     string
+	Name       string
+	Position   float64
+	CreatedAt  int64
+	UpdatedAt  int64
+	DeletedAt  sql.NullInt64
+	NameAt     int64
+	PositionAt int64
 }
 
 type ShelfMember struct {

@@ -24,6 +24,9 @@ type Group struct {
 	BookIDs   []string `json:"bookIds"`
 	CreatedAt int64    `json:"createdAt"`
 	UpdatedAt int64    `json:"updatedAt" doc:"Hybrid logical clock, unix ms"`
+	// When the name and the position last changed (they merge field by field).
+	NameAt     int64 `json:"nameAt"`
+	PositionAt int64 `json:"positionAt"`
 }
 
 // GroupsOutput lists the groups in order.
@@ -130,7 +133,7 @@ func (h *handlers) groups(ctx context.Context, uid string) (*GroupsOutput, error
 			ids = []string{}
 		}
 		out.Body.Groups = append(out.Body.Groups, Group{ID: g.ID, Name: g.Name, Position: g.Position, BookIDs: ids,
-			CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt})
+			CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt, NameAt: g.NameAt, PositionAt: g.PositionAt})
 	}
 	return out, nil
 }
@@ -215,7 +218,9 @@ func (h *handlers) registerShelf(a huma.API) {
 			if in.Body.Position != nil {
 				g.Position = *in.Body.Position
 			}
-			g.UpdatedAt = 0
+			// Only the field that changed takes a new stamp (store.FillGroupStamps),
+			// so a reorder elsewhere is not undone by this rename, or the other way.
+			g.UpdatedAt, g.NameAt, g.PositionAt = 0, 0, 0
 			if err := h.d.Store.SaveGroup(ctx, uid, g); err != nil {
 				return nil, internal(h.d, err)
 			}

@@ -1,20 +1,22 @@
 -- Shelf groups and the books in them, and the preferences that follow a
 -- follow a user across devices. Every query is scoped to one user.
 
--- The id may come from the client. Last writer wins on updated_at; an id
--- owned by another user updates nothing; a newer save revives a tombstone.
+-- The id may come from the client. Last writer wins on updated_at (the
+-- caller merges the fields first, see api.mergeGroup); an id owned by
+-- another user updates nothing; a newer save revives a tombstone.
 -- name: SaveGroup :execrows
-INSERT INTO shelf_groups (id, user_id, name, position, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO shelf_groups (id, user_id, name, position, created_at, updated_at, name_at, position_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET name = excluded.name, position = excluded.position,
-    updated_at = excluded.updated_at, deleted_at = NULL
+    updated_at = excluded.updated_at, name_at = excluded.name_at, position_at = excluded.position_at,
+    deleted_at = NULL
 WHERE shelf_groups.user_id = excluded.user_id AND excluded.updated_at >= shelf_groups.updated_at;
 
 -- name: GroupByID :one
-SELECT id, user_id, name, position, created_at, updated_at, deleted_at FROM shelf_groups WHERE id = ?;
+SELECT id, user_id, name, position, created_at, updated_at, deleted_at, name_at, position_at FROM shelf_groups WHERE id = ?;
 
 -- name: ListGroups :many
-SELECT id, name, position, created_at, updated_at FROM shelf_groups
+SELECT id, name, position, created_at, updated_at, name_at, position_at FROM shelf_groups
 WHERE user_id = ? AND deleted_at IS NULL
 ORDER BY position, created_at, id;
 

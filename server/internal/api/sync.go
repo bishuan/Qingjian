@@ -67,6 +67,11 @@ type SyncGroup struct {
 	Name      string  `json:"name" minLength:"1" maxLength:"64"`
 	Position  float64 `json:"position"`
 	CreatedAt int64   `json:"createdAt,omitempty"`
+	// Field stamps (技术方案 §8.3): a rename and a reorder made on different
+	// devices both survive. 0 in a push: inferred (a field equal to the
+	// server's keeps its stamp, a changed one takes updatedAt).
+	NameAt     int64 `json:"nameAt,omitempty" doc:"When the name last changed (hybrid logical clock)"`
+	PositionAt int64 `json:"positionAt,omitempty" doc:"When the position last changed (hybrid logical clock)"`
 }
 
 // SyncMember is a book in a group, in a pull or a push (deleted / op delete:
@@ -157,7 +162,7 @@ type SyncPushItem struct {
 type SyncPushResult struct {
 	Entity string `json:"entity"`
 	ID     string `json:"id"`
-	Status string `json:"status" enum:"applied,stale,merged,conflict,missing,invalid" doc:"applied: stored; stale: the server has a newer version (pull it); merged: an annotation was merged field by field with the server's (pull the result); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed"`
+	Status string `json:"status" enum:"applied,stale,merged,conflict,missing,invalid" doc:"applied: stored; stale: the server has a newer version (pull it); merged: an annotation or a shelf group was merged field by field with the server's (pull the result); conflict: both sides edited the text, the newer won and the older is in conflictId; missing: the book is not on the server; invalid: the change was malformed"`
 	// The stored version after the push.
 	UpdatedAt  int64  `json:"updatedAt"`
 	ConflictID string `json:"conflictId,omitempty" doc:"The conflict copy holding the older text"`
@@ -337,7 +342,8 @@ func (h *handlers) syncChange(ctx context.Context, uid string, c store.Change) (
 		}
 		sc.UpdatedAt, sc.Deleted = g.UpdatedAt, g.DeletedAt != 0
 		if !sc.Deleted {
-			sc.Group = &SyncGroup{Name: g.Name, Position: g.Position, CreatedAt: g.CreatedAt}
+			sc.Group = &SyncGroup{Name: g.Name, Position: g.Position, CreatedAt: g.CreatedAt,
+				NameAt: g.NameAt, PositionAt: g.PositionAt}
 		}
 	case store.EntityMember:
 		gid, bid, ok := store.SplitMemberID(c.ID)
@@ -555,8 +561,12 @@ func (h *handlers) pushOne(ctx context.Context, uid, deviceID string, it *SyncPu
 				return invalid("group missing")
 			}
 			g = &store.Group{ID: it.ID, Name: cleanGroupName(gp.Name), Position: gp.Position,
-				CreatedAt: gp.CreatedAt, UpdatedAt: at}
+				CreatedAt: gp.CreatedAt, UpdatedAt: at, NameAt: clientTime(gp.NameAt), PositionAt: clientTime(gp.PositionAt)}
+			if cur != nil && cur.DeletedAt == 0 {
+				return h.pushGroupMerge(ctx, uid, res, cur, g)
+			}
 		}
+		// A new group, a delete, or an edit of a tombstone: the record rules.
 		if apply, _ := decide(stored, version{UpdatedAt: at, Deleted: del}, it.Base); !apply {
 			return h.settled(res, stored, del)
 		}
@@ -679,6 +689,36 @@ func (h *handlers) pushAnnotationMerge(ctx context.Context, uid string, res Sync
 	default:
 		return done("merged")
 	}
+}
+
+// pushGroupMerge applies a pushed group over a live stored one, field by
+// field (mergeGroup).
+func (h *handlers) pushGroupMerge(ctx context.Context, uid string, res SyncPushResult, stored, in *store.Group) (SyncPushResult, error) {
+	at := in.UpdatedAt
+	store.FillGroupStamps(in, stored)
+	store.Clock.Observe(at)
+	m := mergeGroup(stored, in)
+	if !m.write {
+		res.Status, res.UpdatedAt = "stale", stored.UpdatedAt
+		return res, nil
+	}
+	out := m.out
+	if !m.fromIn {
+		out.UpdatedAt = store.Now() // after both versions: every device pulls the merge
+	}
+	if err := h.d.Store.SaveGroup(ctx, uid, &out); err != nil {
+		return res, err
+	}
+	res.UpdatedAt = out.UpdatedAt
+	switch {
+	case m.fromIn && out.UpdatedAt == at:
+		res.Status = "applied"
+	case m.fromIn:
+		res.Status = "stale"
+	default:
+		res.Status = "merged"
+	}
+	return res, nil
 }
 
 func status(applied bool) string {

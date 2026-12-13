@@ -309,3 +309,33 @@ func TestReplicateGroupsPrefsReading(t *testing.T) {
 		t.Fatalf("remote groups after delete %+v", rg)
 	}
 }
+
+// A rename on the desktop and a reorder on the server (another device) made
+// between two runs both survive, on both sides.
+func TestReplicateGroupRenameVsReorder(t *testing.T) {
+	s := setup(t)
+	call(t, s.local, "POST", "/api/groups", `{"id":"g1","name":"在读","position":1}`, nil)
+	s.run(t)
+	time.Sleep(5 * time.Millisecond)
+	call(t, s.local, "PATCH", "/api/groups/g1", `{"name":"正在读"}`, nil)
+	time.Sleep(5 * time.Millisecond)
+	call(t, s.remote, "PATCH", "/api/groups/g1", `{"position":9}`, nil)
+	s.run(t)
+	s.run(t)
+	type groups struct {
+		Groups []struct {
+			Name     string  `json:"name"`
+			Position float64 `json:"position"`
+		} `json:"groups"`
+	}
+	for _, c := range []*syncclient.Client{s.local, s.remote} {
+		var g groups
+		call(t, c, "GET", "/api/groups", "", &g)
+		if len(g.Groups) != 1 || g.Groups[0].Name != "正在读" || g.Groups[0].Position != 9 {
+			t.Fatalf("%s: %+v", c.Base, g)
+		}
+	}
+	if r := s.run(t); r.Up != 0 || r.Down != 0 {
+		t.Fatalf("echo %+v", r)
+	}
+}

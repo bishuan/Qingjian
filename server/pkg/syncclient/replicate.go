@@ -17,8 +17,10 @@ import (
 // the local side since its cursor to the remote, then what changed on the
 // remote since its cursor to the local side. Both servers apply a push with
 // the same rules (last writer wins on the hybrid logical clock, conflict
-// copies for text edited on both sides, tombstones), so nothing is merged
-// here; this only moves changes and remembers which version both sides have.
+// copies for text edited on both sides, field-level merges of highlights and
+// shelf groups, tombstones), so nothing is merged here; this only moves
+// changes, with their field stamps, and remembers which version both sides
+// have.
 //
 // Books are not copied. Progress, bookmarks, notes, group memberships and
 // reading time travel for the books both sides have (matched by content
@@ -387,7 +389,8 @@ func (d direction) convert(c *Change, synced int64) (PushItem, bool) {
 		}
 		it.Annotation = &api.SyncAnnotationPush{BookID: bid, AnnotationInput: api.AnnotationInput{
 			Kind: a.Kind, Locator: a.Locator, Chapter: a.Chapter, Quote: a.Quote, Body: a.Body,
-			Color: a.Color, Tags: a.Tags, Position: clamp01(a.Position), CreatedAt: a.CreatedAt}}
+			Color: a.Color, Tags: a.Tags, Position: clamp01(a.Position), CreatedAt: a.CreatedAt,
+			TextAt: a.TextAt, ColorAt: a.ColorAt}}
 	case store.EntityIdea:
 		i := c.Idea
 		if i == nil || strings.TrimSpace(i.Body) == "" || (i.Kind != "text" && i.Kind != "sticky") {
@@ -403,7 +406,7 @@ func (d direction) convert(c *Change, synced int64) (PushItem, bool) {
 		if g == nil || strings.TrimSpace(g.Name) == "" {
 			return it, false
 		}
-		v := *g
+		v := *g // the field stamps travel too: a rename and a reorder merge
 		it.Group = &v
 	case store.EntityMember:
 		id, ok := d.mapID(c.Entity, c.ID)
