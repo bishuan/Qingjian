@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { FetchLike, StreamResponse } from '../ai/stream'
 import { connectSyncEvents, type SyncEvent, type SyncStreamState } from './events'
 import { Hlc, MAX_DRIFT_MS } from './hlc'
-import { conflictCopyId, decidePull, type LocalVersion } from './merge'
+import { conflictCopyId, decidePull, type LocalVersion, mergeAnnotationPull } from './merge'
 import { createSyncScheduler } from './scheduler'
 
 describe('Hlc', () => {
@@ -220,5 +220,35 @@ describe('connectSyncEvents', () => {
     expect(calls.length).toBe(3) // no retry after 401
     h.close()
     vi.useRealTimers()
+  })
+})
+
+describe('mergeAnnotationPull', () => {
+  it('keeps a local colour and the remote text', () => {
+    const m = mergeAnnotationPull(
+      { body: '原文', color: 'rose', textAt: 1000, colorAt: 2000, syncedAt: 1000 },
+      { body: '网页改的', color: 'teal', textAt: 3000, colorAt: 1000 },
+    )
+    expect(m).toEqual({ text: 'remote', color: 'local', copy: null, remoteOnly: false })
+  })
+  it('copies the older text when both sides changed it', () => {
+    const m = mergeAnnotationPull(
+      { body: '手机改的', color: 'teal', textAt: 2000, colorAt: 1000, syncedAt: 1000 },
+      { body: '网页改的', color: 'teal', textAt: 3000, colorAt: 1000 },
+    )
+    expect(m).toEqual({ text: 'remote', color: 'remote', copy: 'local', remoteOnly: true })
+    const n = mergeAnnotationPull(
+      { body: '手机改的', color: 'teal', textAt: 4000, colorAt: 1000, syncedAt: 1000 },
+      { body: '网页改的', color: 'blue', textAt: 3000, colorAt: 3000 },
+    )
+    expect(n).toEqual({ text: 'local', color: 'remote', copy: 'remote', remoteOnly: false })
+  })
+  it('is the remote record when nothing local is newer', () => {
+    const m = mergeAnnotationPull(
+      { body: 'a', color: 'teal', textAt: 1000, colorAt: 1000, syncedAt: 1000 },
+      { body: 'b', color: 'blue', textAt: 2000, colorAt: 2000 },
+    )
+    expect(m.remoteOnly).toBe(true)
+    expect(m.copy).toBeNull()
   })
 })

@@ -94,3 +94,46 @@ export function conflictCopyId(id: string, updatedAt: number): string {
     0x8
   ).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
+
+/**
+ * Highlights merge field by field (技术方案 §8.3): the text (body, kind,
+ * tags) and the colour carry their own stamps, so a colour changed on one
+ * device and the text changed on another both survive. Used when a pull
+ * brings a newer version of an annotation that was also edited here
+ * (decidePull said apply on a dirty, live record).
+ */
+export interface AnnotationSide {
+  body: string
+  color: string
+  textAt: number
+  colorAt: number
+}
+
+export interface AnnotationMerge {
+  /** Whose text (body, kind, tags) and colour the record keeps. */
+  text: 'local' | 'remote'
+  color: 'local' | 'remote'
+  /** Whose text to keep as a conflict copy: both sides changed it since the last sync. */
+  copy: 'local' | 'remote' | null
+  /** The merged record is the remote one (nothing of ours is left to push). */
+  remoteOnly: boolean
+}
+
+export function mergeAnnotationPull(
+  local: AnnotationSide & { syncedAt: number },
+  remote: AnnotationSide,
+): AnnotationMerge {
+  const text = local.textAt > remote.textAt ? 'local' : 'remote'
+  const color = local.colorAt > remote.colorAt ? 'local' : 'remote'
+  const both =
+    local.syncedAt > 0 &&
+    local.textAt > local.syncedAt &&
+    remote.textAt > local.syncedAt &&
+    !!local.body &&
+    !!remote.body &&
+    local.body !== remote.body
+  const copy = both ? (text === 'local' ? 'remote' : 'local') : null
+  const remoteOnly =
+    (text === 'remote' || local.body === remote.body) && (color === 'remote' || local.color === remote.color)
+  return { text, color, copy, remoteOnly }
+}

@@ -17,6 +17,8 @@ const note = (p: Partial<Annotation>): Annotation => ({
   position: 0.1,
   createdAt: T,
   updatedAt: T,
+  textAt: T,
+  colorAt: T,
   ...p,
 })
 
