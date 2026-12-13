@@ -132,6 +132,12 @@ env:
 - takeScreenshot: 85-lesson-feedback
 - tapOn:
     id: lesson-next
+- extendedWaitUntil:
+    visible:
+      id: lesson-explain-1
+    timeout: 10000
+- tapOn:
+    id: lesson-next
 # A choice answered wrong: graded on the phone, the right answer shown.
 - extendedWaitUntil:
     visible:
