@@ -62,7 +62,7 @@ import {
   type ToReader,
   type TTSBatch,
 } from '../../reader/protocol'
-import { radius, type } from '../../theme'
+import { palette, radius, type } from '../../theme'
 
 type Panel = null | 'toc' | 'appearance' | 'note' | 'idea' | 'ai'
 
@@ -144,6 +144,8 @@ export default function ReaderScreen() {
   const colours = readingColours(theme.name)
   const night = theme.name === 'night'
   const chrome = readerChrome(night)
+  // 青瓷 for the current chapter and the 听书 mark: primary on night, primary-text otherwise.
+  const celadon = night ? palette(true).primary : palette(false).primaryText
 
   // The book is opened once: later theme changes are sent as commands.
   const initialTheme = useRef(theme)
@@ -603,10 +605,8 @@ export default function ReaderScreen() {
         </Text>
         {listening && marked && marked === speakingCfi ? (
           <View style={styles.speaking} testID="reader-tts-marked">
-            <Icon name="headphones" size={12} color={night ? '#7CC2B8' : '#2F6E67'} />
-            <Text style={[styles.small, { color: night ? '#7CC2B8' : '#2F6E67' }]}>
-              {t('tts.states.playing')}
-            </Text>
+            <Icon name="headphones" size={12} color={celadon} />
+            <Text style={[styles.small, { color: celadon }]}>{t('tts.states.playing')}</Text>
           </View>
         ) : null}
       </View>
@@ -853,7 +853,7 @@ export default function ReaderScreen() {
                     style={[
                       type.body,
                       {
-                        color: cur ? (night ? '#7CC2B8' : '#2F6E67') : chrome.text,
+                        color: cur ? celadon : chrome.text,
                         fontWeight: cur ? '600' : '400',
                       },
                     ]}

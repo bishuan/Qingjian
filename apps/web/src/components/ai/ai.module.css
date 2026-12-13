@@ -83,7 +83,7 @@
   color: var(--text-3);
 }
 .quote {
-  border-left: 3px solid var(--ai-1, #6fb3a8);
+  border-left: 3px solid var(--ai-1);
   padding: 2px 0 2px 12px;
   font: var(--t-quote) var(--f-serif);
   color: var(--text-1);
@@ -178,7 +178,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--ai-1, #6fb3a8);
+  background: var(--ai-1);
   animation: dot 1.1s ease-in-out infinite;
 }
 .dots i:nth-child(2) {
@@ -187,7 +187,7 @@
 }
 .dots i:nth-child(3) {
   animation-delay: 0.3s;
-  background: var(--ai-2, #8fa3d6);
+  background: var(--ai-2);
 }
 @keyframes dot {
   0%,
@@ -275,7 +275,7 @@
 }
 .foot textarea:focus {
   outline: none;
-  border-color: var(--ai-2, #8fa3d6);
+  border-color: var(--ai-2);
 }
 .send {
   background: var(--ai-grad);
