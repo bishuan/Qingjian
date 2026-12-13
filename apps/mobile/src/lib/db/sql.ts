@@ -205,6 +205,46 @@ CREATE TABLE teach_answers (
 );
 CREATE INDEX teach_answers_book ON teach_answers(book_id);
 `,
+  // 4: sync, part 2 (M4): shelf groups and their books, synced reader preferences,
+  // reading time pushed per device (and other devices' pulled), per-field stamps on
+  // annotations. A member's book_id is the local book id, or 'srv:' + the server's
+  // id for a book not (yet) on the phone.
+  `
+CREATE TABLE shelf_groups (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  position REAL NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  synced_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE shelf_members (
+  group_id TEXT NOT NULL,
+  book_id TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  synced_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (group_id, book_id)
+);
+CREATE TABLE prefs (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  synced_at INTEGER NOT NULL DEFAULT 0
+);
+ALTER TABLE reading_time ADD COLUMN synced_seconds INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE reading_remote (
+  device_id TEXT NOT NULL,
+  book_ref TEXT NOT NULL,
+  day TEXT NOT NULL,
+  seconds INTEGER NOT NULL,
+  PRIMARY KEY (device_id, book_ref, day)
+);
+ALTER TABLE annotations ADD COLUMN text_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE annotations ADD COLUMN color_at INTEGER NOT NULL DEFAULT 0;
+UPDATE annotations SET text_at = updated_at, color_at = updated_at;
+`,
 ]
 
 /** Brings a database to the latest schema. */

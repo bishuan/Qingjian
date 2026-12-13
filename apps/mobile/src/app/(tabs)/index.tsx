@@ -18,6 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
 import { BookSheet } from '../../components/BookSheet'
+import { GroupsSheet } from '../../components/GroupsSheet'
 import { Cover } from '../../components/Cover'
 import { Icon } from '../../components/Icon'
 import { ImportPill } from '../../components/ImportDialog'
@@ -25,7 +26,7 @@ import { Button, Chip, Glass } from '../../components/ui'
 import type { LocalBook } from '../../lib/db/repo'
 import { pickFiles, pickFolder } from '../../lib/library/pick'
 import { shownPercent } from '../../lib/progress'
-import { useBooks, useDeleteBook } from '../../lib/queries'
+import { useBooks, useDeleteBook, useGroups } from '../../lib/queries'
 import { useTts } from '../../lib/tts/session'
 import { radius, type, usePalette } from '../../theme'
 
@@ -44,6 +45,11 @@ export default function ShelfScreen() {
   const { width } = useWindowDimensions()
   const { data, isLoading } = useBooks()
   const [filter, setFilter] = useState<ShelfFilter>('all')
+  // A 书架分组 shown instead of a built-in filter (null: the filter applies).
+  const [groupId, setGroupId] = useState<string | null>(null)
+  const [manageGroups, setManageGroups] = useState(false)
+  const { data: groups = [] } = useGroups()
+  const group = groups.find((g) => g.id === groupId) ?? null
   const [q, setQ] = useState('')
   const [menu, setMenu] = useState<LocalBook | null>(null)
   const [chooser, setChooser] = useState(false)
@@ -56,13 +62,13 @@ export default function ShelfScreen() {
     const needle = q.trim().toLowerCase()
     return books.filter(
       (b) =>
-        matchFilter(b, filter) &&
+        (group ? group.bookIds.includes(b.id) : matchFilter(b, filter)) &&
         (!needle ||
           b.title.toLowerCase().includes(needle) ||
           b.series.toLowerCase().includes(needle) ||
           b.authors.some((a) => a.toLowerCase().includes(needle))),
     )
-  }, [books, filter, q])
+  }, [books, filter, q, group])
   const hero = books.find((b) => b.progress && !b.progress.finished && b.progress.percent > 0) ?? null
   const cell = Math.floor((width - PAD * 2 - GAP * (COLUMNS - 1)) / COLUMNS)
 
@@ -215,10 +221,29 @@ export default function ShelfScreen() {
               testID={`filter-${f}`}
               label={t(`filters.${f}`)}
               count={books.filter((b) => matchFilter(b, f)).length}
-              on={filter === f}
-              onPress={() => setFilter(f)}
+              on={!group && filter === f}
+              onPress={() => {
+                setGroupId(null)
+                setFilter(f)
+              }}
             />
           ))}
+          {groups.map((g) => (
+            <Chip
+              key={g.id}
+              testID={`group-${g.name}`}
+              label={g.name}
+              count={g.bookIds.length}
+              on={group?.id === g.id}
+              onPress={() => setGroupId(g.id)}
+            />
+          ))}
+          <Chip
+            testID="groups-manage"
+            label={groups.length ? t('groups.manage') : `+ ${t('groups.new')}`}
+            on={false}
+            onPress={() => setManageGroups(true)}
+          />
         </ScrollView>
       ) : null}
     </View>
@@ -275,7 +300,13 @@ export default function ShelfScreen() {
           </Pressable>
         )}
       />
-      <BookSheet book={menu} onClose={() => setMenu(null)} onRemove={confirmRemove} />
+      <BookSheet
+        book={menu}
+        onClose={() => setMenu(null)}
+        onRemove={confirmRemove}
+        onManageGroups={() => setManageGroups(true)}
+      />
+      <GroupsSheet visible={manageGroups} onClose={() => setManageGroups(false)} />
       <Modal visible={chooser} transparent animationType="fade" onRequestClose={() => setChooser(false)}>
         <Pressable style={styles.scrim} onPress={() => setChooser(false)} testID="import-chooser-scrim">
           <View

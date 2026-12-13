@@ -43,6 +43,8 @@ class FakeServer implements SyncServer {
       position: a.position ?? 0,
       createdAt: a.createdAt ?? a.updatedAt!,
       updatedAt: a.updatedAt!,
+      textAt: a.updatedAt!,
+      colorAt: a.updatedAt!,
     })
   }
   async deleteAnnotation(id: string) {

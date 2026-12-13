@@ -15,6 +15,8 @@ import { lib } from '../db/expo'
 import type { LocalChange } from '../db/repo'
 import { refreshLibrary } from '../queries'
 import { authHeaders, useSession } from '../session'
+import { useSettings } from '../settings'
+import { readerPrefs } from './prefs'
 import { savedCursor } from './engine'
 import { onSynced, useSync } from './client'
 
@@ -35,6 +37,18 @@ export function startLiveSync(qc: QueryClient): void {
   let app: AppStateStatus | string = AppState.currentState ?? 'active'
 
   onSynced(() => refreshLibrary(qc))
+
+  // Reader preferences sync (prefs.ts): once the settings are loaded, the
+  // current values are seeded unstamped (any server value wins over them),
+  // and every later change here is recorded with a stamp, to be pushed.
+  const watchPrefs = () => {
+    lib().setPrefs(readerPrefs(useSettings.getState().reader), 0)
+    useSettings.subscribe((s, prev) => {
+      if (s.reader !== prev.reader) lib().setPrefs(readerPrefs(s.reader))
+    })
+  }
+  if (useSettings.persist.hasHydrated()) watchPrefs()
+  else useSettings.persist.onFinishHydration(watchPrefs)
 
   const close = () => {
     stream?.close()

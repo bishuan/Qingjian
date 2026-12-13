@@ -10,6 +10,7 @@ import { sheetLayout } from '../lib/sheet'
 import { useCourse } from '../lib/teach/runner'
 import { radius, type, usePalette } from '../theme'
 import { Cover } from './Cover'
+import { GroupToggles } from './GroupsSheet'
 import { Icon } from './Icon'
 import { Glass } from './ui'
 
@@ -22,10 +23,13 @@ export function BookSheet({
   book,
   onClose,
   onRemove,
+  onManageGroups,
 }: {
   book: LocalBook | null
   onClose(): void
   onRemove(b: LocalBook): void
+  /** Opens 管理分组 (from the book's 加入分组 list). */
+  onManageGroups?(): void
 }) {
   const { t, i18n } = useTranslation()
   const p = usePalette()
@@ -35,6 +39,7 @@ export function BookSheet({
   const fit = sheetLayout({ windowHeight: height, insets, keyboard: 0 })
   const maxHeight = fit.maxHeight - fit.paddingBottom
   const [details, setDetails] = useState(false)
+  const [groups, setGroups] = useState(false)
   // AI 教学: the course's progress, when the book has one.
   const { summary: teach } = useCourse(book?.id)
   const teachText = teach
@@ -44,6 +49,7 @@ export function BookSheet({
     : ''
   const close = () => {
     setDetails(false)
+    setGroups(false)
     onClose()
   }
   const date = (ms: number) =>
@@ -75,7 +81,17 @@ export function BookSheet({
       <Pressable style={styles.scrim} onPress={close} testID="book-menu-scrim" accessibilityLabel="close" />
       <View style={[styles.wrap, { paddingBottom: insets.bottom + 12 }]} pointerEvents="box-none">
         <Glass style={[styles.sheet, { backgroundColor: p.sheet, maxHeight }]}>
-          {details && book ? (
+          {groups && book ? (
+            <ScrollView>
+              <GroupToggles
+                bookId={book.id}
+                onManage={() => {
+                  close()
+                  onManageGroups?.()
+                }}
+              />
+            </ScrollView>
+          ) : details && book ? (
             <ScrollView testID="book-details" contentContainerStyle={{ padding: 16, gap: 14 }}>
               <View style={{ flexDirection: 'row', gap: 14 }}>
                 <Cover book={book} width={72} />
@@ -133,6 +149,13 @@ export function BookSheet({
                   }}
                 />
               ) : null}
+              <MenuRow
+                testID="book-menu-groups"
+                icon="list"
+                label={t('groups.addTo')}
+                color={p.text1}
+                onPress={() => setGroups(true)}
+              />
               {teach && book ? (
                 <MenuRow
                   testID="book-menu-teach"

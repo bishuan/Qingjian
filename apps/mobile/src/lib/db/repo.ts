@@ -108,6 +108,17 @@ export interface ReadingStats {
   streakDays: number
 }
 
+/** A 书架分组 with the books of it that are on this phone. */
+export interface ShelfGroup {
+  id: string
+  name: string
+  position: number
+  bookIds: string[]
+}
+
+/** Prefix of a group member whose book is on the server but not on the phone. */
+export const SERVER_BOOK = 'srv:'
+
 /** The server's tag rules: no leading #, single spaces, ≤ 32 characters, unique, ≤ 20. */
 export function cleanTags(tags: string[] | undefined): string[] {
   const out: string[] = []
@@ -226,6 +237,8 @@ type AnnotationRow = {
   updated_at: number
   deleted_at: number | null
   synced_at: number
+  text_at: number
+  color_at: number
 }
 
 const toAnnotation = (r: AnnotationRow): Annotation => ({
@@ -242,6 +255,8 @@ const toAnnotation = (r: AnnotationRow): Annotation => ({
   position: r.position,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
+  textAt: r.text_at || r.updated_at,
+  colorAt: r.color_at || r.updated_at,
 })
 
 type IdeaRow = {
@@ -282,10 +297,10 @@ export interface SyncState {
 }
 
 /** What changed locally (a user's write, not a sync applying the server's). */
-export type LocalChange = 'progress' | 'bookmark' | 'annotation' | 'idea'
+export type LocalChange = 'progress' | 'bookmark' | 'annotation' | 'idea' | 'group' | 'pref'
 
 /** Tables with sync bookkeeping (progress is keyed by its book id). */
-export type SyncTable = 'annotations' | 'ideas' | 'bookmarks' | 'progress'
+export type SyncTable = 'annotations' | 'ideas' | 'bookmarks' | 'progress' | 'shelf_groups' | 'prefs'
 
 export class Library {
   private listeners: ((c: LocalChange) => void)[] = []
@@ -523,11 +538,20 @@ export class Library {
     )
   }
 
-  /** Today, the last seven days and the streak of days with reading (ending today or yesterday). */
+  /**
+   * Today, the last seven days and the streak of days with reading (ending
+   * today or yesterday): this phone's time plus what other devices read
+   * (pulled per device, so nothing is counted twice).
+   */
   readingStats(today = new Date(this.clock())): ReadingStats {
     const days = new Map(
       this.db
-        .all<{ day: string; s: number }>('SELECT day, sum(seconds) AS s FROM reading_time GROUP BY day')
+        .all<{ day: string; s: number }>(
+          `SELECT day, sum(s) AS s FROM (
+             SELECT day, seconds AS s FROM reading_time
+             UNION ALL SELECT day, seconds AS s FROM reading_remote
+           ) GROUP BY day`,
+        )
         .map((r) => [r.day, r.s]),
     )
     const dayOf = (offset: number) => {
@@ -710,28 +734,50 @@ export class Library {
     const updatedAt = clientTime(input.updatedAt, now)
     const createdAt = !input.createdAt || input.createdAt > updatedAt ? updatedAt : input.createdAt
     const color = COLORS.includes(input.color) ? input.color : 'teal'
+    const kind = normalizeKind(input.kind, input.body)
+    const body = input.body ?? ''
+    const tags = JSON.stringify(cleanTags(input.tags))
+    // Per-field stamps (技术方案 §8.3): given by a sync, else a field the
+    // same as stored keeps its stamp and a changed one takes this write's.
+    const prev = this.db.get<{
+      body: string
+      kind: string
+      tags: string
+      color: string
+      text_at: number
+      color_at: number
+    }>('SELECT body, kind, tags, color, text_at, color_at FROM annotations WHERE id = ?', id)
+    const sameText = !!prev && prev.body === body && prev.kind === kind && prev.tags === tags
+    const textAt = Math.min(input.textAt || (sameText ? prev.text_at : updatedAt), updatedAt)
+    const colorAt = Math.min(
+      input.colorAt || (prev && prev.color === color ? prev.color_at : updatedAt),
+      updatedAt,
+    )
     const n = this.db.run(
       `INSERT INTO annotations (id, book_id, kind, locator, chapter, quote, body, color, tags, position,
-         created_at, updated_at, synced_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         created_at, updated_at, synced_at, text_at, color_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, locator = excluded.locator, chapter = excluded.chapter,
          quote = excluded.quote, body = excluded.body, color = excluded.color, tags = excluded.tags,
          position = excluded.position, updated_at = excluded.updated_at, deleted_at = NULL,
+         text_at = excluded.text_at, color_at = excluded.color_at,
          synced_at = CASE WHEN excluded.synced_at > 0 THEN excluded.synced_at ELSE annotations.synced_at END
        WHERE annotations.book_id = excluded.book_id AND excluded.updated_at >= annotations.updated_at`,
       id,
       bookId,
-      normalizeKind(input.kind, input.body),
+      kind,
       input.locator,
       input.chapter ?? '',
       input.quote ?? '',
-      input.body ?? '',
+      body,
       color,
-      JSON.stringify(cleanTags(input.tags)),
+      tags,
       Math.min(Math.max(input.position ?? 0, 0), 1),
       createdAt,
       updatedAt,
       opts.syncedAt ?? 0,
+      textAt || updatedAt,
+      colorAt || updatedAt,
     ).changes
     const stored = this.annotation(id, true)
     if (!stored || (n === 0 && stored.bookId !== bookId)) return null
@@ -765,6 +811,7 @@ export class Library {
       position: cur.position,
       createdAt: cur.createdAt,
       updatedAt: Math.max(p.updatedAt ?? this.clock(), cur.updatedAt),
+      // the stamps follow what changed (saveAnnotation)
     })
   }
 
@@ -880,13 +927,348 @@ export class Library {
 
   /** Records that a row's state as of `at` (its updatedAt) is on the server. */
   markSynced(table: SyncTable, id: string, at: number): void {
-    const key = table === 'progress' ? 'book_id' : 'id'
+    const key = table === 'progress' ? 'book_id' : table === 'prefs' ? 'key' : 'id'
     this.db.run(`UPDATE ${table} SET synced_at = max(synced_at, ?) WHERE ${key} = ?`, at, id)
   }
 
   /** Forgets a row for good (a tombstone the server has, or a row deleted on the server). */
-  purge(table: 'annotations' | 'ideas' | 'bookmarks', id: string): void {
+  purge(table: 'annotations' | 'ideas' | 'bookmarks' | 'shelf_groups', id: string): void {
     this.db.run(`DELETE FROM ${table} WHERE id = ?`, id)
+  }
+
+  // ---- reading time sync ----
+
+  /** This phone's reading rows not yet pushed in full (seconds only grow). */
+  readingSyncRows(): { bookId: string; day: string; seconds: number }[] {
+    return this.db
+      .all<{ book_id: string; day: string; seconds: number }>(
+        'SELECT book_id, day, seconds FROM reading_time WHERE seconds > synced_seconds',
+      )
+      .map((r) => ({ bookId: r.book_id, day: r.day, seconds: r.seconds }))
+  }
+
+  markReadingSynced(bookId: string, day: string, seconds: number): void {
+    this.db.run(
+      'UPDATE reading_time SET synced_seconds = max(synced_seconds, ?) WHERE book_id = ? AND day = ?',
+      seconds,
+      bookId,
+      day,
+    )
+  }
+
+  /** Another device's total for a book and day (the larger total is kept). */
+  saveRemoteReading(deviceId: string, bookRef: string, day: string, seconds: number): boolean {
+    return (
+      this.db.run(
+        `INSERT INTO reading_remote (device_id, book_ref, day, seconds) VALUES (?, ?, ?, ?)
+         ON CONFLICT(device_id, book_ref, day) DO UPDATE SET seconds = excluded.seconds
+         WHERE excluded.seconds > reading_remote.seconds`,
+        deviceId,
+        bookRef,
+        day,
+        Math.max(0, Math.round(seconds)),
+      ).changes > 0
+    )
+  }
+
+  // ---- shelf groups (书架分组) ----
+
+  /** Live groups in order, each with the ids of its books on this phone. */
+  groups(): ShelfGroup[] {
+    const groups = this.db.all<{ id: string; name: string; position: number }>(
+      'SELECT id, name, position FROM shelf_groups WHERE deleted_at IS NULL ORDER BY position, created_at, id',
+    )
+    const members = this.db.all<{ group_id: string; book_id: string }>(
+      `SELECT m.group_id, m.book_id FROM shelf_members m JOIN books b ON b.id = m.book_id
+       WHERE m.deleted_at IS NULL ORDER BY m.updated_at`,
+    )
+    return groups.map((g) => ({
+      ...g,
+      bookIds: members.filter((m) => m.group_id === g.id).map((m) => m.book_id),
+    }))
+  }
+
+  createGroup(name: string): ShelfGroup | null {
+    const clean = name.trim().split(/\s+/).filter(Boolean).join(' ').slice(0, 64)
+    if (!clean) return null
+    const now = this.clock()
+    const id = newId(now)
+    const max =
+      this.db.get<{ p: number | null }>(
+        'SELECT max(position) AS p FROM shelf_groups WHERE deleted_at IS NULL',
+      )?.p ?? 0
+    this.db.run(
+      'INSERT INTO shelf_groups (id, name, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      id,
+      clean,
+      max + 1,
+      now,
+      now,
+    )
+    this.changed('group')
+    return this.groups().find((g) => g.id === id) ?? null
+  }
+
+  renameGroup(id: string, name: string): boolean {
+    const clean = name.trim().split(/\s+/).filter(Boolean).join(' ').slice(0, 64)
+    if (!clean) return false
+    const done =
+      this.db.run(
+        'UPDATE shelf_groups SET name = ?, updated_at = max(updated_at + 1, ?) WHERE id = ? AND deleted_at IS NULL',
+        clean,
+        this.clock(),
+        id,
+      ).changes > 0
+    if (done) this.changed('group')
+    return done
+  }
+
+  /** Moves a group one place up (-1) or down (1), swapping positions with its neighbour. */
+  moveGroup(id: string, dir: -1 | 1): boolean {
+    const list = this.groups()
+    const i = list.findIndex((g) => g.id === id)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= list.length) return false
+    const a = list[i]!
+    const b = list[j]!
+    // Equal positions (two devices made groups at once) still swap.
+    const pa = b.position === a.position ? a.position + dir : b.position
+    const now = this.clock()
+    this.db.transaction(() => {
+      this.db.run('UPDATE shelf_groups SET position = ?, updated_at = ? WHERE id = ?', pa, now, a.id)
+      this.db.run('UPDATE shelf_groups SET position = ?, updated_at = ? WHERE id = ?', a.position, now, b.id)
+    })
+    this.changed('group')
+    return true
+  }
+
+  deleteGroup(id: string): boolean {
+    const now = this.clock()
+    const done =
+      this.db.run(
+        'UPDATE shelf_groups SET deleted_at = ?, updated_at = max(updated_at, ?) WHERE id = ? AND deleted_at IS NULL',
+        now,
+        now,
+        id,
+      ).changes > 0
+    if (done) this.changed('group')
+    return done
+  }
+
+  /** Puts a book in a group or takes it out. */
+  setMember(groupId: string, bookId: string, inGroup: boolean): void {
+    const now = this.clock()
+    this.db.run(
+      `INSERT INTO shelf_members (group_id, book_id, updated_at, deleted_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(group_id, book_id) DO UPDATE SET updated_at = max(shelf_members.updated_at + 1, excluded.updated_at),
+         deleted_at = excluded.deleted_at`,
+      groupId,
+      bookId,
+      now,
+      inGroup ? null : now,
+    )
+    this.changed('group')
+  }
+
+  /** Groups with their sync state, tombstones included. */
+  groupSyncRows(): {
+    id: string
+    name: string
+    position: number
+    createdAt: number
+    updatedAt: number
+    deletedAt: number | null
+    syncedAt: number
+  }[] {
+    return this.db
+      .all<{
+        id: string
+        name: string
+        position: number
+        created_at: number
+        updated_at: number
+        deleted_at: number | null
+        synced_at: number
+      }>('SELECT * FROM shelf_groups')
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        position: r.position,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        deletedAt: r.deleted_at,
+        syncedAt: r.synced_at,
+      }))
+  }
+
+  group(id: string): { updatedAt: number; deletedAt: number | null; syncedAt: number } | null {
+    const r = this.db.get<{ updated_at: number; deleted_at: number | null; synced_at: number }>(
+      'SELECT updated_at, deleted_at, synced_at FROM shelf_groups WHERE id = ?',
+      id,
+    )
+    return r ? { updatedAt: r.updated_at, deletedAt: r.deleted_at, syncedAt: r.synced_at } : null
+  }
+
+  /** A group as the server has it (a pull). */
+  saveSyncedGroup(g: {
+    id: string
+    name: string
+    position: number
+    createdAt: number
+    updatedAt: number
+  }): void {
+    this.db.run(
+      `INSERT INTO shelf_groups (id, name, position, created_at, updated_at, synced_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, position = excluded.position,
+         updated_at = excluded.updated_at, deleted_at = NULL, synced_at = excluded.synced_at`,
+      g.id,
+      g.name,
+      g.position,
+      g.createdAt || g.updatedAt,
+      g.updatedAt,
+      g.updatedAt,
+    )
+  }
+
+  /** Members with their sync state (removals included). */
+  memberSyncRows(): {
+    groupId: string
+    bookId: string
+    updatedAt: number
+    deletedAt: number | null
+    syncedAt: number
+  }[] {
+    return this.db
+      .all<{
+        group_id: string
+        book_id: string
+        updated_at: number
+        deleted_at: number | null
+        synced_at: number
+      }>('SELECT * FROM shelf_members')
+      .map((r) => ({
+        groupId: r.group_id,
+        bookId: r.book_id,
+        updatedAt: r.updated_at,
+        deletedAt: r.deleted_at,
+        syncedAt: r.synced_at,
+      }))
+  }
+
+  member(
+    groupId: string,
+    bookId: string,
+  ): { updatedAt: number; deletedAt: number | null; syncedAt: number } | null {
+    const r = this.db.get<{ updated_at: number; deleted_at: number | null; synced_at: number }>(
+      'SELECT updated_at, deleted_at, synced_at FROM shelf_members WHERE group_id = ? AND book_id = ?',
+      groupId,
+      bookId,
+    )
+    return r ? { updatedAt: r.updated_at, deletedAt: r.deleted_at, syncedAt: r.synced_at } : null
+  }
+
+  /** A pair as the server has it (a pull); deleted: the book was taken out. */
+  saveSyncedMember(groupId: string, bookId: string, deleted: boolean, updatedAt: number): void {
+    this.db.run(
+      `INSERT INTO shelf_members (group_id, book_id, updated_at, deleted_at, synced_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(group_id, book_id) DO UPDATE SET updated_at = excluded.updated_at,
+         deleted_at = excluded.deleted_at, synced_at = excluded.synced_at`,
+      groupId,
+      bookId,
+      updatedAt,
+      deleted ? updatedAt : null,
+      updatedAt,
+    )
+  }
+
+  markMemberSynced(groupId: string, bookId: string, at: number): void {
+    this.db.run(
+      'UPDATE shelf_members SET synced_at = max(synced_at, ?) WHERE group_id = ? AND book_id = ?',
+      at,
+      groupId,
+      bookId,
+    )
+  }
+
+  /**
+   * Members pulled for books that were not on the phone ('srv:' + server id)
+   * move to the local book once it is linked (downloaded or matched).
+   */
+  relinkMembers(toLocal: Map<string, string>): void {
+    const rows = this.db.all<{ group_id: string; book_id: string }>(
+      "SELECT group_id, book_id FROM shelf_members WHERE book_id LIKE 'srv:%'",
+    )
+    for (const r of rows) {
+      const local = toLocal.get(r.book_id.slice(SERVER_BOOK.length))
+      if (!local) continue
+      this.db.transaction(() => {
+        this.db.run(
+          `INSERT INTO shelf_members (group_id, book_id, updated_at, deleted_at, synced_at)
+           SELECT group_id, ?, updated_at, deleted_at, synced_at FROM shelf_members WHERE group_id = ? AND book_id = ?
+           ON CONFLICT(group_id, book_id) DO UPDATE SET updated_at = excluded.updated_at,
+             deleted_at = excluded.deleted_at, synced_at = excluded.synced_at
+           WHERE excluded.updated_at > shelf_members.updated_at`,
+          local,
+          r.group_id,
+          r.book_id,
+        )
+        this.db.run('DELETE FROM shelf_members WHERE group_id = ? AND book_id = ?', r.group_id, r.book_id)
+      })
+    }
+  }
+
+  // ---- synced preferences ----
+
+  /** The synced preferences kept here (JSON values) with their stamps. */
+  prefRows(): { key: string; value: unknown; updatedAt: number; syncedAt: number }[] {
+    return this.db
+      .all<{ key: string; value: string; updated_at: number; synced_at: number }>('SELECT * FROM prefs')
+      .map((r) => ({
+        key: r.key,
+        value: json<unknown>(r.value, null),
+        updatedAt: r.updated_at,
+        syncedAt: r.synced_at,
+      }))
+  }
+
+  /**
+   * Records preferences changed here (only those whose value changed).
+   * at = 0 seeds a value that never was synced: it does not push and any
+   * server value wins over it.
+   */
+  setPrefs(values: Record<string, unknown>, at = this.clock()): string[] {
+    const changed: string[] = []
+    this.db.transaction(() => {
+      for (const [key, v] of Object.entries(values)) {
+        const value = JSON.stringify(v)
+        const cur = this.db.get<{ value: string }>('SELECT value FROM prefs WHERE key = ?', key)
+        if (cur?.value === value) continue
+        if (cur && at === 0) continue
+        this.db.run(
+          `INSERT INTO prefs (key, value, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = max(prefs.updated_at + 1, excluded.updated_at)`,
+          key,
+          value,
+          at,
+        )
+        changed.push(key)
+      }
+    })
+    if (changed.length && at !== 0) this.changed('pref')
+    return changed
+  }
+
+  /** A preference as the server has it (a pull). */
+  saveSyncedPref(key: string, value: unknown, updatedAt: number): void {
+    this.db.run(
+      `INSERT INTO prefs (key, value, updated_at, synced_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at,
+         synced_at = excluded.synced_at`,
+      key,
+      JSON.stringify(value),
+      updatedAt,
+      updatedAt,
+    )
   }
 
   // ---- settings ----

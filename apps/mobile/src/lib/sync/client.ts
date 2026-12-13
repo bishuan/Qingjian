@@ -11,8 +11,20 @@ import { lib, syncClock } from '../db/expo'
 import { useImports } from '../library/importer'
 import { useSession } from '../session'
 import { useSettings } from '../settings'
-import { runSyncV2, type SyncApi } from './engine'
+import { runSyncV2, type SyncApi, type SyncHooks } from './engine'
+import { applyReaderPref } from './prefs'
+import { useRemoteProgress } from './remote'
 import { runSync, type SyncResult, type SyncServer } from './sync'
+
+/** What a pull tells the screens: another device's position, a preference changed elsewhere. */
+const hooks: SyncHooks = {
+  onRemoteProgress: (bookId, p) => useRemoteProgress.getState().setOffer({ bookId, ...p }),
+  onPref: (key, value) => {
+    const s = useSettings.getState()
+    const next = applyReaderPref(s.reader, key, value)
+    if (next !== s.reader) useSettings.setState({ reader: next })
+  },
+}
 
 type Client = ReturnType<typeof apiFor>
 
@@ -128,7 +140,7 @@ export const useSync = create<SyncState>()((set, get) => ({
         const api = apiFor(server, token)
         const deviceId = useSettings.getState().deviceId
         const result =
-          (await runSyncV2(lib(), apiSyncApi(api), server, deviceId, syncClock)) ??
+          (await runSyncV2(lib(), apiSyncApi(api), server, deviceId, syncClock, hooks)) ??
           (await runSync(lib(), apiSyncServer(api), server, deviceId))
         const now = Date.now()
         lib().setSetting(LAST_SYNC, String(now))
@@ -136,6 +148,8 @@ export const useSync = create<SyncState>()((set, get) => ({
         const moved = result.up + result.down + result.linked > 0
         set({ running: false, result: moved ? result : (get().result ?? result), lastAt: now })
         for (const f of listeners) f()
+        // Merged on pull with changes of ours still to send: push them now.
+        if ('again' in result && result.again) setTimeout(() => void get().run(), 0)
       } catch (e) {
         set({ running: false, error: e instanceof Error ? e.message : String(e) })
       } finally {

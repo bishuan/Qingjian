@@ -10,9 +10,17 @@
  *
  * runSync (sync.ts) is kept for servers older than the sync API.
  */
-import type { SyncChange, SyncPull, SyncPush, SyncPushItem } from '@qingjian/api'
-import { CONFLICT_PREFIX, CONFLICT_TAG, conflictCopyId, decidePull, type Hlc, isDirty } from '@qingjian/core'
-import type { Library, SyncTable } from '../db/repo'
+import type { SyncChange, SyncPull, SyncPush, SyncPushItem, SyncPushResult } from '@qingjian/api'
+import {
+  CONFLICT_PREFIX,
+  CONFLICT_TAG,
+  conflictCopyId,
+  decidePull,
+  type Hlc,
+  isDirty,
+  mergeAnnotationPull,
+} from '@qingjian/core'
+import { type Library, SERVER_BOOK, type SyncTable } from '../db/repo'
 import { linkByHash, type SyncResult, type SyncServer } from './sync'
 
 /** The server calls the incremental sync needs. */
@@ -41,7 +49,21 @@ export interface SyncV2Result extends SyncResult {
   cursor: number
   /** Conflict copies made (by the server on push, or here on pull). */
   conflicts: number
+  /** Records merged here on pull that still carry local changes: push again. */
+  again?: boolean
 }
+
+/** What a sync tells the screens beyond refreshing them. */
+export interface SyncHooks {
+  /** Another device's reading position for a book on this phone was pulled. */
+  onRemoteProgress?(bookId: string, p: { locator: string; percent: number; chapter: string }): void
+  /** A synced preference changed on another device. */
+  onPref?(key: string, value: unknown): void
+}
+
+/** The book a member row points at: the local book, else the server's id. */
+const memberRef = (serverBookId: string, toLocal: Map<string, string>) =>
+  toLocal.get(serverBookId) ?? SERVER_BOOK + serverBookId
 
 /** Runs one push + pull; null when the server has no sync API. */
 export async function runSyncV2(
@@ -50,6 +72,7 @@ export async function runSyncV2(
   serverUrl: string,
   deviceId: string,
   clock: Hlc,
+  hooks: SyncHooks = {},
 ): Promise<SyncV2Result | null> {
   const res: SyncV2Result = { up: 0, down: 0, missing: 0, linked: 0, cursor: 0, conflicts: 0 }
   // Probe first: an older server answers 404 and the caller falls back.
@@ -61,9 +84,17 @@ export async function runSyncV2(
   const linked = lib.books().filter((b) => b.serverId && b.serverUrl === serverUrl)
   const toServer = new Map(linked.map((b) => [b.id, b.serverId!]))
   const toLocal = new Map(linked.map((b) => [b.serverId!, b.id]))
+  lib.relinkMembers(toLocal)
 
   // ---- push ----
-  const items: { item: SyncPushItem; table: SyncTable; localId: string; tombstone: boolean }[] = []
+  const items: {
+    item: SyncPushItem
+    table: SyncTable
+    localId: string
+    tombstone: boolean
+    /** Bookkeeping of records outside the generic tables. */
+    after?: (r: SyncPushResult) => void
+  }[] = []
   for (const b of linked) {
     const sid = b.serverId!
     const p = lib.progressSync(b.id)
@@ -137,6 +168,8 @@ export async function runSyncV2(
                   tags: a.tags,
                   position: a.position,
                   createdAt: a.createdAt,
+                  textAt: a.textAt,
+                  colorAt: a.colorAt,
                 },
               }),
         },
@@ -172,6 +205,80 @@ export async function runSyncV2(
       },
     })
   }
+  // Groups first, then their books (a member may name a group made here).
+  for (const g of lib.groupSyncRows()) {
+    if (!isDirty(g)) continue
+    const del = g.deletedAt !== null
+    items.push({
+      table: 'shelf_groups',
+      localId: g.id,
+      tombstone: del,
+      item: {
+        entity: 'group',
+        id: g.id,
+        op: del ? 'delete' : 'upsert',
+        updatedAt: g.updatedAt,
+        base: g.syncedAt,
+        ...(del ? {} : { group: { name: g.name, position: g.position, createdAt: g.createdAt } }),
+      },
+    })
+  }
+  for (const m of lib.memberSyncRows()) {
+    if (!isDirty(m)) continue
+    const sid = m.bookId.startsWith(SERVER_BOOK) ? m.bookId.slice(SERVER_BOOK.length) : toServer.get(m.bookId)
+    if (!sid) continue // a book only on this phone: its groups stay here
+    const del = m.deletedAt !== null
+    items.push({
+      table: 'shelf_groups',
+      localId: m.groupId,
+      tombstone: false,
+      item: {
+        entity: 'member',
+        id: `${m.groupId}|${sid}`,
+        op: del ? 'delete' : 'upsert',
+        updatedAt: m.updatedAt,
+        base: m.syncedAt,
+        member: { groupId: m.groupId, bookId: sid },
+      },
+      after: (r) => lib.markMemberSynced(m.groupId, m.bookId, Math.max(m.updatedAt, r.updatedAt || 0)),
+    })
+  }
+  for (const p of lib.prefRows()) {
+    if (!isDirty({ ...p, deletedAt: null })) continue
+    items.push({
+      table: 'prefs',
+      localId: p.key,
+      tombstone: false,
+      item: {
+        entity: 'pref',
+        id: p.key,
+        op: 'upsert',
+        updatedAt: p.updatedAt,
+        base: p.syncedAt,
+        pref: { value: p.value },
+      },
+    })
+  }
+  // Reading time: this phone's own totals, which only grow (the server keeps the larger).
+  for (const r of lib.readingSyncRows()) {
+    const sid = toServer.get(r.bookId)
+    if (!sid) continue
+    items.push({
+      table: 'progress',
+      localId: r.bookId,
+      tombstone: false,
+      item: {
+        entity: 'reading',
+        id: sid,
+        op: 'upsert',
+        updatedAt: clock.now(),
+        reading: { bookId: sid, day: r.day, seconds: r.seconds },
+      },
+      after: (res) => {
+        if (res.status !== 'stale') lib.markReadingSynced(r.bookId, r.day, r.seconds)
+      },
+    })
+  }
   for (let k = 0; k < items.length; k += PUSH_BATCH) {
     const batch = items.slice(k, k + PUSH_BATCH)
     const out = await api.push(
@@ -184,7 +291,16 @@ export async function runSyncV2(
       if (r.status === 'applied' || r.status === 'conflict') res.up++
       if (r.status === 'conflict') res.conflicts++
       if (r.status === 'missing') res.missing++
-      if (it.tombstone && it.table !== 'progress' && (r.status === 'applied' || r.status === 'missing')) {
+      if (it.after) {
+        it.after(r)
+        return
+      }
+      if (
+        it.tombstone &&
+        it.table !== 'progress' &&
+        it.table !== 'prefs' &&
+        (r.status === 'applied' || r.status === 'missing')
+      ) {
         lib.purge(it.table, it.localId)
         return
       }
@@ -208,7 +324,7 @@ export async function runSyncV2(
     }
     for (const c of page.changes) {
       seen.add(`${c.entity}:${c.id}`)
-      res.down += applyChange(lib, c, toLocal, clock, res)
+      res.down += applyChange(lib, c, toLocal, clock, res, deviceId, hooks)
     }
     res.cursor = page.cursor
     if (!page.more) break
@@ -231,6 +347,8 @@ function applyChange(
   toLocal: Map<string, string>,
   clock: Hlc,
   res: SyncV2Result,
+  deviceId: string,
+  hooks: SyncHooks,
 ): number {
   clock.observe(c.updatedAt)
   const remote = { updatedAt: c.updatedAt, deleted: c.deleted }
@@ -254,6 +372,9 @@ function applyChange(
         },
         { syncedAt: p.updatedAt },
       )
+      // Another device read on: the open reader offers to jump (own saves never come back here).
+      if (p.deviceId && p.deviceId !== deviceId)
+        hooks.onRemoteProgress?.(bookId, { locator: p.locator, percent: p.percent, chapter: p.chapter })
       return 1
     }
     case 'bookmark': {
@@ -293,6 +414,44 @@ function applyChange(
       const a = c.annotation
       const d = decidePull(local, { ...remote, body: a?.body })
       if (d.action !== 'apply') return 0
+      if (local && a && !c.deleted && local.deletedAt === null && isDirty(local)) {
+        // Edited here and there: merge text and colour by their own stamps (§8.3).
+        const bookId = toLocal.get(a.bookId)
+        if (!bookId) return 0
+        const m = mergeAnnotationPull(local, a)
+        if (m.copy) {
+          const loser = m.copy === 'local' ? local : a
+          lib.saveAnnotation(bookId, {
+            ...loser,
+            id: conflictCopyId(loser.id, loser.updatedAt),
+            kind: 'note',
+            tags: [...loser.tags, CONFLICT_TAG],
+            createdAt: 0,
+            updatedAt: clock.now(),
+            textAt: 0,
+            colorAt: 0,
+          })
+          res.conflicts++
+        }
+        const text = m.text === 'local' ? local : a
+        const colour = m.color === 'local' ? local : a
+        lib.saveAnnotation(
+          bookId,
+          {
+            ...a,
+            kind: text.kind,
+            body: text.body,
+            tags: text.tags,
+            textAt: text.textAt,
+            color: colour.color,
+            colorAt: colour.colorAt,
+            updatedAt: m.remoteOnly ? a.updatedAt : clock.now(),
+          },
+          { syncedAt: a.updatedAt },
+        )
+        if (!m.remoteOnly) res.again = true
+        return 1
+      }
       if (d.copyLocal && local) {
         lib.saveAnnotation(local.bookId, {
           ...local,
@@ -350,6 +509,39 @@ function applyChange(
         { syncedAt: i.updatedAt },
       )
       return 1
+    }
+    case 'group': {
+      const local = lib.group(c.id)
+      if (decidePull(local, remote).action !== 'apply') return 0
+      if (c.deleted || !c.group) {
+        if (!local) return 0
+        lib.purge('shelf_groups', c.id)
+        return 1
+      }
+      lib.saveSyncedGroup({ id: c.id, ...c.group, createdAt: c.group.createdAt ?? 0, updatedAt: c.updatedAt })
+      return 1
+    }
+    case 'member': {
+      if (!c.member) return 0
+      const ref = memberRef(c.member.bookId, toLocal)
+      const local = lib.member(c.member.groupId, ref)
+      if (decidePull(local, remote).action !== 'apply') return 0
+      lib.saveSyncedMember(c.member.groupId, ref, c.deleted, c.updatedAt)
+      return 1
+    }
+    case 'pref': {
+      if (c.deleted || !c.pref) return 0
+      const local = lib.prefRows().find((p) => p.key === c.id)
+      if (decidePull(local && { ...local, deletedAt: null }, remote).action !== 'apply') return 0
+      lib.saveSyncedPref(c.id, c.pref.value, c.updatedAt)
+      hooks.onPref?.(c.id, c.pref.value)
+      return 1
+    }
+    case 'reading': {
+      const r = c.reading
+      // This phone's own rows come back too: they are already counted here.
+      if (!r || c.deleted || (r.deviceId ?? '') === deviceId) return 0
+      return lib.saveRemoteReading(r.deviceId ?? '', SERVER_BOOK + r.bookId, r.day, r.seconds) ? 1 : 0
     }
     case 'book':
       // The server's library changed: the books here stay; a removed one

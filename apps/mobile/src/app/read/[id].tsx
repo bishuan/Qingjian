@@ -40,6 +40,7 @@ import { bookProgress, readSeconds, shownPercent } from '../../lib/progress'
 import { markOpened, useBook, useSaveProgress, useUpdateBook } from '../../lib/queries'
 import { READING_THEMES, readerChrome, readingColours, stepFontSize } from '../../lib/reading'
 import { useSettings } from '../../lib/settings'
+import { useRemoteProgress } from '../../lib/sync/remote'
 import { extractBook } from '../../lib/teach/extract'
 import {
   registerProvider,
@@ -103,6 +104,14 @@ export default function ReaderScreen() {
   const updateBook = useUpdateBook(id)
   const web = useRef<WebView<object>>(null)
   useEffect(() => markOpened(id), [id])
+  // Another device read this book on (live sync): offered, never applied by itself.
+  // An offer from before the book was opened is stale: the book opened at the newest position.
+  const remote = useRemoteProgress((s) => (s.offer?.bookId === id ? s.offer : null))
+  const clearRemote = useRemoteProgress((s) => s.clear)
+  useEffect(() => {
+    clearRemote(id)
+    return () => clearRemote(id)
+  }, [id, clearRemote])
 
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const stateRef = useRef(state)
@@ -665,6 +674,46 @@ export default function ReaderScreen() {
         </Text>
       </View>
 
+      {remote && state === 'ready' && remote.locator !== loc?.cfi && !panel ? (
+        <View
+          testID="remote-progress"
+          accessibilityRole="alert"
+          style={[
+            styles.remote,
+            { bottom: insets.bottom + 34, backgroundColor: chrome.sheet, borderColor: chrome.line },
+          ]}
+        >
+          <Text style={[type.footnote, { color: chrome.text, flex: 1 }]} numberOfLines={2}>
+            {t('reader.remoteProgress', {
+              where: [remote.chapter, `${shownPercent(remote.percent, true)}%`].filter(Boolean).join(' · '),
+            })}
+          </Text>
+          <Pressable
+            testID="remote-jump"
+            accessibilityRole="button"
+            hitSlop={6}
+            onPress={() => {
+              send({ type: 'goTo', target: remote.locator })
+              clearRemote(id)
+            }}
+            style={({ pressed }) => [styles.remoteBtn, { backgroundColor: pressed ? '#24605A' : '#2F6E67' }]}
+          >
+            <Text style={[type.footnote, { color: '#FFFFFF', fontWeight: '600' }]}>
+              {t('reader.remoteJump')}
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="remote-stay"
+            accessibilityRole="button"
+            hitSlop={6}
+            onPress={() => clearRemote(id)}
+            style={styles.remoteBtn}
+          >
+            <Text style={[type.footnote, { color: chrome.sub }]}>{t('reader.remoteStay')}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {bar && (sel || picked) && !panel ? (
         // The holder is as wide as the toolbar may be, so the toolbar never
         // shrinks or wraps for lack of room at the right edge; only the
@@ -1012,6 +1061,21 @@ function Tool({
 }
 
 const styles = StyleSheet.create({
+  remote: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 14,
+    paddingRight: 6,
+    paddingVertical: 8,
+    borderRadius: radius.l,
+    borderWidth: StyleSheet.hairlineWidth,
+    elevation: 6,
+  },
+  remoteBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16 },
   root: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
   immersive: { paddingHorizontal: 24, minHeight: 22, justifyContent: 'center' },

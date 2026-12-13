@@ -5,7 +5,7 @@
 import type { Book } from '@qingjian/api'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { lib, syncClock } from './db/expo'
-import type { LocalBook } from './db/repo'
+import type { LocalBook, ShelfGroup } from './db/repo'
 import { docUri } from './library/files'
 import { deleteBookFiles, useImports } from './library/importer'
 import type { ProgressBody } from './progress'
@@ -15,6 +15,7 @@ export const keys = {
   book: (id: string) => ['book', id] as const,
   pages: (id: string) => ['pages', id] as const,
   stats: ['stats'] as const,
+  groups: ['groups'] as const,
 }
 
 /** Shelf, book and stats queries see library changes made outside React Query (imports, sync). */
@@ -24,6 +25,7 @@ export function refreshLibrary(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: keys.stats })
   void qc.invalidateQueries({ queryKey: ['annotations'] })
   void qc.invalidateQueries({ queryKey: ['ideas'] })
+  void qc.invalidateQueries({ queryKey: keys.groups })
 }
 
 export function useBooks() {
@@ -149,4 +151,43 @@ export function useDeleteBook() {
 
 export function useReadingStats() {
   return useQuery({ queryKey: keys.stats, queryFn: async () => lib().readingStats(), staleTime: 0 })
+}
+
+/** 书架分组: the groups in order, with their books on this phone. */
+export function useGroups() {
+  return useQuery({
+    queryKey: keys.groups,
+    queryFn: async (): Promise<ShelfGroup[]> => lib().groups(),
+    staleTime: 0,
+  })
+}
+
+export type GroupAction =
+  | { op: 'create'; name: string }
+  | { op: 'rename'; id: string; name: string }
+  | { op: 'move'; id: string; dir: -1 | 1 }
+  | { op: 'delete'; id: string }
+  | { op: 'member'; id: string; bookId: string; in: boolean }
+
+/** Creates, renames, moves or deletes a group, or puts a book in / takes it out. */
+export function useGroupAction() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (a: GroupAction) => {
+      const l = lib()
+      switch (a.op) {
+        case 'create':
+          return l.createGroup(a.name)
+        case 'rename':
+          return l.renameGroup(a.id, a.name)
+        case 'move':
+          return l.moveGroup(a.id, a.dir)
+        case 'delete':
+          return l.deleteGroup(a.id)
+        case 'member':
+          return l.setMember(a.id, a.bookId, a.in)
+      }
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.groups }),
+  })
 }
