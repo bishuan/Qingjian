@@ -101,6 +101,7 @@ function Screens({ p }: { p: Palette }) {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="read/[id]" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="comic/[id]" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="idea/[id]" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="sync/index" options={{ ...header, title: t('mobile.sync') }} />
       <Stack.Screen name="sync/server" options={{ ...header, title: t('mobile.serverTitle') }} />
       <Stack.Screen name="sync/login" options={{ ...header, title: t('auth.login') }} />

@@ -1,5 +1,5 @@
 import type { Annotation, HighlightColor, Idea } from '@qingjian/api'
-import { HIGHLIGHT_COLORS, sourceLabel } from '@qingjian/core'
+import { HIGHLIGHT_COLORS, IDEA_CARD_LINES, sourceLabel } from '@qingjian/core'
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -104,13 +104,19 @@ function AiBadge() {
   )
 }
 
-/** An idea card (F-ID-01): text or sticky yellow, with its source (F-ID-03). */
+/**
+ * An idea card (F-ID-01): text or sticky yellow, cut off after
+ * IDEA_CARD_LINES lines, with its source (F-ID-03). Tapping it opens the
+ * idea's page.
+ */
 export function IdeaCard({
   idea,
+  onPress,
   onSource,
   onLongPress,
 }: {
   idea: Idea
+  onPress?: () => void
   onSource?: () => void
   onLongPress?: () => void
 }) {
@@ -120,10 +126,22 @@ export function IdeaCard({
   return (
     <Pressable
       testID="idea-card"
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityHint={onPress ? t('ideas.open') : undefined}
+      onPress={onPress}
       onLongPress={onLongPress}
-      style={[styles.card, { backgroundColor: sticky ? p.sticky : p.surface, gap: 10 }]}
+      style={({ pressed }) => [
+        styles.card,
+        { backgroundColor: sticky ? p.sticky : p.surface, gap: 10, opacity: pressed && onPress ? 0.85 : 1 },
+      ]}
     >
-      <Text style={[type.callout, { color: p.text1 }]}>{idea.body}</Text>
+      <Text
+        testID="idea-card-body"
+        style={[type.callout, { color: p.text1 }]}
+        numberOfLines={IDEA_CARD_LINES}
+      >
+        {idea.body}
+      </Text>
       {idea.bookTitle ? (
         <Pressable
           testID="idea-source"

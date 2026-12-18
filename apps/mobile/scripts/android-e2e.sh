@@ -7,12 +7,15 @@
 #                                empty shelf, import offers the system picker,
 #                                sync is optional in Settings
 #   2. (adb) the fixture books are pushed into the App's private import inbox
-#   3. airplane mode, five flows on the same install, each starting from the
+#   3. airplane mode, six flows on the same install, each starting from the
 #      shelf so a failure in one still lets the others report:
 #      maestro/walkthrough.yaml  on-device import (CBR / CB7 repacked, a Word
 #                                document refused), the shelf
 #      maestro/reader.yaml       novel reader, resume, highlight + note + idea,
 #                                notes and ideas tabs
+#      maestro/ideas.yaml        灵感: tap a card → its page (预览) → 编辑 →
+#                                保存 (back asks first) → the list changed →
+#                                long press 编辑 → 便签 → 删除
 #      maestro/formats.yaml      TXT, PDF, comics, details and delete
 #      maestro/relaunch.yaml     kill and relaunch keeps everything; settings
 #      maestro/listen.yaml       听书 from the shelf: player, highlight in the
@@ -268,6 +271,7 @@ run_flow first-run
 push_inbox
 run_flow walkthrough
 run_flow reader
+run_flow ideas
 run_flow formats
 run_flow relaunch
 run_flow listen

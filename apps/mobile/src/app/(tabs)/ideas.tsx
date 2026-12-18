@@ -1,5 +1,5 @@
 import type { Idea } from '@qingjian/api'
-import { cardHeight, masonry } from '@qingjian/core'
+import { cardHeight, IDEA_CARD_LINES, masonry } from '@qingjian/core'
 import { router } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -24,7 +24,7 @@ export default function IdeasScreen() {
   const [adding, setAdding] = useState(false)
   const ideas = useMemo(() => data?.ideas ?? [], [data])
   const columns = useMemo(
-    () => masonry(ideas, 2, (i) => cardHeight(i.body, 10, i.bookTitle ? 4 : 3)),
+    () => masonry(ideas, 2, (i) => cardHeight(i.body, 10, i.bookTitle ? 4 : 3, IDEA_CARD_LINES)),
     [ideas],
   )
 
@@ -36,15 +36,23 @@ export default function IdeasScreen() {
       Alert.alert(t('mobile.exportMarkdown'), e instanceof Error ? e.message : t('errors.unknown'))
     }
   }
+  const open = (i: Idea, edit = false) =>
+    router.push({ pathname: '/idea/[id]', params: edit ? { id: i.id, edit: '1' } : { id: i.id } })
+  // Android shows at most three buttons: 编辑 / 便签 / 删除 (a tap outside cancels).
   const actions = (i: Idea) =>
-    Alert.alert(t('ideas.title'), i.body.slice(0, 80), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('ideas.sticky'),
-        onPress: () => update.mutate({ id: i.id, kind: i.kind === 'sticky' ? 'text' : 'sticky' }),
-      },
-      { text: t('notes.delete'), style: 'destructive', onPress: () => del.mutate(i.id) },
-    ])
+    Alert.alert(
+      t('ideas.title'),
+      i.body.slice(0, 80),
+      [
+        { text: t('ideas.editAction'), onPress: () => open(i, true) },
+        {
+          text: t('ideas.sticky'),
+          onPress: () => update.mutate({ id: i.id, kind: i.kind === 'sticky' ? 'text' : 'sticky' }),
+        },
+        { text: t('notes.delete'), style: 'destructive', onPress: () => del.mutate(i.id) },
+      ],
+      { cancelable: true },
+    )
 
   return (
     <View style={{ flex: 1 }}>
@@ -80,6 +88,7 @@ export default function IdeasScreen() {
                   <IdeaCard
                     key={idea.id}
                     idea={idea}
+                    onPress={() => open(idea)}
                     onLongPress={() => actions(idea)}
                     onSource={
                       idea.bookId && idea.locator

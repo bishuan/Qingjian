@@ -176,6 +176,13 @@
   position: relative;
   width: 420px;
 }
+.ideaDialog {
+  position: relative;
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: 80vh;
+  overflow: auto;
+}
 
 /* ---------- 灵感 ---------- */
 .scroll {

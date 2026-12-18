@@ -1,17 +1,26 @@
 import type { Idea } from '@qingjian/api'
+import { IDEA_CARD_LINES } from '@qingjian/core'
 import { useTranslation } from 'react-i18next'
 import { timeLabel } from '../../lib/notes'
 import { Icon } from '../Icon'
 import s from './notes.module.css'
 
-/** An idea card (F-ID-01): text or the yellow sticky variant, with its source link (F-ID-03). */
+/**
+ * An idea card (F-ID-01): text or the yellow sticky variant, cut off after
+ * IDEA_CARD_LINES lines, with its source link (F-ID-03). Clicking it opens
+ * the idea (onOpen); 编辑 opens it editing.
+ */
 export function IdeaCard({
   idea,
+  onOpen,
+  onEdit,
   onSource,
   onToggleSticky,
   onDelete,
 }: {
   idea: Idea
+  onOpen?: () => void
+  onEdit?: () => void
   onSource?: () => void
   onToggleSticky?: () => void
   onDelete?: () => void
@@ -23,7 +32,29 @@ export function IdeaCard({
       data-testid="idea-card"
       data-id={idea.id}
     >
-      <p className={s.ideaText}>{idea.body}</p>
+      <div
+        className={s.cardMain}
+        role={onOpen ? 'button' : undefined}
+        tabIndex={onOpen ? 0 : undefined}
+        onClick={onOpen}
+        onKeyDown={(e) => {
+          if (onOpen && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault()
+            onOpen()
+          }
+        }}
+        title={onOpen ? t('ideas.open') : undefined}
+        aria-label={onOpen ? t('ideas.open') : undefined}
+      >
+        {/* Cut off only where the card opens the whole idea. */}
+        <p
+          className={`${s.ideaText} ${onOpen ? s.clamp : ''}`}
+          style={onOpen ? { WebkitLineClamp: IDEA_CARD_LINES } : undefined}
+          data-testid="idea-card-body"
+        >
+          {idea.body}
+        </p>
+      </div>
       {idea.bookTitle ? (
         <button
           className={s.from}
@@ -42,6 +73,17 @@ export function IdeaCard({
       <div className={s.ideaFoot}>
         <time>{timeLabel(idea.createdAt, t)}</time>
         <span className={s.grow} />
+        {onEdit ? (
+          <button
+            className={`icon-btn ${s.act}`}
+            onClick={onEdit}
+            aria-label={t('ideas.editAction')}
+            title={t('ideas.editAction')}
+            data-testid="idea-card-edit"
+          >
+            <Icon name="note" size={16} />
+          </button>
+        ) : null}
         {onToggleSticky ? (
           <button
             className={`icon-btn ${s.act} ${idea.kind === 'sticky' ? 'on' : ''}`}

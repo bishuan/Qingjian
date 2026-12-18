@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   badgeOf,
   coverColors,
+  dateTime,
   greetingKey,
   localDay,
   matchFilter,
@@ -58,6 +59,8 @@ describe('format helpers', () => {
       day: 9,
     })
     expect(localDay(new Date(2026, 0, 2))).toBe('2026-01-02')
+    expect(dateTime(new Date(2026, 11, 8, 9, 5).getTime())).toBe('2026-12-08 09:05')
+    expect(dateTime(0)).toBe('')
   })
   it('derives badges and stable cover colours', () => {
     expect(badgeOf(book({ type: 'pro' }))?.text).toBe('专业')

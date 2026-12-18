@@ -1,4 +1,4 @@
-import type { Annotation, HighlightColor } from '@qingjian/api'
+import type { Annotation, HighlightColor, Idea } from '@qingjian/api'
 
 /** 笔记 filters (F-NT-03): 全部 / 划线 / 想法 / AI 讲解. */
 export type NoteFilter = 'all' | 'highlight' | 'note' | 'ai'
@@ -80,9 +80,55 @@ export function masonry<T>(items: T[], columns: number, height: (item: T) => num
   return cols
 }
 
-/** Rough height of a text card: lines of `perLine` characters plus a fixed part. */
-export const cardHeight = (text: string, perLine: number, extra = 0): number =>
-  extra + text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / perLine)), 0)
+/**
+ * Rough height of a text card: lines of `perLine` characters (at most
+ * `maxLines`, for a card that cuts its text off) plus a fixed part.
+ */
+export const cardHeight = (text: string, perLine: number, extra = 0, maxLines = Infinity): number =>
+  extra +
+  Math.min(
+    maxLines,
+    text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / perLine)), 0),
+  )
+
+/** Lines of an idea an idea card shows; the idea's page shows all of it. */
+export const IDEA_CARD_LINES = 6
+
+/** The state of an idea being edited: what would be saved, whether it changed, whether it may be saved. */
+export interface IdeaDraft {
+  /** The text that would be saved (trimmed). */
+  body: string
+  /** It differs from the saved text, so leaving asks first. */
+  dirty: boolean
+  /** An empty idea is never saved. */
+  canSave: boolean
+}
+
+export function ideaDraft(saved: string, draft: string): IdeaDraft {
+  const body = draft.trim()
+  return { body, dirty: body !== saved.trim(), canSave: body.length > 0 }
+}
+
+/**
+ * An idea as plain text for 分享 / 复制: the idea, then the passage it came
+ * from and its source.
+ */
+export function ideaText(
+  idea: Pick<Idea, 'body' | 'quote' | 'bookTitle' | 'chapter'>,
+  lang: 'zh-CN' | 'en' = 'zh-CN',
+): string {
+  const en = lang === 'en'
+  const parts = [idea.body.trim()]
+  const quote = idea.quote?.trim()
+  if (quote) parts.push(en ? `“${quote}”` : `「${quote}」`)
+  const title = idea.bookTitle?.trim()
+  if (title) {
+    const chapter = idea.chapter?.trim()
+    const book = en ? title : `《${title}》`
+    parts.push(`${en ? '— ' : '——'}${book}${chapter ? ` · ${chapter}` : ''}`)
+  }
+  return parts.join('\n\n')
+}
 
 /**
  * A client-generated UUIDv7 (time-ordered), so notes and ideas taken offline

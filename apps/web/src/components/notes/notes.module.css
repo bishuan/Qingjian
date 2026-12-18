@@ -139,6 +139,14 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.idea .cardMain[role='button']:hover .ideaText {
+  color: var(--primary-text);
+}
 .from {
   display: inline-flex;
   align-items: flex-start;
@@ -375,4 +383,61 @@
   box-shadow:
     0 0 0 2px var(--glass-dark-solid),
     0 0 0 4px var(--sw);
+}
+
+/* ---------- an idea opened from its card ---------- */
+.ideaDetail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ideaFull {
+  max-height: 46vh;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  box-shadow: var(--sh-card);
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+  outline-offset: 3px;
+}
+.ideaArea {
+  min-height: 200px;
+  max-height: 50vh;
+  font-size: 15px;
+  line-height: 24px;
+}
+.ideaQuote {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ideaQuote figcaption,
+.ideaTimes {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+.ideaQuote .quote {
+  max-height: 160px;
+  overflow: auto;
+}
+.ideaTimes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.ideaActs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 -8px -6px;
+}
+.ideaActs :global(.on) {
+  color: var(--primary-text);
 }

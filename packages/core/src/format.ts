@@ -69,6 +69,14 @@ export function relativeTime(ms: number, now = Date.now()): string {
   }
 }
 
+/** Local date and time "YYYY-MM-DD HH:mm" (an idea's 创建于 / 修改于). */
+export function dateTime(ms: number): string {
+  if (!ms) return ''
+  const d = new Date(ms)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
 /** Local calendar date YYYY-MM-DD (reading stats are per local day). */
 export function localDay(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

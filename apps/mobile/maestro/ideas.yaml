@@ -1,0 +1,156 @@
+# Android E2E, part 3 — airplane mode: 灵感 cards open the idea's page.
+# New idea → tap its card → the page shows it (预览) → 编辑, change the text,
+# back asks 放弃修改？ (继续编辑) → 保存 → the card in the list changed → long
+# press offers 编辑 (opens the page editing; 取消 leaves it as it was) → 便签
+# → 删除 (confirmed) → back on the list without it.
+# Typed text is digits only (see reader.yaml on the IME). The idea written in
+# reader.yaml (20261210) is left alone: the sync flow checks it reaches the
+# server.
+appId: io.github.bishuan.qingjian
+env:
+  FIRST: "31415"
+  EDITED: "27182"
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: tab-ideas
+    timeout: 30000
+- tapOn:
+    id: tab-ideas
+- extendedWaitUntil:
+    visible:
+      id: ideas-add
+    timeout: 10000
+- tapOn:
+    id: ideas-add
+- extendedWaitUntil:
+    visible:
+      id: idea-input
+    timeout: 10000
+- tapOn:
+    id: idea-input
+- inputText: ${FIRST}
+- hideKeyboard
+- tapOn:
+    id: idea-save
+- extendedWaitUntil:
+    notVisible:
+      id: idea-sheet
+    timeout: 10000
+# Tapping the card opens the idea's page, in 预览.
+- extendedWaitUntil:
+    visible:
+      text: ${FIRST}
+    timeout: 10000
+- tapOn:
+    text: ${FIRST}
+- extendedWaitUntil:
+    visible:
+      id: idea-page
+    timeout: 10000
+- assertVisible:
+    id: idea-body
+    text: ${FIRST}
+- assertVisible:
+    id: idea-created
+- assertVisible:
+    id: idea-delete
+- takeScreenshot: 90-idea-preview
+# 编辑: the text in a multi-line field; change it.
+- tapOn:
+    id: idea-edit
+- extendedWaitUntil:
+    visible:
+      id: idea-edit-input
+    timeout: 10000
+- tapOn:
+    id: idea-edit-input
+- eraseText: 12
+- inputText: ${EDITED}
+- hideKeyboard
+- takeScreenshot: 91-idea-edit
+# Back with unsaved changes asks first; 继续编辑 (the negative button) keeps the draft.
+- pressKey: back
+- extendedWaitUntil:
+    visible:
+      text: 放弃修改？
+    timeout: 10000
+- takeScreenshot: 92-idea-discard-confirm
+- tapOn:
+    id: android:id/button2
+- extendedWaitUntil:
+    visible:
+      id: idea-edit-input
+      text: ${EDITED}
+    timeout: 10000
+- tapOn:
+    id: idea-edit-save
+- extendedWaitUntil:
+    visible:
+      id: idea-body
+      text: ${EDITED}
+    timeout: 10000
+- assertNotVisible:
+    id: idea-edit-input
+- takeScreenshot: 93-idea-saved
+# The list shows the edited idea.
+- tapOn:
+    id: idea-back
+- extendedWaitUntil:
+    visible:
+      id: ideas-list
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      text: ${EDITED}
+    timeout: 10000
+- assertNotVisible:
+    text: ${FIRST}
+- takeScreenshot: 94-ideas-edited
+# Long press keeps its menu, now with 编辑, which opens the page editing.
+- longPressOn:
+    text: ${EDITED}
+- extendedWaitUntil:
+    visible:
+      text: 编辑
+    timeout: 10000
+- takeScreenshot: 95-idea-menu
+- tapOn:
+    text: 编辑
+- extendedWaitUntil:
+    visible:
+      id: idea-edit-input
+    timeout: 10000
+# 取消 leaves the idea as it was.
+- tapOn:
+    id: idea-edit-cancel
+- extendedWaitUntil:
+    visible:
+      id: idea-body
+      text: ${EDITED}
+    timeout: 10000
+# 便签, then 删除 (confirmed: the positive button) goes back to the list.
+- tapOn:
+    id: idea-sticky
+- takeScreenshot: 96-idea-sticky
+- tapOn:
+    id: idea-delete
+- extendedWaitUntil:
+    visible:
+      id: android:id/button1
+    timeout: 10000
+- tapOn:
+    id: android:id/button1
+- extendedWaitUntil:
+    visible:
+      id: ideas-list
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible:
+      text: ${EDITED}
+    timeout: 10000
+- takeScreenshot: 97-idea-deleted
+- tapOn:
+    id: tab-shelf

@@ -320,6 +320,78 @@ with run(a) as r:
     md = open(dl.value.path(), encoding='utf-8').read()
     assert md.startswith('# 青简灵感') and '鲁迅写景，是为了写人。' in md and '来自《呐喊（选）》' in md, md
 
+    # A card opens the whole idea over the list (预览): text, passage, source,
+    # time; the browser's back closes it.
+    book_card = grid.get_by_test_id('idea-card').filter(has_text='鲁迅写景')
+    book_card.get_by_test_id('idea-card-body').click()
+    detail = page.get_by_test_id('idea-detail')
+    expect(detail).to_be_visible()
+    expect(page).to_have_url(re.compile(r'/ideas\?idea='))
+    expect(detail.get_by_test_id('idea-detail-body')).to_have_text('鲁迅写景，是为了写人。')
+    expect(detail.get_by_test_id('idea-detail-quote')).to_have_text(third['text'])
+    expect(detail.get_by_test_id('idea-detail-source')).to_contain_text('来自《呐喊（选）》')
+    expect(detail.get_by_test_id('idea-detail-created')).to_contain_text('创建于')
+    shoot(r, 'idea-detail', prepare=lambda: expect(detail).to_be_visible())
+    page.go_back()
+    expect(detail).to_be_hidden()
+
+    # 编辑 → an empty idea cannot be saved → closing with unsaved changes asks
+    # first (取消 keeps the draft) → 保存 (PATCH) → the card shows the new
+    # text, cut off after six lines.
+    first = '读书笔记可以按「概念—例子—疑问」三栏整理。'
+    edited = first + '\n' + '\n'.join(f'第{n}行：再补一句。' for n in range(1, 9))
+    card = grid.get_by_test_id('idea-card').filter(has_text='三栏整理')
+    card.get_by_test_id('idea-card-body').click()
+    expect(detail.get_by_test_id('idea-detail-body')).to_have_text(first)
+    detail.get_by_test_id('idea-edit').click()
+    body = detail.get_by_test_id('idea-edit-body')
+    expect(body).to_be_focused()
+    expect(body).to_have_value(first)
+    body.fill('   ')
+    expect(detail.get_by_test_id('idea-edit-save')).to_be_disabled()
+    body.fill(edited)
+    expect(detail.get_by_test_id('idea-edit-save')).to_be_enabled()
+    body.press('Escape')
+    discard = page.get_by_role('alertdialog', name='放弃修改？')
+    expect(discard).to_be_visible()
+    shoot(r, 'idea-discard', prepare=lambda: expect(discard).to_be_visible())
+    discard.get_by_role('button', name='取消').click()
+    expect(discard).to_be_hidden()
+    expect(body).to_have_value(edited)
+    with page.expect_response(
+        lambda x: '/api/ideas/' in x.url and x.request.method == 'PATCH'
+    ) as resp:
+        detail.get_by_test_id('idea-edit-save').click()
+    saved = resp.value.json()
+    assert saved['body'] == edited and saved['updatedAt'] >= saved['createdAt'], saved
+    expect(detail.get_by_test_id('idea-edit-body')).to_have_count(0)
+    expect(detail.get_by_test_id('idea-detail-body')).to_have_text(edited)
+    detail.get_by_test_id('idea-close').click()
+    expect(detail).to_be_hidden()
+    edited_body = card.get_by_test_id('idea-card-body')
+    expect(edited_body).to_contain_text('第1行')
+    assert edited_body.evaluate('e => e.scrollHeight > e.clientHeight + 4'), 'the card is not cut off'
+    stored = page.evaluate(
+        "() => fetch('/api/ideas').then(r => r.json()).then(j => j.ideas.map(i => i.body))"
+    )
+    assert edited in stored, stored
+
+    # 编辑 on the card opens it editing; 取消 leaves it as it was. 删除 asks,
+    # then closes and the card is gone.
+    moon = grid.get_by_test_id('idea-card').filter(has_text='少年闰土的月亮')
+    moon.hover()
+    moon.get_by_test_id('idea-card-edit').click()
+    expect(detail.get_by_test_id('idea-edit-body')).to_be_focused()
+    detail.get_by_test_id('idea-edit-body').fill('改了又不要')
+    detail.get_by_test_id('idea-edit-cancel').click()
+    expect(detail.get_by_test_id('idea-detail-body')).to_have_text('少年闰土的月亮，和今天的月亮是同一个吗？')
+    detail.get_by_test_id('idea-detail-delete').click()
+    with page.expect_response(lambda x: '/api/ideas/' in x.url and x.request.method == 'DELETE'):
+        page.get_by_role('alertdialog', name='删除这条灵感？').get_by_test_id('confirm').click()
+    expect(detail).to_be_hidden()
+    expect(grid.get_by_test_id('idea-card')).to_have_count(3)
+    expect(grid.get_by_test_id('idea-card').filter(has_text='少年闰土的月亮')).to_have_count(0)
+
     # The source link jumps back into the book.
     grid.get_by_test_id('idea-source').click()
     page.wait_for_url(re.compile(r'.*/read/[^?]+$'))

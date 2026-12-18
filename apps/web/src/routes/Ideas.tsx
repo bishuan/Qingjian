@@ -1,17 +1,25 @@
 import type { Idea } from '@qingjian/api'
-import { cardHeight, masonry } from '@qingjian/core'
-import { useNavigate } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { cardHeight, IDEA_CARD_LINES, ideaText, masonry } from '@qingjian/core'
+import { getRouteApi, useBlocker, useNavigate } from '@tanstack/react-router'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Confirm } from '../components/Confirm'
 import { Icon } from '../components/Icon'
 import { IdeaCard } from '../components/notes/IdeaCard'
+import { IdeaDetail } from '../components/notes/IdeaDetail'
 import { errorMessage } from '../lib/api'
-import { downloadMarkdown, useDeleteIdea, useIdeas, useSaveIdea, useUpdateIdea } from '../lib/notes'
+import { copyText, downloadMarkdown, useDeleteIdea, useIdeas, useSaveIdea, useUpdateIdea } from '../lib/notes'
 import { useUI } from '../lib/store'
 import s from './Notes.module.css'
 
-/** 灵感 (PRD §4.7): a capture bar on top (Enter saves) and a three-column masonry of ideas. */
+const ideasApi = getRouteApi('/auth/shell/ideas')
+const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+
+/**
+ * 灵感 (PRD §4.7): a capture bar on top (Enter saves) and a three-column
+ * masonry of ideas. A card opens the idea over the list (?idea=<id>), to read
+ * it whole and edit it; leaving it with unsaved changes asks first.
+ */
 export function IdeasPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
@@ -26,6 +34,16 @@ export function IdeasPage() {
   const [q, setQ] = useState('')
   const [removing, setRemoving] = useState<Idea | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  const { idea: openId, edit: openEdit } = ideasApi.useSearch()
+  const [dirty, setDirty] = useState(false)
+  const onDirty = useCallback((d: boolean) => setDirty(d), [])
+  // Closing the idea, the browser's back, a link elsewhere or reloading the
+  // page with unsaved changes asks first.
+  const blocker = useBlocker({
+    shouldBlockFn: () => dirty,
+    enableBeforeUnload: () => dirty,
+    withResolver: true,
+  })
 
   // ⌘⇧N anywhere in the app lands here with the cursor in the capture bar.
   useEffect(() => input.current?.focus(), [focusTick])
@@ -40,7 +58,7 @@ export function IdeasPage() {
       : ideas
   }, [ideas, q])
   const columns = useMemo(
-    () => masonry(shown, 3, (i) => cardHeight(i.body, 18, i.bookTitle ? 4 : 3)),
+    () => masonry(shown, 3, (i) => cardHeight(i.body, 18, i.bookTitle ? 4 : 3, IDEA_CARD_LINES)),
     [shown],
   )
 
@@ -59,6 +77,27 @@ export function IdeasPage() {
     )
     setText('')
   }
+  const opened = openId ? ideas.find((i) => i.id === openId) : undefined
+  const open = (i: Idea, edit = false) =>
+    void navigate({ to: '/ideas', search: edit ? { idea: i.id, edit: 1 } : { idea: i.id } })
+  const close = () => void navigate({ to: '/ideas', search: {} })
+  const jump = (i: Idea) =>
+    i.bookId && i.locator
+      ? () =>
+          void navigate({ to: '/read/$bookId', params: { bookId: i.bookId! }, search: { at: i.locator! } })
+      : undefined
+  const toggleSticky = (i: Idea) => update.mutate({ id: i.id, kind: i.kind === 'sticky' ? 'text' : 'sticky' })
+  const lang = i18n.language === 'en' ? 'en' : 'zh-CN'
+  // A link to an idea that is gone (deleted on another device; one deleted
+  // here just closes).
+  const deleted = useRef<string | null>(null)
+  useEffect(() => {
+    if (openId && data && !opened) {
+      if (deleted.current !== openId) showToast(t('ideas.gone'))
+      void navigate({ to: '/ideas', search: {}, replace: true })
+    }
+  }, [openId, data, opened, navigate, showToast, t])
+
   const exportMd = () =>
     downloadMarkdown('ideas', { lang: i18n.language === 'en' ? 'en' : 'zh-CN' })
       .then(() => showToast(t('notes.exported')))
@@ -132,19 +171,10 @@ export function IdeasPage() {
                   <IdeaCard
                     key={idea.id}
                     idea={idea}
-                    onSource={
-                      idea.bookId && idea.locator
-                        ? () =>
-                            void navigate({
-                              to: '/read/$bookId',
-                              params: { bookId: idea.bookId! },
-                              search: { at: idea.locator! },
-                            })
-                        : undefined
-                    }
-                    onToggleSticky={() =>
-                      update.mutate({ id: idea.id, kind: idea.kind === 'sticky' ? 'text' : 'sticky' })
-                    }
+                    onOpen={() => open(idea)}
+                    onEdit={() => open(idea, true)}
+                    onSource={jump(idea)}
+                    onToggleSticky={() => toggleSticky(idea)}
                     onDelete={() => setRemoving(idea)}
                   />
                 ))}
@@ -153,6 +183,58 @@ export function IdeasPage() {
           </div>
         )}
       </div>
+      {opened ? (
+        <div className={s.mask} onMouseDown={(e) => e.target === e.currentTarget && close()}>
+          <div
+            className={`pop ${s.ideaDialog}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('ideas.title')}
+          >
+            <IdeaDetail
+              key={opened.id}
+              idea={opened}
+              startEditing={openEdit === 1}
+              saving={update.isPending}
+              onDirty={onDirty}
+              onClose={close}
+              onSave={(body) =>
+                update.mutateAsync({ id: opened.id, body }).then(
+                  () => showToast(t('ideas.updated')),
+                  (e: unknown) => {
+                    showToast(errorMessage(e))
+                    throw e
+                  },
+                )
+              }
+              onSource={jump(opened)}
+              onToggleSticky={() => toggleSticky(opened)}
+              onCopy={() => void copyText(ideaText(opened, lang)).then(() => showToast(t('ideas.copied')))}
+              onShare={
+                canShare
+                  ? () =>
+                      void navigator
+                        .share({ title: t('ideas.title'), text: ideaText(opened, lang) })
+                        .catch(() => undefined)
+                  : undefined
+              }
+              onDelete={() => setRemoving(opened)}
+            />
+          </div>
+        </div>
+      ) : null}
+      {blocker.status === 'blocked' ? (
+        <Confirm
+          title={t('ideas.discardTitle')}
+          body={t('ideas.discardBody')}
+          action={t('ideas.discard')}
+          onCancel={() => blocker.reset()}
+          onConfirm={() => {
+            setDirty(false)
+            blocker.proceed()
+          }}
+        />
+      ) : null}
       {removing ? (
         <Confirm
           title={t('ideas.deleteConfirm')}
@@ -161,6 +243,10 @@ export function IdeasPage() {
           onCancel={() => setRemoving(null)}
           onConfirm={() => {
             del.mutate(removing.id, { onSuccess: () => showToast(t('ideas.deleted')) })
+            if (removing.id === openId) {
+              deleted.current = removing.id
+              close()
+            }
             setRemoving(null)
           }}
         />

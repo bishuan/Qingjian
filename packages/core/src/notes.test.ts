@@ -4,6 +4,9 @@ import {
   cardHeight,
   groupByBook,
   groupByChapter,
+  IDEA_CARD_LINES,
+  ideaDraft,
+  ideaText,
   marksOf,
   masonry,
   matchNote,
@@ -83,5 +86,30 @@ describe('notes', () => {
         colors,
       ),
     ).toEqual([{ cfi: 'epubcfi(/6/2!/4/2,/1:0,/1:2)', color: '#2', note: true }])
+  })
+
+  it('caps a card at its visible lines', () => {
+    const long = Array.from({ length: 20 }, (_, i) => `第${i}行`).join('\n')
+    expect(cardHeight(long, 10, 3, IDEA_CARD_LINES)).toBe(3 + 6)
+    expect(cardHeight('短', 10, 3, IDEA_CARD_LINES)).toBe(4)
+    expect(cardHeight('一二三四五六七八九十'.repeat(10), 10, 0, 6)).toBe(6)
+  })
+  it('tells whether an idea draft changed and may be saved', () => {
+    expect(ideaDraft('旧的', '旧的')).toEqual({ body: '旧的', dirty: false, canSave: true })
+    expect(ideaDraft('旧的', '  旧的\n')).toEqual({ body: '旧的', dirty: false, canSave: true })
+    expect(ideaDraft('旧的', '新的\n第二行 ')).toEqual({ body: '新的\n第二行', dirty: true, canSave: true })
+    expect(ideaDraft('旧的', '  \n ')).toEqual({ body: '', dirty: true, canSave: false })
+    // No full-width conversion: what was typed is kept.
+    expect(ideaDraft('', 'a,b 1.5').body).toBe('a,b 1.5')
+  })
+  it('writes an idea as text to share', () => {
+    expect(ideaText({ body: ' 想法 ' })).toBe('想法')
+    expect(ideaText({ body: '想法', quote: '原文', bookTitle: '呐喊', chapter: '故乡' })).toBe(
+      '想法\n\n「原文」\n\n——《呐喊》 · 故乡',
+    )
+    expect(ideaText({ body: 'Idea', quote: 'Text', bookTitle: 'Alice' }, 'en')).toBe(
+      'Idea\n\n“Text”\n\n— Alice',
+    )
+    expect(ideaText({ body: '想法', quote: ' ', bookTitle: ' ', chapter: '章' })).toBe('想法')
   })
 })

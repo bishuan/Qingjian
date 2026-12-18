@@ -104,7 +104,16 @@ const shelfRoute = createRoute({
 })
 
 const notesRoute = createRoute({ getParentRoute: () => shellRoute, path: '/notes', component: NotesPage })
-const ideasRoute = createRoute({ getParentRoute: () => shellRoute, path: '/ideas', component: IdeasPage })
+const ideasRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/ideas',
+  // ?idea=<id>: that idea opened over the list; &edit=1 opens it editing.
+  validateSearch: (s: Record<string, unknown>): { idea?: string; edit?: 1 } =>
+    typeof s.idea === 'string' && s.idea
+      ? { idea: s.idea, ...(s.edit === 1 || s.edit === '1' || s.edit === true ? { edit: 1 as const } : {}) }
+      : {},
+  component: IdeasPage,
+})
 
 const TABS: SettingsTab[] = ['libraries', 'appearance', 'comic', 'ai', 'tts', 'sync', 'desktop', 'account']
 const settingsRoute = createRoute({
