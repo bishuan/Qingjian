@@ -18,17 +18,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
 import { Icon } from '../../components/Icon'
 import { useKeyboardHeight } from '../../lib/keyboard'
-import { useDeleteIdea, useIdeas, useUpdateIdea } from '../../lib/notes'
+import { useDeleteIdea, useIdeas, useSaveIdea, useUpdateIdea } from '../../lib/notes'
 import { passageHref } from '../../lib/passages'
 import { radius, type, usePalette } from '../../theme'
 
 const toast = (msg: string) => ToastAndroid.show(msg, ToastAndroid.SHORT)
 
 /**
- * An idea's page (F-ID-01): the whole idea, the passage it came from and its
- * source (tap to jump back into the book), when it was written and edited;
- * 编辑 (or tapping the text) edits it in place. 便签 / 复制 / 分享 / 删除 sit
- * at the bottom. Leaving with unsaved changes asks first.
+ * An idea as a sheet of note paper (F-ID-01). /idea/new is a blank sheet to
+ * write on (保存 files it; the palette picks plain or sticky paper). An idea
+ * opens to read whole: the passage it came from and its source (tap to jump
+ * back into the book), when it was written and edited; 编辑 (or tapping the
+ * text) writes on the same sheet. 便签 / 复制 / 分享 / 删除 sit at the bottom.
+ * Leaving with unsaved writing asks first.
  */
 export default function IdeaScreen() {
   const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>()
@@ -38,24 +40,31 @@ export default function IdeaScreen() {
   const keyboard = useKeyboardHeight()
   const { data, isLoading } = useIdeas()
   const update = useUpdateIdea()
+  const create = useSaveIdea()
   const del = useDeleteIdea()
-  const idea = data?.ideas.find((x) => x.id === id)
-  const [editing, setEditing] = useState(edit === '1')
+  const fresh = id === 'new'
+  const idea = fresh ? undefined : data?.ideas.find((x) => x.id === id)
+  const [editing, setEditing] = useState(edit === '1' || fresh)
+  // A new sheet picks its paper; a saved idea switches with 便签.
+  const [paper, setPaper] = useState<'text' | 'sticky'>('text')
+  // Set once a new idea is saved: the sheet then closes without asking.
+  const [filed, setFiled] = useState(false)
   const [draft, setDraft] = useState('')
   // Which idea the draft was started from: it starts from the saved text each
   // time editing starts (once the idea is loaded).
   const [draftFor, setDraftFor] = useState<string | null>(null)
   const input = useRef<ComponentRef<typeof TextInput>>(null)
-  const ready = editing && !!idea && draftFor === idea.id
+  const ready = fresh ? editing : editing && !!idea && draftFor === idea.id
   const state = ideaDraft(idea?.body ?? '', draft)
-  const dirty = ready && state.dirty
+  const dirty = !filed && ready && (fresh ? !!state.body : state.dirty)
   useEffect(() => {
+    if (fresh) return
     if (!editing) setDraftFor(null)
     else if (idea && draftFor !== idea.id) {
       setDraftFor(idea.id)
       setDraft(idea.body)
     }
-  }, [editing, idea, draftFor])
+  }, [editing, idea, draftFor, fresh])
   // autoFocus alone loses the race with the screen's slide-in on some devices.
   useEffect(() => {
     if (!editing) return
@@ -87,7 +96,24 @@ export default function IdeaScreen() {
   }, [leave, dirty])
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/ideas'))
+  useEffect(() => {
+    if (filed) back()
+  }, [filed])
   const save = () => {
+    if (fresh) {
+      if (!state.canSave) return toast(t('ideas.emptyBody'))
+      create.mutate(
+        { body: state.body, kind: paper },
+        {
+          onSuccess: () => {
+            toast(t('ideas.saved'))
+            setFiled(true)
+          },
+          onError: () => toast(t('notes.saveFailed')),
+        },
+      )
+      return
+    }
     if (!idea || !ready) return
     if (!state.canSave) {
       toast(t('ideas.emptyBody'))
@@ -132,7 +158,7 @@ export default function IdeaScreen() {
   }
   const copy = () => void Clipboard.setStringAsync(text()).then(() => toast(t('ideas.copied')))
 
-  const sticky = idea?.kind === 'sticky'
+  const sticky = fresh ? paper === 'sticky' : idea?.kind === 'sticky'
   const source = idea?.bookId && idea.locator ? passageHref(idea.bookId, idea.locator) : null
   const edited = idea && idea.updatedAt - idea.createdAt > 60_000
 
@@ -144,7 +170,7 @@ export default function IdeaScreen() {
           <Pressable
             testID="idea-edit-cancel"
             accessibilityRole="button"
-            onPress={() => setEditing(false)}
+            onPress={() => (fresh ? back() : setEditing(false))}
             style={styles.textBtn}
             hitSlop={8}
           >
@@ -163,15 +189,28 @@ export default function IdeaScreen() {
           </Pressable>
         )}
         <Text style={[type.body, styles.barTitle, { color: p.text1, fontWeight: '600' }]} numberOfLines={1}>
-          {editing ? t('ideas.edit') : t('ideas.title')}
+          {fresh ? t('ideas.newTitle') : editing ? t('ideas.edit') : t('ideas.title')}
         </Text>
-        {idea ? (
+        {fresh ? (
+          <Pressable
+            testID="idea-paper"
+            accessibilityRole="button"
+            accessibilityLabel={t('ideas.sticky')}
+            accessibilityState={{ selected: sticky }}
+            onPress={() => setPaper(sticky ? 'text' : 'sticky')}
+            style={styles.iconBtn}
+            hitSlop={6}
+          >
+            <Icon name="palette" size={22} color={sticky ? p.primaryText : p.text2} />
+          </Pressable>
+        ) : null}
+        {idea || fresh ? (
           editing ? (
             <Pressable
               testID="idea-edit-save"
               accessibilityRole="button"
               accessibilityState={{ disabled: !ready || !state.canSave }}
-              disabled={!ready || !state.canSave || update.isPending}
+              disabled={!ready || !state.canSave || update.isPending || create.isPending}
               onPress={save}
               style={[
                 styles.primary,
@@ -197,7 +236,7 @@ export default function IdeaScreen() {
         )}
       </View>
 
-      {idea ? (
+      {idea || fresh ? (
         <>
           <ScrollView
             testID="idea-scroll"
@@ -209,31 +248,34 @@ export default function IdeaScreen() {
               gap: 16,
             }}
           >
-            <View style={[styles.card, { backgroundColor: sticky ? p.sticky : p.surface }]}>
+            <View
+              style={[styles.card, { backgroundColor: sticky ? p.sticky : p.surface }]}
+              testID="idea-sheet-paper"
+            >
               {editing ? (
                 <TextInput
                   ref={input}
                   testID="idea-edit-input"
                   value={draft}
                   onChangeText={setDraft}
-                  placeholder={t('ideas.placeholderShort')}
+                  placeholder={t('ideas.write')}
                   placeholderTextColor={p.text3}
                   multiline
                   maxLength={4000}
-                  style={[type.body, styles.input, { color: p.text1 }]}
+                  style={[styles.paperText, styles.input, { color: p.text1 }]}
                 />
               ) : (
                 <Text
                   testID="idea-body"
                   selectable
                   onPress={() => setEditing(true)}
-                  style={[type.body, { color: p.text1 }]}
+                  style={[styles.paperText, { color: p.text1 }]}
                 >
-                  {idea.body}
+                  {idea?.body}
                 </Text>
               )}
             </View>
-            {idea.quote ? (
+            {idea?.quote ? (
               <View style={{ gap: 6 }}>
                 <Text style={[type.caption, { color: p.text3 }]}>{t('ideas.quote')}</Text>
                 <Text
@@ -245,7 +287,7 @@ export default function IdeaScreen() {
                 </Text>
               </View>
             ) : null}
-            {idea.bookTitle ? (
+            {idea?.bookTitle ? (
               <Pressable
                 testID="idea-detail-source"
                 accessibilityRole="link"
@@ -261,18 +303,20 @@ export default function IdeaScreen() {
                 </Text>
               </Pressable>
             ) : null}
-            <View style={{ gap: 2 }}>
-              <Text testID="idea-created" style={[type.caption, { color: p.text3 }]}>
-                {t('ideas.created', { time: dateTime(idea.createdAt) })}
-              </Text>
-              {edited ? (
-                <Text testID="idea-modified" style={[type.caption, { color: p.text3 }]}>
-                  {t('ideas.modified', { time: dateTime(idea.updatedAt) })}
+            {idea ? (
+              <View style={{ gap: 2 }}>
+                <Text testID="idea-created" style={[type.caption, { color: p.text3 }]}>
+                  {t('ideas.created', { time: dateTime(idea.createdAt) })}
                 </Text>
-              ) : null}
-            </View>
+                {edited ? (
+                  <Text testID="idea-modified" style={[type.caption, { color: p.text3 }]}>
+                    {t('ideas.modified', { time: dateTime(idea.updatedAt) })}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
           </ScrollView>
-          {editing ? null : (
+          {editing || !idea ? null : (
             <View
               style={[
                 styles.actions,
@@ -345,14 +389,16 @@ const styles = StyleSheet.create({
   primary: { minHeight: 36, borderRadius: radius.s, paddingHorizontal: 16, justifyContent: 'center' },
   card: {
     borderRadius: radius.m,
-    padding: 16,
+    padding: 20,
     shadowColor: '#000',
     shadowOpacity: 0.06,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 1,
   },
-  input: { minHeight: 160, padding: 0, textAlignVertical: 'top' },
+  // A sheet of paper: tall enough to write on, the text a little larger.
+  input: { minHeight: 360, padding: 0, textAlignVertical: 'top' },
+  paperText: { fontSize: 17, lineHeight: 30, minHeight: 240 },
   quote: { borderLeftWidth: 3, paddingLeft: 12, fontFamily: 'serif', fontSize: 15, lineHeight: 24 },
   src: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   actions: {

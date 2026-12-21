@@ -1,5 +1,5 @@
-# Android E2E, part 3 — airplane mode: 灵感 cards open the idea's page.
-# New idea → tap its card → the page shows it (预览) → 编辑, change the text,
+# Android E2E, part 3 — airplane mode: 灵感 as sheets of note paper.
+# "+" opens a blank sheet (/idea/new) → write → 保存 → tap its card → the page shows it (预览) → 编辑, change the text,
 # back asks 放弃修改？ (继续编辑) → 保存 → the card in the list changed → long
 # press offers 编辑 (opens the page editing; 取消 leaves it as it was) → 便签
 # → 删除 (confirmed) → back on the list without it.
@@ -27,17 +27,20 @@ env:
     id: ideas-add
 - extendedWaitUntil:
     visible:
-      id: idea-input
+      id: idea-edit-input
     timeout: 10000
+- assertVisible:
+    id: idea-paper
 - tapOn:
-    id: idea-input
+    id: idea-edit-input
 - inputText: ${FIRST}
 - hideKeyboard
+- takeScreenshot: 89-idea-new
 - tapOn:
-    id: idea-save
+    id: idea-edit-save
 - extendedWaitUntil:
-    notVisible:
-      id: idea-sheet
+    visible:
+      id: ideas-add
     timeout: 10000
 # Tapping the card opens the idea's page, in 预览.
 - extendedWaitUntil:

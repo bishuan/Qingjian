@@ -652,6 +652,11 @@ export const zhCN = {
     copy: '复制',
     copied: '已复制',
     gone: '这条灵感已不在了',
+    new: '新建',
+    newTitle: '新灵感',
+    write: '写点什么……',
+    saveHint: '回车换行，⌘ / Ctrl + 回车保存',
+    paper: '便签纸',
   },
   ai: {
     title: 'AI 助读',
