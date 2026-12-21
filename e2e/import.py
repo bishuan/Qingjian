@@ -4,7 +4,8 @@
   create admin → drop an EPUB and a CBZ on the shelf (overlay, progress, new
   books highlighted) → drop the same EPUB again (already exists) → drop an
   .exe renamed to .epub (rejected) → cancel one upload → reload mid-upload and
-  after finishing (the panel survives) → add a library with the directory browser.
+  after finishing (the panel survives) → add a library with the directory browser
+  → 系列导入 (a series with a middle level, one tile on the shelf).
 
 Usage: python3 e2e/import.py [--base URL] [--out DIR] [--scale 2] [--prefix m1-] [--trace]
 
@@ -61,8 +62,19 @@ def drag(page, files):
     page.evaluate(DRAG_JS, [files, 'enter'])
 
 
-def drop(page, files):
+def drop(page, files, series=None, volume=''):
+    """Drops files and answers 是否是系列书籍？: 否, or 是 into `series` / `volume`."""
     page.evaluate(DRAG_JS, [files, 'drop'])
+    prompt = page.get_by_test_id('series-prompt')
+    expect(prompt).to_be_visible()
+    if not series:
+        prompt.get_by_test_id('series-no').click()
+    else:
+        prompt.get_by_test_id('series-yes').click()
+        prompt.get_by_test_id('series-name').fill(series)
+        prompt.get_by_test_id('series-volume').fill(volume)
+        prompt.get_by_test_id('series-import').click()
+    expect(prompt).to_be_hidden()
 
 
 def throttle(cdp, bytes_per_sec):
@@ -228,5 +240,35 @@ with run(a) as r:
     expect(page.get_by_test_id('book')).to_have_count(5, timeout=15000)  # 3 uploads + 2 new (呐喊, 狐灯 & 星海 deduplicated)
     covers_loaded(page)
     shot(page, '11-shelf-after-library')
+
+    # 8. 系列导入: 是 → series 青鸾殇, middle level 秦璐 (two books, sent out of
+    #    order) and one more right in the series → one series tile on the shelf;
+    #    inside, the books listed by middle level in 自然排序.
+    def txt(name, body):
+        return payload(name, body.encode(), 'text/plain')
+    drop(page, [txt('秦璐 第10话.txt', '第十话\n\n秦璐的第十话。'), txt('秦璐 第2话.txt', '第二话\n\n秦璐的第二话。')],
+         series='青鸾殇', volume='秦璐')
+    items = page.get_by_test_id('upload-item')
+    expect(items.nth(-1)).to_have_attribute('data-state', 'created', timeout=30000)
+    expect(items.nth(-2)).to_have_attribute('data-state', 'created', timeout=30000)
+    drop(page, [txt('序章.txt', '序章\n\n青鸾殇的序章。')], series='青鸾殇')
+    expect(items.nth(-1)).to_have_attribute('data-state', 'created', timeout=30000)
+    tile = page.get_by_test_id('series').filter(has_text='青鸾殇')
+    expect(tile).to_be_visible(timeout=10000)
+    expect(tile).to_contain_text('3 本')
+    expect(page.get_by_test_id('book')).to_have_count(5)  # the series books share one tile
+    shot(page, '12-series-tile')
+    tile.click()
+    expect(page.get_by_test_id('series-title')).to_have_text('青鸾殇')
+    sections = page.get_by_test_id('series-section')
+    expect(sections).to_have_count(2)
+    expect(sections.nth(0)).to_have_attribute('data-volume', '')
+    expect(sections.nth(1)).to_have_attribute('data-volume', '秦璐')
+    expect(sections.nth(1).get_by_test_id('book')).to_have_count(2)
+    titles = sections.nth(1).locator('[data-testid=book] p').all_inner_texts()
+    assert titles == ['秦璐 第2话', '秦璐 第10话'], titles  # 自然排序
+    shot(page, '13-series-inside')
+    page.get_by_test_id('series-back').click()
+    expect(page.get_by_test_id('series')).to_have_count(1)
 
 report(r, allow=('status of 4',))  # 401 before setup, 4xx from the rejected upload

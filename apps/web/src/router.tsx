@@ -94,12 +94,14 @@ const shellRoute = createRoute({ getParentRoute: () => authRoute, id: 'shell', c
 const shelfRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/',
-  validateSearch: (s: Record<string, unknown>): { filter?: ShelfFilter; group?: string } =>
-    typeof s.group === 'string' && s.group
-      ? { group: s.group }
-      : FILTERS.includes(s.filter as ShelfFilter) && s.filter !== 'all'
-        ? { filter: s.filter as ShelfFilter }
-        : {},
+  validateSearch: (s: Record<string, unknown>): { filter?: ShelfFilter; group?: string; series?: string } =>
+    typeof s.series === 'string' && s.series
+      ? { series: s.series }
+      : typeof s.group === 'string' && s.group
+        ? { group: s.group }
+        : FILTERS.includes(s.filter as ShelfFilter) && s.filter !== 'all'
+          ? { filter: s.filter as ShelfFilter }
+          : {},
   component: ShelfPage,
 })
 

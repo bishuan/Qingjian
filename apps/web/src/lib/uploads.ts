@@ -47,6 +47,15 @@ export interface UploadItem {
   bookId?: string
   bookType?: string
   broken?: boolean
+  /** 系列导入: the series and middle level the book is filed under. */
+  series?: string
+  volume?: string
+}
+
+/** Where a batch of imports goes: a series (and its middle level), or nowhere (standalone). */
+export interface Placement {
+  series: string
+  volume: string
 }
 
 export interface UploadLimits {
@@ -131,7 +140,7 @@ interface Uploads {
   fresh: Record<string, number>
   panelOpen: boolean
   collapsed: boolean
-  add(files: File[], limits: UploadLimits): void
+  add(files: File[], limits: UploadLimits, place?: Placement): void
   cancel(id: string): void
   retry(id: string): void
   /** Restarts an interrupted upload with the file picked again. */
@@ -186,7 +195,10 @@ export const useUploads = create<Uploads>()(
         controllers.set(id, ctl)
         patch(id, { state: 'uploading', loaded: 0, error: undefined })
         try {
+          const it = get().items.find((i) => i.id === id)
           const res = await uploader(file, file.name, {
+            series: it?.series || undefined,
+            volume: it?.volume || undefined,
             signal: ctl.signal,
             onProgress: (loaded, total) => {
               // The body includes multipart framing; report against the file size.
@@ -218,13 +230,23 @@ export const useUploads = create<Uploads>()(
         fresh: {},
         panelOpen: false,
         collapsed: false,
-        add(list, limits) {
+        add(list, limits, place) {
           limitsRef = limits
+          const series = place?.series.trim() || undefined
+          const volume = (series && place?.volume.trim()) || undefined
           const added: UploadItem[] = list.map((f) => {
             const id = newId()
             const error = precheck(f, limits) ?? undefined
             if (!error) files.set(id, f)
-            return { id, name: f.name, size: f.size, loaded: 0, state: error ? 'failed' : 'queued', error }
+            return {
+              id,
+              name: f.name,
+              size: f.size,
+              loaded: 0,
+              state: error ? 'failed' : 'queued',
+              error,
+              ...(series ? { series, volume } : {}),
+            }
           })
           if (!added.length) return
           set((s) => ({ items: [...s.items, ...added], panelOpen: true, collapsed: false }))

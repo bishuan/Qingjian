@@ -171,9 +171,11 @@ try:
 
         # 2. Import: drop an EPUB on the window, pick a CBZ in the file dialog.
         page.evaluate(DROP_JS, [payload(EPUB, 'application/epub+zip')])
+        page.get_by_test_id('series-no').click()  # 是否是系列书籍？ 否：单本导入
         items = page.get_by_test_id('upload-item')
         expect(items.first).to_have_attribute('data-state', 'created', timeout=30000)
         page.get_by_test_id('import-input').first.set_input_files(CBZ)
+        page.get_by_test_id('series-no').click()
         expect(items).to_have_count(2)
         expect(items.nth(1)).to_have_attribute('data-state', 'created', timeout=30000)
         expect(page.get_by_test_id('book')).to_have_count(2)

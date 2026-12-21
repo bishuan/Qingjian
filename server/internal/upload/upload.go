@@ -76,7 +76,25 @@ func SanitizeFilename(name string) (string, error) {
 	if !Allowed(ext) {
 		return "", ErrUnsupportedType
 	}
-	stem := strings.TrimSuffix(name, filepath.Ext(name))
+	stem := cleanStem(strings.TrimSuffix(name, filepath.Ext(name)))
+	if stem == "" {
+		stem = "book"
+	}
+	return stem + ext, nil
+}
+
+// SanitizeFolderName makes a series or volume name typed by the user safe as
+// one folder name: no separators, control or reserved characters, no leading
+// or trailing dots, at most maxNameBytes. It returns "" when nothing usable is
+// left.
+func SanitizeFolderName(name string) string {
+	return cleanStem(strings.NewReplacer("/", "_", `\`, "_").Replace(name))
+}
+
+// cleanStem drops control and format characters, replaces characters Windows
+// forbids, folds whitespace, trims dots and spaces at either end, caps the
+// length and escapes reserved Windows device names.
+func cleanStem(stem string) string {
 	if !utf8.ValidString(stem) {
 		stem = strings.ToValidUTF8(stem, "_")
 	}
@@ -102,10 +120,7 @@ func SanitizeFilename(name string) (string, error) {
 	if reservedWindowsName(stem) {
 		stem = "_" + stem
 	}
-	if stem == "" {
-		stem = "book"
-	}
-	return stem + ext, nil
+	return stem
 }
 
 func reservedWindowsName(stem string) bool {
@@ -265,9 +280,25 @@ func (rc *Received) Discard() { _ = os.Remove(rc.TempPath) }
 // Place moves the temporary file to dir/name, or to "name (2).ext", "name
 // (3).ext"… when that name is taken. An existing file is never overwritten:
 // the final name is reserved with O_EXCL before the rename.
-func (rc *Received) Place(name string) (string, error) {
+func (rc *Received) Place(name string) (string, error) { return rc.PlaceIn("", name) }
+
+// PlaceIn is Place into sub, a relative folder of the library made of
+// SanitizeFolderName segments (a series folder such as "青鸾殇/秦璐").
+func (rc *Received) PlaceIn(sub, name string) (string, error) {
 	if name != filepath.Base(name) || name == "" || name[0] == '.' {
 		return "", fmt.Errorf("upload: unsafe name %q", name)
+	}
+	dir := rc.dir
+	if sub != "" {
+		for _, seg := range strings.Split(sub, "/") {
+			if seg == "" || seg != filepath.Base(seg) || seg[0] == '.' {
+				return "", fmt.Errorf("upload: unsafe folder %q", sub)
+			}
+		}
+		dir = filepath.Join(rc.dir, filepath.FromSlash(sub))
+		if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // G301: library folders are shared like the files
+			return "", diskErr(err)
+		}
 	}
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
@@ -276,7 +307,7 @@ func (rc *Received) Place(name string) (string, error) {
 		if i > 1 {
 			candidate = fmt.Sprintf("%s (%d)%s", stem, i, ext)
 		}
-		p := filepath.Join(rc.dir, candidate)
+		p := filepath.Join(dir, candidate)
 		// Book files are shared with other tools (Calibre, SMB shares), like the rest of a library.
 		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // G302: see above
 		if errors.Is(err, os.ErrExist) {

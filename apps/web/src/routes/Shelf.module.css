@@ -391,3 +391,47 @@
 .sortSelect:hover {
   background: var(--fill);
 }
+
+/* 系列: one tile for a series, its cover stacked over two sheets. */
+.seriesStack {
+  position: relative;
+  display: block;
+}
+.seriesStack::before,
+.seriesStack::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-xs);
+  background: var(--fill-2, var(--fill));
+  border: 1px solid var(--line);
+}
+.seriesStack::before {
+  transform: translate(8px, -8px);
+  opacity: 0.55;
+}
+.seriesStack::after {
+  transform: translate(4px, -4px);
+  opacity: 0.85;
+}
+.seriesStack :global(.cover) {
+  position: relative;
+  z-index: 1;
+}
+/* Inside a series: one section per middle level (人物 / 季 / 卷). */
+.volume + .volume {
+  margin-top: 32px;
+}
+.volume h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 14px;
+  font: 600 15px var(--f-ui);
+  color: var(--text-1);
+}
+.volume h4 em {
+  font: 500 12px var(--f-ui);
+  font-style: normal;
+  color: var(--text-3);
+}

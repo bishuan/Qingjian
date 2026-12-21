@@ -144,6 +144,18 @@ describe('uploadBook', () => {
     await expect(p).resolves.toMatchObject({ status: 'created', book: { id: 'b1' } })
   })
 
+  it('sends the series before the file', () => {
+    const x = new FakeXHR()
+    void uploadBook(new Blob(['PK']), '本子.cbz', {
+      series: '青鸾殇',
+      volume: '秦璐',
+      xhr: () => x as unknown as XMLHttpRequest,
+    })
+    const keys = [...(x.body as FormData).keys()]
+    expect(keys).toEqual(['series', 'volume', 'file'])
+    expect((x.body as FormData).get('series')).toBe('青鸾殇')
+  })
+
   it('rejects with the server detail and status', async () => {
     const x = new FakeXHR()
     const p = uploadBook(new Blob(['MZ']), 'fake.epub', { xhr: () => x as unknown as XMLHttpRequest })

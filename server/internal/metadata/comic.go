@@ -63,7 +63,9 @@ func IsImageName(name string) bool {
 	return imageExts[strings.ToLower(path.Ext(name))]
 }
 
-var episodeRe = regexp.MustCompile(`(?i)(?:第\s*([0-9０-９]+)\s*[话話回集]|\bch(?:apter|\.)?\s*[_\- ]?([0-9]+)|\bep(?:isode)?\.?\s*([0-9]+))`)
+// The marker may follow letters, digits or "_" ("OnePiece_Ch001_01.jpg",
+// "p001_ch2.jpg"), so it is anchored on a non-letter rather than \b.
+var episodeRe = regexp.MustCompile(`(?i)(?:第\s*([0-9０-９]+)\s*[话話回集]|(?:^|[^a-z])ch(?:apter|\.)?\s*[_\- ]?([0-9]+)|(?:^|[^a-z])ep(?:isode)?\.?\s*[_\- ]?([0-9]+))`)
 
 func episodeNumber(s string) (int, bool) {
 	m := episodeRe.FindStringSubmatch(s)
@@ -85,10 +87,9 @@ func episodeNumber(s string) (int, bool) {
 	return 0, false
 }
 
-// LayoutComic orders image entries naturally and splits them into episodes:
-// by sub-folder when the archive has several, otherwise by "第N话 / Ch.N"
-// markers in the file names, otherwise one episode.
-func LayoutComic(names []string) ComicLayout {
+// SortedImages is the archive's page images in natural order: the order
+// ComicInfo's <Page Image="N"> indexes count in.
+func SortedImages(names []string) []string {
 	var imgs []string
 	for _, n := range names {
 		if IsImageName(n) {
@@ -96,55 +97,125 @@ func LayoutComic(names []string) ComicLayout {
 		}
 	}
 	sort.SliceStable(imgs, func(i, j int) bool { return NaturalLess(imgs[i], imgs[j]) })
+	return imgs
+}
 
-	dirs := map[string]bool{}
-	for _, n := range imgs {
-		dirs[path.Dir(n)] = true
-	}
+// isAncestor reports whether dir a contains dir b ("." contains everything).
+func isAncestor(a, b string) bool {
+	return a != b && (a == "." || strings.HasPrefix(b, a+"/"))
+}
+
+// LayoutComic orders image entries naturally and splits them into episodes:
+// by sub-folder when the archive has several (pages loose in a parent
+// folder, such as a cover at the root, open the first episode below it),
+// otherwise by "第N话 / Ch.N / Ep.N" markers in the file names (unmarked
+// pages join the episode around them, episodes in number order), otherwise
+// one episode.
+func LayoutComic(names []string) ComicLayout {
+	imgs := SortedImages(names)
 	var l ComicLayout
-	add := func(title string) int {
-		l.Chapters = append(l.Chapters, Chapter{Title: title})
-		return len(l.Chapters) - 1
+	// chapterOf[i] is the chapter of imgs[i]; lead[i] puts it before the
+	// chapter's own pages (a cover loose in a parent folder).
+	chapterOf := make([]int, len(imgs))
+	lead := make([]bool, len(imgs))
+
+	dirSet := map[string]bool{}
+	for _, n := range imgs {
+		dirSet[path.Dir(n)] = true
 	}
-	switch {
-	case len(dirs) > 1:
-		idx := map[string]int{}
-		for _, n := range imgs {
-			d := path.Dir(n)
-			ci, ok := idx[d]
-			if !ok {
-				ci = add(chapterTitle(path.Base(d), len(l.Chapters)+1))
-				idx[d] = ci
-			}
-			l.Pages = append(l.Pages, Page{Name: n, Chapter: ci})
-		}
-	default:
-		last := -1
-		marked := false
-		for _, n := range imgs {
-			if _, ok := episodeNumber(path.Base(n)); ok {
-				marked = true
+	var leaves []string
+	for d := range dirSet {
+		leaf := true
+		for o := range dirSet {
+			if isAncestor(d, o) {
+				leaf = false
 				break
 			}
 		}
-		for _, n := range imgs {
-			ep := 0
-			if marked {
-				ep, _ = episodeNumber(path.Base(n))
-			}
-			if len(l.Chapters) == 0 || (marked && ep != last) {
-				title := ""
-				if marked {
-					title = fmt.Sprintf("第 %d 话", ep)
-				}
-				add(title)
-				last = ep
-			}
-			l.Pages = append(l.Pages, Page{Name: n, Chapter: len(l.Chapters) - 1})
+		if leaf {
+			leaves = append(leaves, d)
 		}
 	}
-	// Re-group pages so each chapter's pages are contiguous, then fill counts.
-	sort.SliceStable(l.Pages, func(i, j int) bool { return l.Pages[i].Chapter < l.Pages[j].Chapter })
+	sort.Slice(leaves, func(i, j int) bool { return NaturalLess(leaves[i], leaves[j]) })
+
+	switch {
+	case len(dirSet) > 1:
+		prefix := commonDir(leaves)
+		idx := map[string]int{}
+		for i, d := range leaves {
+			idx[d] = i
+			l.Chapters = append(l.Chapters, Chapter{Title: chapterTitle(relDir(prefix, d), i+1)})
+		}
+		for i, n := range imgs {
+			d := path.Dir(n)
+			ci, ok := idx[d]
+			if !ok { // a parent folder: its pages open the first episode below it
+				lead[i] = true
+				for j, leaf := range leaves {
+					if isAncestor(d, leaf) {
+						ci = j
+						break
+					}
+				}
+			}
+			chapterOf[i] = ci
+		}
+	default:
+		eps := make([]int, len(imgs))
+		has := make([]bool, len(imgs))
+		var numbers []int
+		seen := map[int]bool{}
+		for i, n := range imgs {
+			if ep, ok := episodeNumber(path.Base(n)); ok {
+				eps[i], has[i] = ep, true
+				if !seen[ep] {
+					seen[ep] = true
+					numbers = append(numbers, ep)
+				}
+			}
+		}
+		if len(numbers) == 0 {
+			l.Chapters = []Chapter{{}}
+			break
+		}
+		sort.Ints(numbers)
+		idx := map[int]int{}
+		for i, ep := range numbers {
+			idx[ep] = i
+			l.Chapters = append(l.Chapters, Chapter{Title: fmt.Sprintf("第 %d 话", ep)})
+		}
+		// Unmarked pages join the episode before them; leading ones the first after.
+		cur := -1
+		for i := range imgs {
+			if has[i] {
+				cur = idx[eps[i]]
+			}
+			chapterOf[i] = cur
+		}
+		next := -1
+		for i := len(imgs) - 1; i >= 0; i-- {
+			if has[i] {
+				next = idx[eps[i]]
+			}
+			if chapterOf[i] < 0 {
+				chapterOf[i] = next
+			}
+		}
+	}
+	order := make([]int, len(imgs))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		x, y := order[a], order[b]
+		if chapterOf[x] != chapterOf[y] {
+			return chapterOf[x] < chapterOf[y]
+		}
+		return lead[x] && !lead[y]
+	})
+	for _, i := range order {
+		l.Pages = append(l.Pages, Page{Name: imgs[i], Chapter: chapterOf[i]})
+	}
 	for i, p := range l.Pages {
 		c := &l.Chapters[p.Chapter]
 		if c.PageCount == 0 {
@@ -156,8 +227,45 @@ func LayoutComic(names []string) ComicLayout {
 	return l
 }
 
+// commonDir is the folder every dir in dirs sits in ("." when none).
+func commonDir(dirs []string) string {
+	if len(dirs) == 0 {
+		return "."
+	}
+	parts := strings.Split(dirs[0], "/")
+	for _, d := range dirs[1:] {
+		q := strings.Split(d, "/")
+		n := 0
+		for n < len(parts) && n < len(q) && parts[n] == q[n] {
+			n++
+		}
+		parts = parts[:n]
+	}
+	if len(parts) == 0 {
+		return "."
+	}
+	return strings.Join(parts, "/")
+}
+
+// relDir names dir below prefix, nested folders joined ("Vol 1 · Ch 1").
+func relDir(prefix, dir string) string {
+	rel := dir
+	if prefix != "." && dir != prefix {
+		rel = strings.TrimPrefix(dir, prefix+"/")
+	} else if dir == prefix && prefix != "." {
+		rel = path.Base(dir)
+	}
+	if rel == "." {
+		return ""
+	}
+	segs := strings.Split(rel, "/")
+	for i, s := range segs {
+		segs[i] = strings.TrimSpace(strings.ReplaceAll(s, "_", " "))
+	}
+	return strings.Join(segs, " · ")
+}
+
 func chapterTitle(dir string, n int) string {
-	dir = strings.TrimSpace(strings.ReplaceAll(dir, "_", " "))
 	if dir == "" || dir == "." {
 		return fmt.Sprintf("第 %d 话", n)
 	}
@@ -195,11 +303,7 @@ func ParseComic(p, format string) (*Metadata, error) {
 			var ci ComicInfo
 			if err := unmarshalXML(b, &ci); err == nil {
 				applyComicInfo(m, &ci)
-				for _, pg := range ci.Pages {
-					if pg.Type == "FrontCover" && pg.Image >= 0 && pg.Image < len(layout.Pages) {
-						coverIdx = pg.Image
-					}
-				}
+				coverIdx = frontCover(&ci, names, layout)
 			}
 		}
 	}
@@ -213,12 +317,40 @@ func ParseComic(p, format string) (*Metadata, error) {
 	return m, nil
 }
 
+// frontCover is the reading-order index of the page ComicInfo marks
+// FrontCover (its Image counts the archive's images in natural order), or 0.
+func frontCover(ci *ComicInfo, names []string, layout ComicLayout) int {
+	sorted := SortedImages(names)
+	for _, pg := range ci.Pages {
+		if pg.Type != "FrontCover" || pg.Image < 0 || pg.Image >= len(sorted) {
+			continue
+		}
+		for i, p := range layout.Pages {
+			if p.Name == sorted[pg.Image] {
+				return i
+			}
+		}
+	}
+	return 0
+}
+
+// comicTitle names one volume of a series: "Series Number" when ComicInfo
+// numbers it (so the volumes of a series stay apart), else its Title, else
+// the series.
+func comicTitle(ci *ComicInfo) string {
+	series, num := clean(ci.Series), clean(ci.Number)
+	switch {
+	case series != "" && num != "":
+		return series + " " + num
+	case clean(ci.Title) != "":
+		return clean(ci.Title)
+	}
+	return series
+}
+
 func applyComicInfo(m *Metadata, ci *ComicInfo) {
 	m.Series = clean(ci.Series)
-	m.Title = clean(ci.Series)
-	if m.Title == "" {
-		m.Title = clean(ci.Title)
-	}
+	m.Title = comicTitle(ci)
 	m.SeriesIndex = clean(ci.Number)
 	m.Description = clean(ci.Summary)
 	m.Publisher = clean(ci.Publisher)

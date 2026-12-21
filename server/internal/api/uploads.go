@@ -235,6 +235,7 @@ func (h *handlers) uploadBook(ctx context.Context, in *UploadInput) (*UploadOutp
 	}
 	mr := multipart.NewReader(r.Body, params["boundary"])
 	var part *multipart.Part
+	var place upload.Placement
 	for {
 		p, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -247,11 +248,25 @@ func (h *handlers) uploadBook(ctx context.Context, in *UploadInput) (*UploadOutp
 			part = p
 			break
 		}
+		// Fields sent before the file: the series to file it in (系列导入).
+		switch p.FormName() {
+		case "series", "volume":
+			v, err := io.ReadAll(io.LimitReader(p, 1024))
+			if err != nil {
+				_ = p.Close()
+				return nil, huma.Error400BadRequest("无法解析上传内容")
+			}
+			if p.FormName() == "series" {
+				place.Series = string(v)
+			} else {
+				place.Volume = string(v)
+			}
+		}
 		_ = p.Close()
 	}
 	defer func() { _ = part.Close() }()
 
-	res, err := h.d.Uploads.Import(ctx, part.FileName(), part)
+	res, err := h.d.Uploads.Import(ctx, part.FileName(), part, place)
 	var mismatch *upload.MismatchError
 	switch {
 	case err == nil:

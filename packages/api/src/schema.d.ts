@@ -1083,16 +1083,21 @@ export interface components {
             /** @description SHA-256 of the original file (the same book on another device has the same hash) */
             hash: string;
             id: string;
+            /** @description Filed in a series folder of the import library (系列导入) */
+            inSeries: boolean;
             lang: string;
             /** Format: int64 */
             pageCount: number;
             progress?: components["schemas"]["ProgressView"];
+            /** @description The series: its folder in the import library, else the file's own metadata */
             series: string;
             title: string;
             /** @enum {string} */
             type: "novel" | "pro" | "comic";
             /** @description In the uploads library: deleting the book also deletes its file */
             uploaded: boolean;
+            /** @description The level between series and book the user named (a 卷, a 季, a character); empty when none */
+            volume: string;
         };
         BookDetail: {
             /**
@@ -1119,12 +1124,15 @@ export interface components {
             /** @description SHA-256 of the original file (the same book on another device has the same hash) */
             hash: string;
             id: string;
+            /** @description Filed in a series folder of the import library (系列导入) */
+            inSeries: boolean;
             lang: string;
             libraryId: string;
             /** Format: int64 */
             pageCount: number;
             progress?: components["schemas"]["ProgressView"];
             publisher: string;
+            /** @description The series: its folder in the import library, else the file's own metadata */
             series: string;
             /** Format: int64 */
             size: number;
@@ -1134,6 +1142,8 @@ export interface components {
             type: "novel" | "pro" | "comic";
             /** @description In the uploads library: deleting the book also deletes its file */
             uploaded: boolean;
+            /** @description The level between series and book the user named (a 卷, a 季, a character); empty when none */
+            volume: string;
         };
         Bookmark: {
             /**

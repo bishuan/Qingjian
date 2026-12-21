@@ -43,4 +43,31 @@ describe('comic layout (same rules as the server)', () => {
     const l = layoutComic(['000_cover.jpg', '001.jpg'])
     expect(l.chapters).toEqual([{ title: '', start: 0, pageCount: 2 }])
   })
+  it('reads markers after letters and underscores, not inside words', () => {
+    expect(episodeNumber('OnePiece_Ch001_01.jpg')).toBe(1)
+    expect(episodeNumber('p001_ch2.jpg')).toBe(2)
+    expect(episodeNumber('show_ep12_03.jpg')).toBe(12)
+    expect(episodeNumber('march5.jpg')).toBeNull()
+    expect(episodeNumber('deep3.png')).toBeNull()
+  })
+  it('opens the first folder episode with a root cover', () => {
+    const l = layoutComic(['z_cover.jpg', 'a/01.jpg', 'a/02.jpg', 'b/01.jpg'])
+    expect(l.pages.map((p) => p.name)).toEqual(['z_cover.jpg', 'a/01.jpg', 'a/02.jpg', 'b/01.jpg'])
+    expect(l.chapters).toEqual([
+      { title: 'a', start: 0, pageCount: 3 },
+      { title: 'b', start: 3, pageCount: 1 },
+    ])
+  })
+  it('names nested folders by their path', () => {
+    const l = layoutComic(['Book/Vol_2/Ch1/01.jpg', 'Book/Vol_1/Ch1/01.jpg', 'Book/Vol_1/Ch2/01.jpg'])
+    expect(l.chapters.map((c) => c.title)).toEqual(['Vol 1 · Ch1', 'Vol 1 · Ch2', 'Vol 2 · Ch1'])
+  })
+  it('keeps unmarked pages with their episode, episodes in number order', () => {
+    const l = layoutComic(['000.jpg', 'a_ch10_01.jpg', 'b_ch2_01.jpg', 'c_credits.jpg'])
+    expect(l.chapters.map((c) => [c.title, c.start, c.pageCount])).toEqual([
+      ['第 2 话', 0, 2],
+      ['第 10 话', 2, 2],
+    ])
+    expect(l.pages.map((p) => p.name)).toEqual(['b_ch2_01.jpg', 'c_credits.jpg', '000.jpg', 'a_ch10_01.jpg'])
+  })
 })

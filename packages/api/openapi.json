@@ -552,6 +552,10 @@
           "id": {
             "type": "string"
           },
+          "inSeries": {
+            "description": "Filed in a series folder of the import library (系列导入)",
+            "type": "boolean"
+          },
           "lang": {
             "type": "string"
           },
@@ -563,6 +567,7 @@
             "$ref": "#/components/schemas/ProgressView"
           },
           "series": {
+            "description": "The series: its folder in the import library, else the file's own metadata",
             "type": "string"
           },
           "title": {
@@ -579,6 +584,10 @@
           "uploaded": {
             "description": "In the uploads library: deleting the book also deletes its file",
             "type": "boolean"
+          },
+          "volume": {
+            "description": "The level between series and book the user named (a 卷, a 季, a character); empty when none",
+            "type": "string"
           }
         },
         "required": [
@@ -588,6 +597,8 @@
           "title",
           "authors",
           "series",
+          "volume",
+          "inSeries",
           "lang",
           "direction",
           "pageCount",
@@ -666,6 +677,10 @@
           "id": {
             "type": "string"
           },
+          "inSeries": {
+            "description": "Filed in a series folder of the import library (系列导入)",
+            "type": "boolean"
+          },
           "lang": {
             "type": "string"
           },
@@ -683,6 +698,7 @@
             "type": "string"
           },
           "series": {
+            "description": "The series: its folder in the import library, else the file's own metadata",
             "type": "string"
           },
           "size": {
@@ -709,6 +725,10 @@
           "uploaded": {
             "description": "In the uploads library: deleting the book also deletes its file",
             "type": "boolean"
+          },
+          "volume": {
+            "description": "The level between series and book the user named (a 卷, a 季, a character); empty when none",
+            "type": "string"
           }
         },
         "required": [
@@ -724,6 +744,8 @@
           "title",
           "authors",
           "series",
+          "volume",
+          "inSeries",
           "lang",
           "direction",
           "pageCount",

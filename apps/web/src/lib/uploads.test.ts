@@ -150,6 +150,16 @@ describe('upload queue', () => {
     expect(useUploads.getState().panelOpen).toBe(false)
   })
 
+  it('files a batch in the series the user chose', () => {
+    useUploads.getState().add([file('1.cbz'), file('2.cbz')], limits, { series: ' 青鸾殇 ', volume: '秦璐' })
+    useUploads.getState().add([file('3.epub')], limits, { series: '', volume: 'ignored' })
+    expect(calls.map((c) => [c.name, c.opts.series, c.opts.volume])).toEqual([
+      ['1.cbz', '青鸾殇', '秦璐'],
+      ['2.cbz', '青鸾殇', '秦璐'],
+    ])
+    expect(useUploads.getState().items[2]).not.toHaveProperty('series')
+  })
+
   it('cancels queued and running uploads individually', async () => {
     useUploads.getState().add([file('a.epub'), file('b.epub'), file('c.epub')], limits)
     const [a, , c] = useUploads.getState().items

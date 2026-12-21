@@ -71,7 +71,7 @@ env:
     id: filter-comic
 - takeScreenshot: 26-shelf-comics
 - tapOn:
-    id: book-星海拾荒者
+    id: book-星海拾荒者 7
 - extendedWaitUntil:
     visible:
       id: comic-page-label
@@ -98,7 +98,7 @@ env:
 - tapOn:
     id: comic-back
 - tapOn:
-    id: book-狐灯夜行
+    id: book-狐灯夜行 3
 - extendedWaitUntil:
     visible:
       id: comic-page-label
@@ -115,7 +115,7 @@ env:
 - takeScreenshot: 30-comic-manga
 - pressKey: back
 - tapOn:
-    id: book-雨停之前
+    id: book-雨停之前 12
 - extendedWaitUntil:
     visible:
       id: comic-strip
@@ -132,11 +132,11 @@ env:
 # their first page (0%), so 继续阅读 is still the 日漫 for relaunch.yaml.
 - scrollUntilVisible:
     element:
-      id: book-星海拾荒者（RAR）
+      id: book-星海拾荒者（RAR） 7
     direction: DOWN
     timeout: 10000
 - tapOn:
-    id: book-星海拾荒者（RAR）
+    id: book-星海拾荒者（RAR） 7
 - extendedWaitUntil:
     visible:
       id: comic-page-label

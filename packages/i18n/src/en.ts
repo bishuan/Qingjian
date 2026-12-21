@@ -74,6 +74,27 @@ export const en: Messages = {
     none: 'No groups yet. Create one and put books in it.',
     synced: 'Groups sync to your other devices signed in to the same account.',
   },
+  series: {
+    ask: 'Is this part of a series?',
+    askDesc:
+      'Series books are kept together, sorted under the group you name (a character, season or volume). Choose No to import them as standalone books.',
+    files: '{{count}} files',
+    no: 'No, standalone',
+    yes: 'Yes, add to a series',
+    title: 'Add to a series',
+    name: 'Series',
+    namePlaceholder: 'Pick a series or type a new name',
+    existing: 'Series',
+    volume: 'Group (optional)',
+    volumePlaceholder: 'A character, season or volume, e.g. Volume 1',
+    volumeHint:
+      'The level below the series, named as you like; leave it empty to put the books right in the series.',
+    back: 'Back',
+    import: 'Import',
+    count: '{{count}} books',
+    noVolume: 'Ungrouped',
+    backToShelf: '← Shelf',
+  },
   shelf: {
     sort: { label: 'Sort', title: 'By title', recent: 'Recently read', added: 'Recently added' },
     allBooks: 'All books',

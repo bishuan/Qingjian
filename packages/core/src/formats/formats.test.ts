@@ -234,7 +234,9 @@ describe('comics', () => {
       const { meta, comic } = await parse(fixture('examples/library/漫画', f), f)
       expect(meta.type).toBe('comic')
       expect(comic!.entries.length).toBe(meta.pageCount)
-      expect(meta.title).toBe(f.split(' ')[0])
+      // "狐灯夜行 第3话.cbz": series 狐灯夜行, volume 3 → "狐灯夜行 3".
+      expect(meta.series).toBe(f.split(' ')[0])
+      expect(meta.title).toBe(`${f.split(' ')[0]} ${/第(\d+)话/.exec(f)![1]}`)
     }
   })
   it('refuses RAR comics with a clear code', async () => {
