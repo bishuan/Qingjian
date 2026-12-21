@@ -1,8 +1,16 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatBytes } from '../lib/format'
-import { canRetry, extOf, isFinished, useUploads, type UploadItem } from '../lib/uploads'
+import {
+  allSucceeded,
+  AUTO_CLOSE_MS,
+  canRetry,
+  extOf,
+  isFinished,
+  useUploads,
+  type UploadItem,
+} from '../lib/uploads'
 import { Icon } from './Icon'
 import s from './Import.module.css'
 
@@ -141,7 +149,15 @@ function Row({ it }: { it: UploadItem }) {
 /** Bottom-right card listing every upload of this session (F-SH import). */
 export function UploadPanel() {
   const { t } = useTranslation()
-  const { items, panelOpen, collapsed, setCollapsed, close, clearFinished } = useUploads()
+  const { items, panelOpen, collapsed, setCollapsed, close, hide, clearFinished } = useUploads()
+  // Pointer or keyboard focus on the card holds it open.
+  const [held, setHeld] = useState(false)
+  const done = panelOpen && allSucceeded(items)
+  useEffect(() => {
+    if (!done || held) return
+    const timer = setTimeout(hide, AUTO_CLOSE_MS)
+    return () => clearTimeout(timer)
+  }, [done, held, items, hide])
   if (!panelOpen || items.length === 0) return null
   const finished = items.filter((i) => isFinished(i.state))
   const running = finished.length < items.length
@@ -162,6 +178,12 @@ export function UploadPanel() {
       aria-label={t('import.panelTitle')}
       data-testid="upload-panel"
       aria-live="polite"
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false)
+      }}
     >
       <header className={s.head}>
         <span className={`${s.headIcon} ${running ? '' : attention ? s.warn : s.ok}`}>

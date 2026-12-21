@@ -4,6 +4,7 @@ import { crumbs } from '../components/DirPicker'
 import { formatBytes } from './format'
 import {
   DEFAULT_EXTENSIONS,
+  allSucceeded,
   canRetry,
   configureUploads,
   detectedKind,
@@ -234,5 +235,29 @@ describe('upload panel across reloads', () => {
     useUploads.getState().add([file('a.epub'), file('b.epub')], limits)
     const ids = useUploads.getState().items.map((i) => i.id)
     expect(new Set(ids).size).toBe(2)
+  })
+})
+
+describe('the import card closing by itself', () => {
+  const item = (state: UploadItem['state'], extra: Partial<UploadItem> = {}): UploadItem =>
+    ({ id: state, name: `${state}.epub`, size: 1, loaded: 1, state, ...extra }) as UploadItem
+
+  it('closes only when every file went in fine', () => {
+    expect(allSucceeded([])).toBe(false)
+    expect(allSucceeded([item('created'), item('exists'), item('canceled')])).toBe(true)
+    expect(allSucceeded([item('created'), item('failed')])).toBe(false)
+    expect(allSucceeded([item('created', { broken: true })])).toBe(false)
+    expect(allSucceeded([item('created'), item('uploading')])).toBe(false)
+    expect(allSucceeded([item('interrupted')])).toBe(false)
+  })
+
+  it('hides the card but keeps its rows for the next import', () => {
+    useUploads.setState({ items: [item('created')], panelOpen: true })
+    useUploads.getState().hide()
+    expect(useUploads.getState().panelOpen).toBe(false)
+    expect(useUploads.getState().items).toHaveLength(1)
+    useUploads.setState({ items: [item('uploading')], panelOpen: true })
+    useUploads.getState().hide()
+    expect(useUploads.getState().panelOpen).toBe(true)
   })
 })

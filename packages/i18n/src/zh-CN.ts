@@ -263,10 +263,15 @@ export const zhCN = {
     truncated: '目录太多，仅显示前 1000 个',
     dirLoadFailed: '无法读取该目录',
     uploadTarget: '导入位置',
-    uploadTargetDesc: '在书架上导入的书籍会保存到这个书库，需要服务器对该目录有写入权限。',
+    uploadTargetDesc:
+      '在书架上导入的书籍会复制一份保存到这里，需要对该目录有写入权限。换到新位置时，之前导入的书会连同进度和笔记一起搬过去，原来的默认位置随后删除；你自己的书库目录里原有的书不会被搬动。',
     uploadTargetDefault: '默认：数据目录下的 uploads',
     uploadTargetNotCreated: '首次导入时自动创建',
     uploadTargetSaved: '导入位置已更新',
+    uploadTargetPick: '选择文件夹…',
+    uploadTargetMoving: '正在把已导入的书搬到新位置…',
+    uploadTargetMoved: '导入位置已更新，已搬运 {{count}} 本',
+    uploadTargetMoveFailed: '已搬运 {{moved}} 本，{{failed}} 本没能搬运，仍在原来的位置',
     adminOnly: '只有管理员可以管理书库',
   },
   mobile: {

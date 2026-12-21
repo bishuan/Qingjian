@@ -284,10 +284,14 @@ export const en: Messages = {
     dirLoadFailed: 'Cannot read this folder',
     uploadTarget: 'Import folder',
     uploadTargetDesc:
-      'Books imported from the shelf are saved to this library. The server must be able to write to it.',
+      'Books imported from the shelf are copied here; the folder must be writable. When you choose a new place, the books imported before move along with their progress and notes, and the old default folder is removed. Books already in a library folder of your own are never moved.',
     uploadTargetDefault: 'Default: uploads in the data folder',
     uploadTargetNotCreated: 'Created on the first import',
     uploadTargetSaved: 'Import folder updated',
+    uploadTargetPick: 'Choose folder…',
+    uploadTargetMoving: 'Moving the imported books to the new place…',
+    uploadTargetMoved: 'Import folder updated; {{count}} books moved',
+    uploadTargetMoveFailed: '{{moved}} books moved; {{failed}} could not be moved and stayed where they were',
     adminOnly: 'Only administrators can manage libraries',
   },
   mobile: {

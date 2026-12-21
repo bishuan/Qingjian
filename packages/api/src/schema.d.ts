@@ -831,7 +831,7 @@ export interface paths {
         get: operations["getUploadSettings"];
         /**
          * Change the upload target library
-         * @description `libraryId` empty restores the default `<data dir>/uploads` library. The library directory must be writable.
+         * @description `libraryId` empty restores the default `<data dir>/uploads` library; `path` (instead of `libraryId`) chooses a folder, registering it as a library when it is not one yet. The directory must be writable. When the previous location is Qingjian's own (the default library, or a folder that was empty when it was chosen here), the books imported there are moved to the new location with their progress and notes, and the old library and folder are removed once empty; `moved` says how many books moved and `moveFailed` how many stayed behind.
          */
         put: operations["updateUploadSettings"];
         post?: never;
@@ -2005,6 +2005,8 @@ export interface components {
              */
             readonly $schema?: string;
             libraryId: string;
+            /** @description A folder to import into, instead of libraryId */
+            path?: string;
         };
         UploadOutputBody: {
             /**
@@ -2034,6 +2036,16 @@ export interface components {
              * @description Per-file size limit in bytes
              */
             maxBytes: number;
+            /**
+             * Format: int64
+             * @description After a change of the import location: books moved to it
+             */
+            moved?: number;
+            /**
+             * Format: int64
+             * @description After a change of the import location: books that could not be moved and stayed
+             */
+            moveFailed?: number;
             target: components["schemas"]["UploadTarget"];
         };
         UploadTarget: {

@@ -388,14 +388,7 @@ export class Reader {
         const range = anchor(c.doc)
         if (!(range instanceof c.doc.defaultView!.Range)) continue
         const rect = this.#rectOf(range)
-        if (
-          rect &&
-          rect.x + rect.width > 0 &&
-          rect.x < box.width &&
-          rect.y + rect.height > 0 &&
-          rect.y < box.height
-        )
-          out.push({ cfi, rect })
+        if (rect && inBox(rect, box)) out.push({ cfi, rect })
       } catch {
         // a CFI from another edition of the file: nothing to align
       }
@@ -662,6 +655,63 @@ export class Reader {
     return this.rectsOf([cfi]).length > 0
   }
 
+  /**
+   * When the sentence 听书 is reading starts on the page on screen and runs
+   * onto the next one, its two parts: the text on screen (with the
+   * sentence's own CFI), then the rest with its own CFI, so the page can turn
+   * (speak(rest)) when the voice gets there. null when it fits on screen,
+   * is not on screen at all, or cannot be cut.
+   */
+  pageBreak(cfi: string): { text: string; cfi: string }[] | null {
+    const view = this.#view
+    if (!view || this.fixedLayout) return null
+    try {
+      const r = view.resolveCFI?.(cfi)
+      const c = r && view.renderer?.getContents?.()?.find((x) => x.index === r.index)
+      const anchor = r?.anchor as ((doc: Document) => Range | Element) | undefined
+      if (!r || !c || typeof anchor !== 'function') return null
+      const range = anchor(c.doc)
+      if (!(range instanceof c.doc.defaultView!.Range)) return null
+      const points = textPoints(range)
+      if (points.length < 2) return null
+      const box = this.element.getBoundingClientRect()
+      const shown = (i: number) => {
+        const p = points[i]!
+        const one = c.doc.createRange()
+        one.setStart(p.node, p.offset)
+        one.setEnd(p.node, Math.min(p.offset + 1, p.node.length))
+        const rect = this.#rectOf(one)
+        return !!rect && inBox(rect, box)
+      }
+      if (!shown(0) || shown(points.length - 1)) return null
+      // The text runs in reading order: the first character off screen.
+      let lo = 0
+      let hi = points.length - 1
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1
+        if (shown(mid)) lo = mid
+        else hi = mid
+      }
+      const cut = points[hi]!
+      const first = c.doc.createRange()
+      first.setStart(range.startContainer, range.startOffset)
+      first.setEnd(cut.node, cut.offset)
+      const rest = c.doc.createRange()
+      rest.setStart(cut.node, cut.offset)
+      rest.setEnd(range.endContainer, range.endOffset)
+      const a = speakable(first.toString())
+      const b = speakable(rest.toString())
+      const restCfi = view.getCFI?.(r.index, rest) ?? ''
+      if (!a || !b || !restCfi) return null
+      return [
+        { text: a, cfi },
+        { text: b, cfi: restCfi },
+      ]
+    } catch {
+      return null
+    }
+  }
+
   /** The sentence highlighted for 听书, if any. */
   get speaking(): string | null {
     return this.#speaking
@@ -887,6 +937,35 @@ interface DrawDetail {
 }
 
 const noop = () => {}
+
+/** Whether a rect in the container's coordinates is (partly) inside the container's box. */
+const inBox = (rect: Rect, box: DOMRect): boolean =>
+  rect.x + rect.width > 0 && rect.x < box.width && rect.y + rect.height > 0 && rect.y < box.height
+
+/** Every non-blank character of a range, in document order, as (text node, offset). */
+function textPoints(range: Range): { node: Text; offset: number }[] {
+  const doc = range.startContainer.ownerDocument ?? document
+  const root = range.commonAncestorContainer
+  const texts: Text[] = []
+  if (root.nodeType === 3) texts.push(root as Text)
+  else {
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode())
+      if (range.intersectsNode(n)) texts.push(n as Text)
+  }
+  const out: { node: Text; offset: number }[] = []
+  for (const t of texts) {
+    const from = t === range.startContainer ? range.startOffset : 0
+    const to = t === range.endContainer ? range.endOffset : t.length
+    for (let i = from; i < to; i++) {
+      const code = t.data.charCodeAt(i)
+      // the low half of a surrogate pair belongs to the character before it
+      if (code >= 0xdc00 && code <= 0xdfff) continue
+      if (!/\s/.test(t.data[i]!)) out.push({ node: t, offset: i })
+    }
+  }
+  return out
+}
 /** Resolves after `n` animation frames. */
 const nextFrames = (n: number): Promise<void> =>
   new Promise((resolve) => {

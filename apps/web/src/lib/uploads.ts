@@ -138,6 +138,8 @@ interface Uploads {
   reattach(id: string, file: File): void
   clearFinished(): void
   close(): void
+  /** Hides the card, keeping its rows (the next import shows them again). */
+  hide(): void
   setCollapsed(v: boolean): void
   clearFresh(id: string): void
 }
@@ -272,6 +274,10 @@ export const useUploads = create<Uploads>()(
           for (const i of items) files.delete(i.id)
           set({ items: [], panelOpen: false })
         },
+        hide() {
+          if (get().items.some((i) => !isFinished(i.state))) return
+          set({ panelOpen: false })
+        },
         setCollapsed: (collapsed) => set({ collapsed }),
         clearFresh: (id) =>
           set((s) => {
@@ -289,12 +295,29 @@ export const useUploads = create<Uploads>()(
       partialize: (s) => ({ items: s.items, fresh: s.fresh, panelOpen: s.panelOpen, collapsed: s.collapsed }),
       merge: (saved, current) => {
         const p = (saved ?? {}) as Partial<Uploads>
-        const items = (p.items ?? []).map(interruptOnReload)
+        let items = (p.items ?? []).map(interruptOnReload)
+        // A batch that went in fine is not brought back by a reload.
+        if (allSucceeded(items)) items = []
         return { ...current, ...p, items, panelOpen: !!p.panelOpen && items.length > 0 }
       },
     },
   ),
 )
+
+/** How long the import card stays once every file went in fine. */
+export const AUTO_CLOSE_MS = 4000
+
+/**
+ * Every file is done and nothing needs the user: each was added (and opens),
+ * was already on the shelf, or was cancelled. The card then closes by
+ * itself; a failure, an interruption or a book that cannot be opened keeps it.
+ */
+export function allSucceeded(items: UploadItem[]): boolean {
+  return (
+    items.length > 0 &&
+    items.every((i) => (i.state === 'created' && !i.broken) || i.state === 'exists' || i.state === 'canceled')
+  )
+}
 
 /** Failures that can succeed on a second attempt (unlike a wrong file type). */
 const RETRYABLE = new Set(['network', 'server', 'target', 'noSpace', 'auth'])

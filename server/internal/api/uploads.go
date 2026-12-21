@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/bishuan/Qingjian/server/internal/fsbrowse"
+	"github.com/bishuan/Qingjian/server/internal/library"
 	"github.com/bishuan/Qingjian/server/internal/store"
 	"github.com/bishuan/Qingjian/server/internal/upload"
 	"github.com/danielgtaylor/huma/v2"
@@ -57,6 +58,8 @@ type UploadSettingsOutput struct {
 		MaxBytes   int64        `json:"maxBytes" doc:"Per-file size limit in bytes"`
 		Extensions []string     `json:"extensions" doc:"Accepted file extensions, lower case with the dot"`
 		Target     UploadTarget `json:"target"`
+		Moved      int          `json:"moved,omitempty" doc:"After a change of the import location: books moved to it"`
+		MoveFailed int          `json:"moveFailed,omitempty" doc:"After a change of the import location: books that could not be moved and stayed"`
 	}
 }
 
@@ -134,21 +137,47 @@ func (h *handlers) registerUploads(a huma.API) {
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "updateUploadSettings", Method: http.MethodPut, Path: "/api/uploads/settings",
-		Summary: "Change the upload target library", Description: "`libraryId` empty restores the default `<data dir>/uploads` library. The library directory must be writable.",
+		Summary: "Change the upload target library", Description: "`libraryId` empty restores the default `<data dir>/uploads` library; " +
+			"`path` (instead of `libraryId`) chooses a folder, registering it as a library when it is not one yet. The directory must be writable. " +
+			"When the previous location is Qingjian's own (the default library, or a folder that was empty when it was chosen here), " +
+			"the books imported there are moved to the new location with their progress and notes, and the old library and folder are removed once empty; " +
+			"`moved` says how many books moved and `moveFailed` how many stayed behind.",
 		Tags: []string{"books"}, Security: secAdmin},
 		func(ctx context.Context, in *struct {
 			Body struct {
 				LibraryID string `json:"libraryId" maxLength:"64"`
+				Path      string `json:"path,omitempty" maxLength:"4096" doc:"A folder to import into, instead of libraryId"`
 			}
 		}) (*UploadSettingsOutput, error) {
-			err := h.d.Uploads.SetTarget(ctx, in.Body.LibraryID)
+			var (
+				mv  *upload.Move
+				err error
+			)
+			if in.Body.Path != "" {
+				mv, err = h.d.Uploads.SetTargetPath(ctx, in.Body.Path)
+			} else {
+				mv, err = h.d.Uploads.SetTarget(ctx, in.Body.LibraryID)
+			}
 			switch {
 			case errors.Is(err, upload.ErrTargetNotWritable):
 				return nil, huma.Error422UnprocessableEntity("该书库目录不可写，不能作为导入位置")
+			case errors.Is(err, library.ErrNotAbsolute):
+				return nil, huma.Error422UnprocessableEntity("请填写绝对路径")
+			case errors.Is(err, library.ErrNotDir):
+				return nil, huma.Error422UnprocessableEntity("目录不存在或无法读取")
+			case errors.Is(err, library.ErrOverlap):
+				return nil, huma.Error409Conflict("与已有书库目录重叠：" + err.Error())
 			case err != nil:
 				return nil, storeErr(h.d, err, "书库")
 			}
-			return h.uploadSettings(ctx)
+			out, err := h.uploadSettings(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if mv != nil {
+				out.Body.Moved, out.Body.MoveFailed = mv.Moved, mv.Failed
+			}
+			return out, nil
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "listDirectories", Method: http.MethodGet, Path: "/api/fs/dirs",
