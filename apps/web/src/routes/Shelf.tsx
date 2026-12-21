@@ -1,4 +1,5 @@
 import { type Book, urls } from '@qingjian/api'
+import { sortShelf, type ShelfSort } from '@qingjian/core'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -19,7 +20,7 @@ import { DropOverlay, ImportButton, useAddFiles, useFileDrop } from '../componen
 import { FILTERS, coverColors, greetingKey, matchFilter, percent } from '../lib/format'
 import { movedPosition, useGroupAction, useGroups } from '../lib/groups'
 import { useBooks, useDeleteBook, useStats } from '../lib/queries'
-import { useUI } from '../lib/store'
+import { useSettings, useUI } from '../lib/store'
 import { useUploads } from '../lib/uploads'
 import { desktop } from '../lib/desktop'
 import s from './Shelf.module.css'
@@ -107,16 +108,22 @@ export function ShelfPage() {
   }, [])
 
   const books = useMemo(() => data?.books ?? [], [data])
+  const shelfSort = useSettings((st) => st.shelfSort)
+  const setShelfSort = useSettings((st) => st.setShelfSort)
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase()
-    return books.filter(
+    const hits = books.filter(
       (b) =>
         (groupId ? !!group?.bookIds.includes(b.id) : matchFilter(b, filter)) &&
         (!needle ||
           b.title.toLowerCase().includes(needle) ||
           b.authors.some((a) => a.toLowerCase().includes(needle))),
     )
-  }, [books, filter, q, groupId, group])
+    return sortShelf(
+      hits.map((b) => ({ ...b, readAt: b.progress?.updatedAt ?? 0 })),
+      shelfSort,
+    )
+  }, [books, filter, q, groupId, group, shelfSort])
 
   // Bring the newest imported book into view once it is on the shelf, and
   // let its highlight fade after a few seconds.
@@ -333,9 +340,20 @@ export function ShelfPage() {
             ))
           )}
           <span className={s.sp} />
-          <button className="icon-btn on" aria-label="grid">
-            <Icon name="grid" size={20} />
-          </button>
+          <select
+            className={s.sortSelect}
+            value={shelfSort}
+            onChange={(e) => setShelfSort(e.target.value as ShelfSort)}
+            aria-label={t('shelf.sort.label')}
+            title={t('shelf.sort.label')}
+            data-testid="shelf-sort"
+          >
+            {(['title', 'recent', 'added'] as const).map((k) => (
+              <option key={k} value={k}>
+                {t(`shelf.sort.${k}`)}
+              </option>
+            ))}
+          </select>
         </div>
 
         {isLoading ? (

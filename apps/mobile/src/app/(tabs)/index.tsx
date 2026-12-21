@@ -1,4 +1,4 @@
-import { FILTERS, coverColors, greetingKey, matchFilter, type ShelfFilter } from '@qingjian/core'
+import { FILTERS, coverColors, greetingKey, matchFilter, sortShelf, type ShelfFilter } from '@qingjian/core'
 import { FlashList } from '@shopify/flash-list'
 import { router } from 'expo-router'
 import { useMemo, useState } from 'react'
@@ -60,13 +60,17 @@ export default function ShelfScreen() {
   const books = useMemo(() => data?.books ?? [], [data])
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase()
-    return books.filter(
-      (b) =>
-        (group ? group.bookIds.includes(b.id) : matchFilter(b, filter)) &&
-        (!needle ||
-          b.title.toLowerCase().includes(needle) ||
-          b.series.toLowerCase().includes(needle) ||
-          b.authors.some((a) => a.toLowerCase().includes(needle))),
+    // 自然排序 by title (第2话 before 第10话); the books being read are in the card above.
+    return sortShelf(
+      books.filter(
+        (b) =>
+          (group ? group.bookIds.includes(b.id) : matchFilter(b, filter)) &&
+          (!needle ||
+            b.title.toLowerCase().includes(needle) ||
+            b.series.toLowerCase().includes(needle) ||
+            b.authors.some((a) => a.toLowerCase().includes(needle))),
+      ),
+      'title',
     )
   }, [books, filter, q, group])
   const hero = books.find((b) => b.progress && !b.progress.finished && b.progress.percent > 0) ?? null

@@ -378,3 +378,16 @@
   background: var(--accent);
   transition: width 0.3s;
 }
+
+.sortSelect {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font: 500 13px var(--f-ui);
+  color: var(--text-2);
+  background: transparent;
+  cursor: pointer;
+}
+.sortSelect:hover {
+  background: var(--fill);
+}
