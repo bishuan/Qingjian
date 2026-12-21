@@ -3,7 +3,7 @@
  * (a port of server/internal/metadata/comic.go). Pages themselves are
  * extracted by the App, one entry at a time.
  */
-import { layoutComic, type ComicLayout } from '@qingjian/comic'
+import { layoutComic, sortedImages, type ComicLayout } from '@qingjian/comic'
 import { decodeBytes } from './charset'
 import { emptyMeta, type BookMeta } from './meta'
 import { childrenNamed, clean, find, findAll, parseXML, textOf } from './xml'
@@ -48,10 +48,21 @@ export function parseComicInfo(xml: string): ComicInfo {
   }
 }
 
+/**
+ * Names one volume of a series: "Series Number" when ComicInfo numbers it (so
+ * the volumes of a series stay apart), else its Title, else the series.
+ */
+export function comicTitle(ci: Pick<ComicInfo, 'series' | 'number' | 'title'>): string {
+  const series = clean(ci.series)
+  const num = clean(ci.number)
+  if (series && num) return `${series} ${num}`
+  return clean(ci.title) || series
+}
+
 /** Applies ComicInfo to a comic's metadata (and names a single untitled episode). */
 export function applyComicInfo(m: BookMeta, ci: ComicInfo, layout: ComicLayout): void {
   m.series = clean(ci.series)
-  m.title = clean(ci.series) || clean(ci.title)
+  m.title = comicTitle(ci)
   m.seriesIndex = clean(ci.number)
   m.description = clean(ci.summary)
   m.publisher = clean(ci.publisher)
@@ -98,7 +109,11 @@ export async function planComic(read: ReadAt, zip: ZipEntry[]): Promise<ComicPla
     try {
       const ci = parseComicInfo(decodeBytes(await readZipEntry(read, info, 8 << 20), 'utf-8'))
       applyComicInfo(meta, ci, layout)
-      if (ci.frontCover !== null && ci.frontCover < layout.pages.length) coverPage = ci.frontCover
+      // FrontCover counts the archive's images in natural order, not reading order.
+      const sorted = sortedImages(zip.filter((e) => !e.dir).map((e) => e.name))
+      const front = ci.frontCover !== null ? sorted[ci.frontCover] : undefined
+      const at = front ? layout.pages.findIndex((p) => p.name === front) : -1
+      if (at >= 0) coverPage = at
     } catch {
       /* a broken ComicInfo.xml is ignored */
     }

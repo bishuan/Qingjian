@@ -36,6 +36,9 @@ export interface ImportSource {
   owned?: boolean
   /** The book's id on the sync server it came from. */
   server?: { url: string; id: string }
+  /** 系列导入: the series (and its middle level) the user filed the file under. */
+  series?: string
+  volume?: string
 }
 
 export type ImportStatus = 'queued' | 'working' | 'done' | 'duplicate' | 'failed'
@@ -309,7 +312,9 @@ export async function importOne(
         title: meta.title,
         authors: meta.authors,
         lang: meta.lang,
-        series: meta.series,
+        series: src.series?.trim() || meta.series,
+        volume: src.series?.trim() ? (src.volume?.trim() ?? '') : '',
+        inSeries: !!src.series?.trim(),
         seriesIndex: meta.seriesIndex,
         description: meta.description,
         publisher: meta.publisher,

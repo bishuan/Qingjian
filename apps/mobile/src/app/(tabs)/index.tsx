@@ -1,10 +1,19 @@
-import { FILTERS, coverColors, greetingKey, matchFilter, sortShelf, type ShelfFilter } from '@qingjian/core'
+import {
+  FILTERS,
+  compareTitles,
+  coverColors,
+  greetingKey,
+  matchFilter,
+  sortShelf,
+  type ShelfFilter,
+} from '@qingjian/core'
 import { FlashList } from '@shopify/flash-list'
 import { router } from 'expo-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Alert,
+  BackHandler,
   Modal,
   Pressable,
   ScrollView,
@@ -22,6 +31,7 @@ import { GroupsSheet } from '../../components/GroupsSheet'
 import { Cover } from '../../components/Cover'
 import { Icon } from '../../components/Icon'
 import { ImportPill } from '../../components/ImportDialog'
+import { SeriesPrompt } from '../../components/SeriesPrompt'
 import { Button, Chip, Glass } from '../../components/ui'
 import type { LocalBook } from '../../lib/db/repo'
 import { pickFiles, pickFolder } from '../../lib/library/pick'
@@ -53,6 +63,8 @@ export default function ShelfScreen() {
   const [q, setQ] = useState('')
   const [menu, setMenu] = useState<LocalBook | null>(null)
   const [chooser, setChooser] = useState(false)
+  // 系列: the series opened from its shelf tile (null: the shelf).
+  const [openSeries, setOpenSeries] = useState<string | null>(null)
   const del = useDeleteBook()
   // The book being listened to (听书 opens its player instead of the reader).
   const listening = useTts((s) => s.book?.id)
@@ -73,6 +85,48 @@ export default function ShelfScreen() {
       'title',
     )
   }, [books, filter, q, group])
+  // A series shares one tile on the shelf (not while searching or in a group);
+  // opened, its books are listed under each middle level.
+  const items = useMemo((): ShelfItem[] => {
+    if (openSeries) {
+      const out: ShelfItem[] = []
+      let last: string | null = null
+      for (const book of sortSeries(books.filter((b) => b.inSeries && b.series === openSeries))) {
+        if (book.volume !== last) {
+          last = book.volume
+          out.push({ kind: 'volume', volume: book.volume })
+        }
+        out.push({ kind: 'book', book })
+      }
+      return out
+    }
+    if (q.trim() || group) return shown.map((book) => ({ kind: 'book', book }))
+    const out: ShelfItem[] = []
+    const tiles = new Map<string, LocalBook[]>()
+    for (const book of shown) {
+      if (!book.inSeries) {
+        out.push({ kind: 'book', book })
+        continue
+      }
+      let list = tiles.get(book.series)
+      if (!list) {
+        list = []
+        tiles.set(book.series, list)
+        out.push({ kind: 'series', name: book.series, books: list })
+      }
+      list.push(book)
+    }
+    for (const list of tiles.values()) list.splice(0, list.length, ...sortSeries(list))
+    return out
+  }, [books, shown, q, group, openSeries])
+  useEffect(() => {
+    if (!openSeries) return
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setOpenSeries(null)
+      return true
+    })
+    return () => sub.remove()
+  }, [openSeries])
   const hero = books.find((b) => b.progress && !b.progress.finished && b.progress.percent > 0) ?? null
   const cell = Math.floor((width - PAD * 2 - GAP * (COLUMNS - 1)) / COLUMNS)
 
@@ -217,7 +271,19 @@ export default function ShelfScreen() {
           </Glass>
         </Pressable>
       ) : null}
-      {books.length ? (
+      {openSeries ? (
+        <View style={styles.seriesBar}>
+          <Chip
+            testID="series-back"
+            label={t('series.backToShelf')}
+            on={false}
+            onPress={() => setOpenSeries(null)}
+          />
+          <Text style={[type.title2, { color: p.text1, flex: 1 }]} numberOfLines={1} testID="series-title">
+            {openSeries}
+          </Text>
+        </View>
+      ) : books.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           {FILTERS.map((f) => (
             <Chip
@@ -274,12 +340,18 @@ export default function ShelfScreen() {
       <Ambient tint={hero ? coverColors(hero.title)[0] : null} />
       <FlashList
         testID="shelf-list"
-        data={shown}
+        data={items}
         // Import progress grows the header while books are added; keeping the
         // visible position would scroll the shelf away from the import panel.
         maintainVisibleContentPosition={{ disabled: true }}
         numColumns={COLUMNS}
-        keyExtractor={(b) => b.id}
+        keyExtractor={(it) =>
+          it.kind === 'book' ? it.book.id : it.kind === 'series' ? `series:${it.name}` : `volume:${it.volume}`
+        }
+        getItemType={(it) => it.kind}
+        overrideItemLayout={(layout, it) => {
+          if (it.kind === 'volume') layout.span = COLUMNS
+        }}
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         contentContainerStyle={{
@@ -287,22 +359,64 @@ export default function ShelfScreen() {
           paddingHorizontal: PAD - GAP / 2,
           paddingBottom: 24,
         }}
-        renderItem={({ item }) => (
-          <Pressable
-            testID={`book-${item.title}`}
-            accessibilityRole="button"
-            accessibilityLabel={item.title}
-            onPress={() => openBook(item)}
-            onLongPress={() => setMenu(item)}
-            style={({ pressed }) => [styles.book, { width: cell + GAP, opacity: pressed ? 0.85 : 1 }]}
-          >
-            <Cover book={item} width={cell} />
-            <Text style={[type.footnote, { color: p.text1, width: cell, marginTop: 6 }]} numberOfLines={2}>
-              {item.title}
+        renderItem={({ item: it }) =>
+          it.kind === 'volume' ? (
+            <Text
+              testID={`series-volume-${it.volume}`}
+              style={[
+                type.title2,
+                { color: p.text1, paddingHorizontal: GAP / 2, paddingTop: 8, paddingBottom: 10 },
+              ]}
+            >
+              {it.volume || t('series.noVolume')}
             </Text>
-            <BookStatus book={item} />
-          </Pressable>
-        )}
+          ) : it.kind === 'series' ? (
+            <Pressable
+              testID={`series-${it.name}`}
+              accessibilityRole="button"
+              accessibilityLabel={it.name}
+              onPress={() => setOpenSeries(it.name)}
+              style={({ pressed }) => [styles.book, { width: cell + GAP, opacity: pressed ? 0.85 : 1 }]}
+            >
+              <View style={{ paddingTop: 6, paddingRight: 6 }}>
+                <View
+                  style={[
+                    styles.seriesSheet,
+                    { width: cell, borderColor: p.line, backgroundColor: p.fill, top: 0, left: 6 },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.seriesSheet,
+                    { width: cell, borderColor: p.line, backgroundColor: p.surface, top: 3, left: 3 },
+                  ]}
+                />
+                <Cover book={it.books[0]!} width={cell - 6} />
+              </View>
+              <Text style={[type.footnote, { color: p.text1, width: cell, marginTop: 6 }]} numberOfLines={2}>
+                {it.name}
+              </Text>
+              <Text style={[type.caption, { color: p.text2, marginTop: 2 }]} numberOfLines={1}>
+                {t('series.count', { count: it.books.length })}
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              testID={`book-${it.book.title}`}
+              accessibilityRole="button"
+              accessibilityLabel={it.book.title}
+              onPress={() => openBook(it.book)}
+              onLongPress={() => setMenu(it.book)}
+              style={({ pressed }) => [styles.book, { width: cell + GAP, opacity: pressed ? 0.85 : 1 }]}
+            >
+              <Cover book={it.book} width={cell} />
+              <Text style={[type.footnote, { color: p.text1, width: cell, marginTop: 6 }]} numberOfLines={2}>
+                {it.book.title}
+              </Text>
+              <BookStatus book={it.book} />
+            </Pressable>
+          )
+        }
       />
       <BookSheet
         book={menu}
@@ -311,6 +425,7 @@ export default function ShelfScreen() {
         onManageGroups={() => setManageGroups(true)}
       />
       <GroupsSheet visible={manageGroups} onClose={() => setManageGroups(false)} />
+      <SeriesPrompt />
       <Modal visible={chooser} transparent animationType="fade" onRequestClose={() => setChooser(false)}>
         <Pressable style={styles.scrim} onPress={() => setChooser(false)} testID="import-chooser-scrim">
           <View
@@ -370,6 +485,16 @@ function ChooserRow({
   )
 }
 
+type ShelfItem =
+  | { kind: 'book'; book: LocalBook }
+  | { kind: 'series'; name: string; books: LocalBook[] }
+  | { kind: 'volume'; volume: string }
+
+/** A series' books: by middle level (none first), then title, in 自然排序. */
+function sortSeries(books: LocalBook[]): LocalBook[] {
+  return [...books].sort((a, b) => compareTitles(a.volume, b.volume) || compareTitles(a.title, b.title))
+}
+
 function BookStatus({ book }: { book: LocalBook }) {
   const { t } = useTranslation()
   const p = usePalette()
@@ -423,6 +548,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     borderWidth: StyleSheet.hairlineWidth,
     elevation: 12,
+  },
+  seriesBar: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  seriesSheet: {
+    position: 'absolute',
+    bottom: 6,
+    borderRadius: radius.s,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   sheetRow: {
     minHeight: 52,

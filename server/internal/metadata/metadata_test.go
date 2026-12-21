@@ -273,7 +273,7 @@ func TestCBZComicInfoAndChapters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Type != TypeComic || m.Title != "狐灯夜行" || m.Direction != DirRTL {
+	if m.Type != TypeComic || m.Title != "狐灯夜行 3" || m.Series != "狐灯夜行" || m.Direction != DirRTL {
 		t.Errorf("meta %+v", m)
 	}
 	if m.PageCount != 3 {

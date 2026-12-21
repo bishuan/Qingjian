@@ -144,7 +144,7 @@ with run(a) as r:
     covers_loaded(page)
 
     # 5. CBR (RAR 5): pages stream from the archive like a CBZ
-    book(page, '星海拾荒者（RAR）').click()
+    book(page, '星海拾荒者（RAR） 7').click()
     page.wait_for_url('**/comic/**')
     expect(page.get_by_test_id('comic')).to_be_visible()
     images_loaded(page, '[data-testid=comic] img')

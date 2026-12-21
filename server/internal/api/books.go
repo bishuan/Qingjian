@@ -17,6 +17,7 @@ import (
 	"github.com/bishuan/Qingjian/server/internal/library"
 	"github.com/bishuan/Qingjian/server/internal/metadata"
 	"github.com/bishuan/Qingjian/server/internal/store"
+	"github.com/bishuan/Qingjian/server/internal/upload"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 )
@@ -44,7 +45,9 @@ type Book struct {
 	Format    string        `json:"format" enum:"epub,txt,pdf,cbz,cbr,cb7,mobi,azw3,fb2"`
 	Title     string        `json:"title"`
 	Authors   []string      `json:"authors"`
-	Series    string        `json:"series"`
+	Series    string        `json:"series" doc:"The series: its folder in the import library, else the file's own metadata"`
+	Volume    string        `json:"volume" doc:"The level between series and book the user named (a 卷, a 季, a character); empty when none"`
+	InSeries  bool          `json:"inSeries" doc:"Filed in a series folder of the import library (系列导入)"`
 	Lang      string        `json:"lang"`
 	Direction string        `json:"direction" enum:"ltr,rtl,ttb" doc:"ttb marks a vertical-scroll webtoon"`
 	PageCount int           `json:"pageCount"`
@@ -96,7 +99,14 @@ func (h *handlers) toBook(b *store.Book) Book {
 	if authors == nil {
 		authors = []string{}
 	}
-	return Book{ID: b.ID, Type: b.Type, Format: b.Format, Title: b.Title, Authors: authors, Series: b.Series,
+	series, volume, inSeries := b.Series, "", false
+	if h.d.Uploads != nil && b.LibraryDir != "" && h.d.Uploads.IsImportDir(context.Background(), b.LibraryDir) {
+		if s, v, ok := upload.SeriesOf(b.FilePath); ok {
+			series, volume, inSeries = s, v, true
+		}
+	}
+	return Book{ID: b.ID, Type: b.Type, Format: b.Format, Title: b.Title, Authors: authors, Series: series,
+		Volume: volume, InSeries: inSeries,
 		Lang: b.Lang, Direction: b.Direction, PageCount: b.PageCount, HasCover: b.CoverID != "",
 		Error: parseMeta(b.MetaJSON).Error, AddedAt: b.AddedAt, Progress: toProgress(b.Progress),
 		Uploaded: h.d.Uploads != nil && b.LibraryDir == h.d.Uploads.DefaultPath(), Hash: b.FileHash}

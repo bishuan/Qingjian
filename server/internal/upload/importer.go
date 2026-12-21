@@ -51,6 +51,10 @@ type Importer struct {
 
 	mu     sync.Mutex // serialises creation of the default library
 	moveMu sync.Mutex // one change of the import location at a time
+
+	targetMu  sync.Mutex // guards the cached import library path
+	targetDir *string
+	targetAt  time.Time
 }
 
 // NewImporter creates an Importer.
@@ -169,7 +173,9 @@ func (im *Importer) SetTarget(ctx context.Context, id string) (*Move, error) {
 		}
 		next = lib
 	}
-	if err := im.st.SetSetting(ctx, SettingTargetLibrary, id); err != nil {
+	err = im.st.SetSetting(ctx, SettingTargetLibrary, id)
+	im.forgetTarget()
+	if err != nil {
 		return nil, err
 	}
 	if old == nil || (next != nil && next.ID == old.ID) || (next == nil && im.IsDefault(old)) {
@@ -306,6 +312,62 @@ func CheckWritable(dir string) error {
 	return nil
 }
 
+// Placement files an upload in a series: Series is the series folder and
+// Volume the middle level the user names freely (a 卷, a 季, a character).
+type Placement struct {
+	Series string
+	Volume string
+}
+
+// Folder is the placement's folder below the library root ("" for a
+// standalone book), each name made safe for the file system.
+func (p Placement) Folder() string {
+	series := SanitizeFolderName(p.Series)
+	if series == "" {
+		return ""
+	}
+	if v := SanitizeFolderName(p.Volume); v != "" {
+		return series + "/" + v
+	}
+	return series
+}
+
+// SeriesOf reads the series and volume of a book from where it sits in the
+// import library: <series>/<volume>/<file> (deeper folders join the volume
+// with " · "), <series>/<file>, or a standalone book at the root (ok false).
+func SeriesOf(rel string) (series, volume string, ok bool) {
+	segs := strings.Split(filepath.ToSlash(rel), "/")
+	if len(segs) < 2 {
+		return "", "", false
+	}
+	dirs := segs[:len(segs)-1]
+	return dirs[0], strings.Join(dirs[1:], " · "), true
+}
+
+// IsImportDir reports whether dir is the root of the import library (the
+// current target or the default one), whose folders are series.
+func (im *Importer) IsImportDir(ctx context.Context, dir string) bool {
+	if dir == im.DefaultPath() {
+		return true
+	}
+	im.targetMu.Lock()
+	defer im.targetMu.Unlock()
+	if im.targetDir == nil || time.Since(im.targetAt) > 5*time.Second {
+		d := ""
+		if lib, err := im.CurrentTarget(ctx); err == nil && lib != nil {
+			d = lib.Path
+		}
+		im.targetDir, im.targetAt = &d, time.Now()
+	}
+	return *im.targetDir != "" && dir == *im.targetDir
+}
+
+func (im *Importer) forgetTarget() {
+	im.targetMu.Lock()
+	im.targetDir = nil
+	im.targetMu.Unlock()
+}
+
 // Result is a finished upload.
 type Result struct {
 	Book    *store.Book
@@ -316,10 +378,17 @@ type Result struct {
 // Import receives one file and indexes it. A file whose content hash matches
 // a book already on the shelf is not stored again; that book is returned with
 // Outcome Exists.
-func (im *Importer) Import(ctx context.Context, filename string, body io.Reader) (*Result, error) {
+//
+// With a Placement naming a series the file is filed in the series folder
+// of the import library, <series>/<volume>/<file> (see SeriesOf).
+func (im *Importer) Import(ctx context.Context, filename string, body io.Reader, place ...Placement) (*Result, error) {
 	name, err := SanitizeFilename(filename)
 	if err != nil {
 		return nil, err
+	}
+	var sub string
+	if len(place) > 0 {
+		sub = place[0].Folder()
 	}
 	lib, err := im.Target(ctx)
 	if err != nil {
@@ -345,7 +414,7 @@ func (im *Importer) Import(ctx context.Context, filename string, body io.Reader)
 			}
 		}
 	}
-	final, err := rc.Place(name)
+	final, err := rc.PlaceIn(sub, name)
 	if err != nil {
 		rc.Discard()
 		return nil, err

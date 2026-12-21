@@ -1,5 +1,5 @@
 import { type Book, urls } from '@qingjian/api'
-import { sortShelf, type ShelfSort } from '@qingjian/core'
+import { compareTitles, sortShelf, type ShelfSort } from '@qingjian/core'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -44,7 +44,7 @@ function status(b: Book, t: TFunction) {
 export function ShelfPage() {
   const { t } = useTranslation()
   const { me } = authApi.useRouteContext()
-  const { filter = 'all', group: groupId } = shelfApi.useSearch()
+  const { filter = 'all', group: groupId, series: seriesName } = shelfApi.useSearch()
   const { data: groupsData } = useGroups()
   const groupList = groupsData?.groups ?? []
   const groupAction = useGroupAction()
@@ -114,7 +114,11 @@ export function ShelfPage() {
     const needle = q.trim().toLowerCase()
     const hits = books.filter(
       (b) =>
-        (groupId ? !!group?.bookIds.includes(b.id) : matchFilter(b, filter)) &&
+        (seriesName
+          ? b.inSeries && b.series === seriesName
+          : groupId
+            ? !!group?.bookIds.includes(b.id)
+            : matchFilter(b, filter)) &&
         (!needle ||
           b.title.toLowerCase().includes(needle) ||
           b.authors.some((a) => a.toLowerCase().includes(needle))),
@@ -123,7 +127,31 @@ export function ShelfPage() {
       hits.map((b) => ({ ...b, readAt: b.progress?.updatedAt ?? 0 })),
       shelfSort,
     )
-  }, [books, filter, q, groupId, group, shelfSort])
+  }, [books, filter, q, groupId, group, shelfSort, seriesName])
+
+  // 系列: the books filed in a series share one tile on the shelf (not while
+  // searching or in a group); inside a series they are listed by middle level.
+  const entries = useMemo((): ShelfEntry[] => {
+    if (q.trim() || groupId || seriesName) return shown.map((book) => ({ kind: 'book', book }))
+    const out: ShelfEntry[] = []
+    const tiles = new Map<string, Book[]>()
+    for (const book of shown) {
+      if (!book.inSeries) {
+        out.push({ kind: 'book', book })
+        continue
+      }
+      let list = tiles.get(book.series)
+      if (!list) {
+        list = []
+        tiles.set(book.series, list)
+        out.push({ kind: 'series', name: book.series, books: list })
+      }
+      list.push(book)
+    }
+    for (const list of tiles.values()) list.splice(0, list.length, ...sortSeries(list))
+    return out
+  }, [shown, q, groupId, seriesName])
+  const seriesView = useMemo(() => (seriesName ? volumesOf(shown) : null), [seriesName, shown])
 
   // Bring the newest imported book into view once it is on the shelf, and
   // let its highlight fade after a few seconds.
@@ -162,6 +190,113 @@ export function ShelfPage() {
     ? t(`greetingLocal.${greetingKey(new Date().getHours())}`)
     : t(`greeting.${greetingKey(new Date().getHours())}`, { name: me.user.name })
   const todayPct = stats ? Math.min(100, Math.round((stats.todayMinutes / stats.goalMinutes) * 100)) : 0
+
+  const bookCell = (b: Book) => (
+    <div
+      key={b.id}
+      className={`${s.cell} ${menu === b.id ? s.menuOpen : ''}`}
+      data-book-menu={menu === b.id || undefined}
+    >
+      <button
+        className={`${s.book} ${fresh[b.id] ? s.fresh : ''}`}
+        onClick={() => open(b)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setMenu(b.id)
+        }}
+        data-testid="book"
+        data-book-id={b.id}
+        data-fresh={fresh[b.id] ? 'true' : undefined}
+        title={b.title}
+      >
+        <Cover book={b} />
+        <p>{b.title}</p>
+        {status(b, t)}
+      </button>
+      {transferFor(syncBooks, 'upload', b.id) ? (
+        <TransferStatus t={transferFor(syncBooks, 'upload', b.id)!} />
+      ) : null}
+      <button
+        className={s.more}
+        aria-label={t('shelf.more')}
+        title={t('shelf.more')}
+        aria-haspopup="menu"
+        aria-expanded={menu === b.id}
+        data-testid="book-more"
+        data-book-menu
+        onClick={() => setMenu(menu === b.id ? null : b.id)}
+      >
+        <Icon name="more" size={18} />
+      </button>
+      {menu === b.id ? (
+        <div className={s.menu} role="menu" data-book-menu>
+          {b.type !== 'comic' ? (
+            <button
+              role="menuitem"
+              data-testid="book-ai-guide"
+              onClick={() => {
+                setMenu(null)
+                void navigate({
+                  to: '/read/$bookId',
+                  params: { bookId: b.id },
+                  search: { ai: 'guide' },
+                })
+              }}
+            >
+              <span className={s.ai} style={{ ['--icon' as string]: `url("${sparkles}")` }} />
+              {t('shelf.aiGuide')}
+            </button>
+          ) : null}
+          {groupList.length ? <small className={s.menuTitle}>{t('groups.addTo')}</small> : null}
+          {groupList.map((g) => {
+            const on = g.bookIds.includes(b.id)
+            return (
+              <button
+                key={g.id}
+                role="menuitemcheckbox"
+                aria-checked={on}
+                data-testid="book-group"
+                onClick={() => groupAction.mutate({ op: 'member', id: g.id, bookId: b.id, in: !on })}
+              >
+                <Icon name={on ? 'check' : 'plus'} size={18} />
+                {g.name}
+              </button>
+            )
+          })}
+          {syncBooks?.connected &&
+          syncBooks.localOnly.includes(b.id) &&
+          !['queued', 'running'].includes(transferFor(syncBooks, 'upload', b.id)?.state ?? '') ? (
+            <button
+              role="menuitem"
+              data-testid="book-upload"
+              onClick={() => {
+                setMenu(null)
+                void transfer.upload(b.id)
+              }}
+            >
+              <Icon name="export" size={18} />
+              {t('desktop.upload')}
+            </button>
+          ) : null}
+          {/* Every item above is for any reader; deleting a book from the libraries is the admin's. */}
+          {isAdmin ? (
+            <button
+              role="menuitem"
+              className={s.danger}
+              data-testid="book-remove"
+              onClick={() => {
+                setMenu(null)
+                setRemoving(b)
+              }}
+            >
+              <Icon name="trash" size={18} />
+              {t('shelf.remove')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
 
   return (
     <>
@@ -277,7 +412,14 @@ export function ShelfPage() {
         ) : null}
 
         <div className={s.filter}>
-          {group ? (
+          {seriesName ? (
+            <>
+              <button className="chip" onClick={() => void navigate({ to: '/' })} data-testid="series-back">
+                {t('series.backToShelf')}
+              </button>
+              <h3 data-testid="series-title">{seriesName}</h3>
+            </>
+          ) : group ? (
             renaming !== null ? (
               <input
                 className={s.groupName}
@@ -301,7 +443,7 @@ export function ShelfPage() {
           ) : (
             <h3>{filter === 'all' ? t('shelf.allBooks') : t(`filters.${filter}`)}</h3>
           )}
-          {group ? (
+          {seriesName ? null : group ? (
             <>
               <button className="chip" data-testid="group-rename" onClick={() => setRenaming(group.name)}>
                 {t('groups.rename')}
@@ -385,116 +527,12 @@ export function ShelfPage() {
             <p>{t('shelf.noMatch')}</p>
           </div>
         ) : (
-          <div className={s.grid}>
-            {shown.map((b) => (
-              <div
-                key={b.id}
-                className={`${s.cell} ${menu === b.id ? s.menuOpen : ''}`}
-                data-book-menu={menu === b.id || undefined}
-              >
-                <button
-                  className={`${s.book} ${fresh[b.id] ? s.fresh : ''}`}
-                  onClick={() => open(b)}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    setMenu(b.id)
-                  }}
-                  data-testid="book"
-                  data-book-id={b.id}
-                  data-fresh={fresh[b.id] ? 'true' : undefined}
-                  title={b.title}
-                >
-                  <Cover book={b} />
-                  <p>{b.title}</p>
-                  {status(b, t)}
-                </button>
-                {transferFor(syncBooks, 'upload', b.id) ? (
-                  <TransferStatus t={transferFor(syncBooks, 'upload', b.id)!} />
-                ) : null}
-                <button
-                  className={s.more}
-                  aria-label={t('shelf.more')}
-                  title={t('shelf.more')}
-                  aria-haspopup="menu"
-                  aria-expanded={menu === b.id}
-                  data-testid="book-more"
-                  data-book-menu
-                  onClick={() => setMenu(menu === b.id ? null : b.id)}
-                >
-                  <Icon name="more" size={18} />
-                </button>
-                {menu === b.id ? (
-                  <div className={s.menu} role="menu" data-book-menu>
-                    {b.type !== 'comic' ? (
-                      <button
-                        role="menuitem"
-                        data-testid="book-ai-guide"
-                        onClick={() => {
-                          setMenu(null)
-                          void navigate({
-                            to: '/read/$bookId',
-                            params: { bookId: b.id },
-                            search: { ai: 'guide' },
-                          })
-                        }}
-                      >
-                        <span className={s.ai} style={{ ['--icon' as string]: `url("${sparkles}")` }} />
-                        {t('shelf.aiGuide')}
-                      </button>
-                    ) : null}
-                    {groupList.length ? <small className={s.menuTitle}>{t('groups.addTo')}</small> : null}
-                    {groupList.map((g) => {
-                      const on = g.bookIds.includes(b.id)
-                      return (
-                        <button
-                          key={g.id}
-                          role="menuitemcheckbox"
-                          aria-checked={on}
-                          data-testid="book-group"
-                          onClick={() =>
-                            groupAction.mutate({ op: 'member', id: g.id, bookId: b.id, in: !on })
-                          }
-                        >
-                          <Icon name={on ? 'check' : 'plus'} size={18} />
-                          {g.name}
-                        </button>
-                      )
-                    })}
-                    {syncBooks?.connected &&
-                    syncBooks.localOnly.includes(b.id) &&
-                    !['queued', 'running'].includes(transferFor(syncBooks, 'upload', b.id)?.state ?? '') ? (
-                      <button
-                        role="menuitem"
-                        data-testid="book-upload"
-                        onClick={() => {
-                          setMenu(null)
-                          void transfer.upload(b.id)
-                        }}
-                      >
-                        <Icon name="export" size={18} />
-                        {t('desktop.upload')}
-                      </button>
-                    ) : null}
-                    {/* Every item above is for any reader; deleting a book from the libraries is the admin's. */}
-                    {isAdmin ? (
-                      <button
-                        role="menuitem"
-                        className={s.danger}
-                        data-testid="book-remove"
-                        onClick={() => {
-                          setMenu(null)
-                          setRemoving(b)
-                        }}
-                      >
-                        <Icon name="trash" size={18} />
-                        {t('shelf.remove')}
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </div>
+          <ShelfGrid
+            entries={entries}
+            seriesView={seriesView}
+            bookCell={bookCell}
+            onSeries={(name) => void navigate({ to: '/', search: { series: name } })}
+          />
         )}
         {!groupId && !q.trim() ? <ServerBooks /> : null}
       </div>
@@ -529,5 +567,82 @@ export function ShelfPage() {
         />
       ) : null}
     </>
+  )
+}
+
+type ShelfEntry = { kind: 'book'; book: Book } | { kind: 'series'; name: string; books: Book[] }
+
+/** A series' books: by middle level, then title, both in 自然排序. */
+function sortSeries(books: Book[]): Book[] {
+  return [...books].sort((a, b) => compareTitles(a.volume, b.volume) || compareTitles(a.title, b.title))
+}
+
+/** A series' books grouped by middle level (books with none first). */
+function volumesOf(books: Book[]): { volume: string; books: Book[] }[] {
+  const m = new Map<string, Book[]>()
+  for (const b of sortSeries(books)) {
+    const list = m.get(b.volume) ?? []
+    list.push(b)
+    m.set(b.volume, list)
+  }
+  return [...m].map(([volume, list]) => ({ volume, books: list }))
+}
+
+/** The shelf grid: books and series tiles, or one series by middle level. */
+function ShelfGrid({
+  entries,
+  seriesView,
+  bookCell,
+  onSeries,
+}: {
+  entries: ShelfEntry[]
+  seriesView: { volume: string; books: Book[] }[] | null
+  bookCell: (b: Book) => React.ReactNode
+  onSeries: (name: string) => void
+}) {
+  const { t } = useTranslation()
+  if (seriesView)
+    return (
+      <>
+        {seriesView.map((sec) => (
+          <section
+            key={sec.volume}
+            className={s.volume}
+            data-testid="series-section"
+            data-volume={sec.volume}
+          >
+            <h4>
+              {sec.volume || t('series.noVolume')}
+              <em>{sec.books.length}</em>
+            </h4>
+            <div className={s.grid}>{sec.books.map((b) => bookCell(b))}</div>
+          </section>
+        ))}
+      </>
+    )
+  return (
+    <div className={s.grid}>
+      {entries.map((e) =>
+        e.kind === 'book' ? (
+          bookCell(e.book)
+        ) : (
+          <div key={`series:${e.name}`} className={s.cell}>
+            <button
+              className={`${s.book} ${s.seriesTile}`}
+              onClick={() => onSeries(e.name)}
+              data-testid="series"
+              data-series={e.name}
+              title={e.name}
+            >
+              <span className={s.seriesStack}>
+                <Cover book={e.books[0]!} />
+              </span>
+              <p>{e.name}</p>
+              <small>{t('series.count', { count: e.books.length })}</small>
+            </button>
+          </div>
+        ),
+      )}
+    </div>
   )
 }

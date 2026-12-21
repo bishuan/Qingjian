@@ -137,6 +137,13 @@ export interface UploadOptions {
   signal?: AbortSignal
   /** Injectable for tests and non-browser runtimes. */
   xhr?: () => XMLHttpRequest
+  /**
+   * 系列导入: file the book in this series of the import library, under the
+   * middle level the user named (a 卷, a 季, a character), as
+   * <series>/<volume>/<file>. Omitted: a standalone book.
+   */
+  series?: string
+  volume?: string
 }
 
 /** Thrown when an upload is cancelled through its AbortSignal. */
@@ -189,6 +196,11 @@ export function uploadBook(file: Blob, filename: string, opts: UploadOptions = {
       reject(new UploadAbortedError())
     }
     const form = new FormData()
+    // The server reads the fields that come before the file.
+    if (opts.series) {
+      form.append('series', opts.series)
+      if (opts.volume) form.append('volume', opts.volume)
+    }
     form.append('file', file, filename)
     xhr.send(form)
   })

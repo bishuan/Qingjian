@@ -15,6 +15,7 @@ import { Ambient } from './Ambient'
 import { Icon } from './Icon'
 import { Logo } from './Logo'
 import s from './Shell.module.css'
+import { SeriesPrompt } from './SeriesPrompt'
 import { UploadPanel } from './UploadPanel'
 import { UpdateNotice } from './UpdateNotice'
 
@@ -197,6 +198,7 @@ export function Shell() {
         <Outlet />
       </main>
       <UploadPanel />
+      <SeriesPrompt />
       {desktop ? <UpdateNotice /> : null}
     </div>
   )

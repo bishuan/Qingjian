@@ -439,6 +439,8 @@ func (m *Manager) DeleteBook(ctx context.Context, b *store.Book, deleteFile bool
 			m.log.Warn("delete book: path", "book", b.ID, "err", err)
 		} else if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			m.log.Warn("delete book: file", "path", p, "err", err)
+		} else {
+			removeEmptyParents(filepath.Dir(p), b.LibraryDir)
 		}
 	}
 	if b.CoverID != "" {
@@ -451,4 +453,16 @@ func (m *Manager) DeleteBook(ctx context.Context, b *store.Book, deleteFile bool
 	}
 	m.log.Info("book deleted", "book", b.ID, "title", b.Title, "file_deleted", deleteFile)
 	return nil
+}
+
+// removeEmptyParents removes dir and its parents up to (not including) root
+// while they are empty, so deleting the last book of a series folder
+// (<series>/<volume>/) does not leave the folders behind.
+func removeEmptyParents(dir, root string) {
+	root = filepath.Clean(root)
+	for dir = filepath.Clean(dir); dir != root && strings.HasPrefix(dir, root+string(filepath.Separator)); dir = filepath.Dir(dir) {
+		if os.Remove(dir) != nil { // not empty (or gone): stop
+			return
+		}
+	}
 }

@@ -113,3 +113,56 @@ func TestImportLocationInAFolderWithBooksLeavesThem(t *testing.T) {
 		t.Fatal("the user's library was removed")
 	}
 }
+
+func TestImportIntoSeriesFolder(t *testing.T) {
+	im, st := newImporter(t)
+	ctx := context.Background()
+	res, err := im.Import(ctx, "第一本.epub", bytes.NewReader(epub(t, "第一本")), Placement{Series: " 青鸾殇 ", Volume: "秦璐/外传"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Book.FilePath != "青鸾殇/秦璐_外传/第一本.epub" {
+		t.Fatalf("path %q", res.Book.FilePath)
+	}
+	if _, err := os.Stat(filepath.Join(im.DefaultPath(), "青鸾殇", "秦璐_外传", "第一本.epub")); err != nil {
+		t.Fatal(err)
+	}
+	if !im.IsImportDir(ctx, res.Book.LibraryDir) {
+		t.Fatal("the default library is the import library")
+	}
+	s, v, ok := SeriesOf(res.Book.FilePath)
+	if !ok || s != "青鸾殇" || v != "秦璐_外传" {
+		t.Fatalf("series %q %q %v", s, v, ok)
+	}
+	// Without a volume the book sits right in the series folder; without a
+	// series (or one that sanitises to nothing) at the root.
+	res, err = im.Import(ctx, "单本.epub", bytes.NewReader(epub(t, "单本")), Placement{Series: "...", Volume: "x"})
+	if err != nil || res.Book.FilePath != "单本.epub" {
+		t.Fatalf("standalone %+v %v", res, err)
+	}
+	if _, _, ok := SeriesOf(res.Book.FilePath); ok {
+		t.Fatal("a root book is standalone")
+	}
+	res, err = im.Import(ctx, "第二本.epub", bytes.NewReader(epub(t, "第二本")), Placement{Series: "青鸾殇"})
+	if err != nil || res.Book.FilePath != "青鸾殇/第二本.epub" {
+		t.Fatalf("series only %+v %v", res, err)
+	}
+	// Deleting the last book of a volume removes its empty folder.
+	b, err := st.BookByID(ctx, res.Book.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := im.mgr.DeleteBook(ctx, b, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(im.DefaultPath(), "青鸾殇")); err != nil {
+		t.Fatal("the series folder still holds 秦璐_外传")
+	}
+}
+
+func TestSeriesOfNestedFolders(t *testing.T) {
+	s, v, ok := SeriesOf("小说/第一卷/上/第1章.txt")
+	if !ok || s != "小说" || v != "第一卷 · 上" {
+		t.Fatalf("%q %q %v", s, v, ok)
+	}
+}

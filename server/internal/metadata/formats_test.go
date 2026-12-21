@@ -131,7 +131,7 @@ func TestCBRAndCB7Comics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Format != FormatCBR || m.Type != TypeComic || m.Title != "Store Test" || m.PageCount != 5 ||
+	if m.Format != FormatCBR || m.Type != TypeComic || m.Title != "Store Test 3" || m.PageCount != 5 ||
 		len(m.Cover) == 0 || m.CoverMime != "image/png" || len(m.Chapters) != 1 || m.Chapters[0].Title != "第 3 话 · Pages" {
 		t.Errorf("rar4: %+v", m)
 	}

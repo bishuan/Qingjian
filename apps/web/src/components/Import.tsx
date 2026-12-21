@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatBytes } from '../lib/format'
 import { useUploadSettings } from '../lib/queries'
-import { DEFAULT_EXTENSIONS, DEFAULT_MAX_BYTES, useUploads, type UploadLimits } from '../lib/uploads'
+import { useSeriesAsk } from '../lib/seriesAsk'
+import { DEFAULT_EXTENSIONS, DEFAULT_MAX_BYTES, type UploadLimits } from '../lib/uploads'
 import { Icon } from './Icon'
 import s from './Import.module.css'
 
@@ -15,15 +16,12 @@ export function useUploadLimits(): UploadLimits {
   }
 }
 
-/** Returns a function that queues files for upload with the current limits. */
+/**
+ * Returns a function that takes picked or dropped files: it first asks
+ * whether they are a series (SeriesPrompt), then queues them for upload.
+ */
 export function useAddFiles(): (files: File[]) => void {
-  const limits = useUploadLimits()
-  const add = useUploads((u) => u.add)
-  const ref = useRef(limits)
-  useEffect(() => {
-    ref.current = limits
-  })
-  return useCallback((files: File[]) => add(files, ref.current), [add])
+  return useSeriesAsk((a) => a.ask)
 }
 
 /** "导入书籍" button with a hidden multi-file picker. */

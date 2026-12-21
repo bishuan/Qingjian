@@ -252,6 +252,12 @@ ALTER TABLE shelf_groups ADD COLUMN name_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE shelf_groups ADD COLUMN position_at INTEGER NOT NULL DEFAULT 0;
 UPDATE shelf_groups SET name_at = updated_at, position_at = updated_at;
 `,
+  // 6: 系列 — a book filed in a series at import (in_series), under the middle
+  // level the user named (volume: a 卷, a 季, a character).
+  `
+ALTER TABLE books ADD COLUMN volume TEXT NOT NULL DEFAULT '';
+ALTER TABLE books ADD COLUMN in_series INTEGER NOT NULL DEFAULT 0;
+`,
 ]
 
 /** Brings a database to the latest schema. */

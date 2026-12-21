@@ -48,8 +48,10 @@ export function naturalCompare(a: string, b: string): number {
   return x.length - i - (y.length - j)
 }
 
+// The marker may follow letters, digits or "_" ("OnePiece_Ch001_01.jpg",
+// "p001_ch2.jpg"), so it is anchored on a non-letter rather than \b.
 const EPISODE_RE =
-  /(?:第\s*([0-9０-９]+)\s*[话話回集]|\b[Cc][Hh](?:[Aa][Pp][Tt][Ee][Rr]|\.)?\s*[_\- ]?([0-9]+)|\b[Ee][Pp](?:[Ii][Ss][Oo][Dd][Ee])?\.?\s*([0-9]+))/
+  /(?:第\s*([0-9０-９]+)\s*[话話回集]|(?:^|[^a-z])ch(?:apter|\.)?\s*[_\- ]?([0-9]+)|(?:^|[^a-z])ep(?:isode)?\.?\s*[_\- ]?([0-9]+))/i
 
 /** The episode number a file name carries, if any. */
 export function episodeNumber(name: string): number | null {
@@ -80,47 +82,100 @@ export interface ComicLayout {
   chapters: ComicChapter[]
 }
 
-const chapterTitle = (dir: string, n: number): string => {
-  const d = dir.replace(/_/g, ' ').trim()
-  return !d || d === '.' ? `第 ${n} 话` : d
+/** The archive's page images in natural order (what ComicInfo's <Page Image="N"> counts). */
+export function sortedImages(names: string[]): string[] {
+  return names.filter(isImageName).sort(naturalCompare)
 }
 
-/** Orders the page images of an archive and splits them into episodes. */
+/** Whether dir a contains dir b ("." contains everything). */
+const isAncestor = (a: string, b: string) => a !== b && (a === '.' || b.startsWith(`${a}/`))
+
+/** The folder every dir sits in ("." when none). */
+function commonDir(dirs: string[]): string {
+  if (!dirs.length) return '.'
+  let parts = dirs[0]!.split('/')
+  for (const d of dirs.slice(1)) {
+    const q = d.split('/')
+    let n = 0
+    while (n < parts.length && n < q.length && parts[n] === q[n]) n++
+    parts = parts.slice(0, n)
+  }
+  return parts.length ? parts.join('/') : '.'
+}
+
+/** A dir named below prefix, nested folders joined ("Vol 1 · Ch 1"). */
+function relDir(prefix: string, dir: string): string {
+  let rel = dir
+  if (prefix !== '.' && dir !== prefix) rel = dir.slice(prefix.length + 1)
+  else if (dir === prefix && prefix !== '.') rel = basename(dir)
+  if (rel === '.') return ''
+  return rel
+    .split('/')
+    .map((s) => s.replace(/_/g, ' ').trim())
+    .join(' · ')
+}
+
+const chapterTitle = (dir: string, n: number): string => (!dir || dir === '.' ? `第 ${n} 话` : dir)
+
+/**
+ * Orders the page images of an archive and splits them into episodes: by
+ * sub-folder when it has several (pages loose in a parent folder, such as a
+ * cover at the root, open the first episode below it), else by "第N话 / Ch.N /
+ * Ep.N" markers in the file names (unmarked pages join the episode around
+ * them, episodes in number order), else one episode.
+ */
 export function layoutComic(names: string[]): ComicLayout {
-  const imgs = names.filter(isImageName).sort(naturalCompare)
-  const dirs = new Set(imgs.map(dirname))
-  const chapters: { title: string }[] = []
-  let pages: ComicPageEntry[] = []
-  if (dirs.size > 1) {
+  const imgs = sortedImages(names)
+  const chapterOf: number[] = imgs.map(() => 0)
+  const lead: boolean[] = imgs.map(() => false)
+  const titles: string[] = []
+  const dirSet = [...new Set(imgs.map(dirname))]
+  const leaves = dirSet.filter((d) => !dirSet.some((o) => isAncestor(d, o))).sort(naturalCompare)
+  if (dirSet.length > 1) {
+    const prefix = commonDir(leaves)
     const idx = new Map<string, number>()
-    for (const n of imgs) {
+    leaves.forEach((d, i) => {
+      idx.set(d, i)
+      titles.push(chapterTitle(relDir(prefix, d), i + 1))
+    })
+    imgs.forEach((n, i) => {
       const d = dirname(n)
-      let ci = idx.get(d)
-      if (ci === undefined) {
-        chapters.push({ title: chapterTitle(basename(d), chapters.length + 1) })
-        ci = chapters.length - 1
-        idx.set(d, ci)
+      const ci = idx.get(d)
+      if (ci !== undefined) chapterOf[i] = ci
+      else {
+        lead[i] = true
+        chapterOf[i] = Math.max(
+          0,
+          leaves.findIndex((l) => isAncestor(d, l)),
+        )
       }
-      pages.push({ name: n, chapter: ci })
-    }
+    })
   } else {
-    const marked = imgs.some((n) => episodeNumber(basename(n)) !== null)
-    let last: number | null = null
-    for (const n of imgs) {
-      const ep = marked ? (episodeNumber(basename(n)) ?? 0) : 0
-      if (!chapters.length || (marked && ep !== last)) {
-        chapters.push({ title: marked ? `第 ${ep} 话` : '' })
-        last = ep
+    const eps = imgs.map((n) => episodeNumber(basename(n)))
+    const numbers = [...new Set(eps.filter((e): e is number => e !== null))].sort((a, b) => a - b)
+    if (!numbers.length) titles.push('')
+    else {
+      const idx = new Map(numbers.map((ep, i) => [ep, i]))
+      for (const ep of numbers) titles.push(`第 ${ep} 话`)
+      // Unmarked pages join the episode before them; leading ones the first after.
+      let cur = -1
+      eps.forEach((ep, i) => {
+        if (ep !== null) cur = idx.get(ep)!
+        chapterOf[i] = cur
+      })
+      let next = -1
+      for (let i = imgs.length - 1; i >= 0; i--) {
+        const ep = eps[i]
+        if (ep !== null && ep !== undefined) next = idx.get(ep)!
+        if (chapterOf[i]! < 0) chapterOf[i] = next
       }
-      pages.push({ name: n, chapter: chapters.length - 1 })
     }
   }
-  // Each chapter's pages contiguous (stable), then the counts.
-  pages = pages
-    .map((p, i) => ({ p, i }))
-    .sort((a, b) => a.p.chapter - b.p.chapter || a.i - b.i)
-    .map(({ p }) => p)
-  const out: ComicChapter[] = chapters.map((c) => ({ title: c.title, start: 0, pageCount: 0 }))
+  const order = imgs
+    .map((_, i) => i)
+    .sort((a, b) => chapterOf[a]! - chapterOf[b]! || Number(lead[b]) - Number(lead[a]) || a - b)
+  const pages: ComicPageEntry[] = order.map((i) => ({ name: imgs[i]!, chapter: chapterOf[i]! }))
+  const out: ComicChapter[] = titles.map((title) => ({ title, start: 0, pageCount: 0 }))
   pages.forEach((p, i) => {
     const c = out[p.chapter]!
     if (c.pageCount === 0) c.start = i
