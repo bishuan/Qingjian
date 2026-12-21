@@ -28,7 +28,9 @@ appId: io.github.bishuan.qingjian
             text: 正在朗读
           timeout: 15000
 - takeScreenshot: 73-edge-special-chapter
-# Sentence by sentence through the special characters to chapter 5.
+# Sentence by sentence through the special characters to chapter 5. Chapter 5
+# is a few short sentences, so the tap that reaches it can play it out before
+# the check: the book having ended (已读完) counts as reaching it too.
 - repeat:
     while:
       notVisible:
@@ -40,7 +42,7 @@ appId: io.github.bishuan.qingjian
       - extendedWaitUntil:
           visible:
             id: listen-state
-            text: 正在朗读
+            text: 正在朗读|已读完
           timeout: 15000
 - takeScreenshot: 74-edge-vertical-chapter
 # The last chapter plays out: the book ends, nothing hangs.
