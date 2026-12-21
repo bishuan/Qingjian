@@ -1,27 +1,25 @@
 import type { Idea } from '@qingjian/api'
 import { cardHeight, IDEA_CARD_LINES, masonry } from '@qingjian/core'
 import { router } from 'expo-router'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
 import { Icon } from '../../components/Icon'
-import { EmptyNotes, IdeaCard, IdeaSheet } from '../../components/notes'
-import { exportMarkdown, useDeleteIdea, useIdeas, useSaveIdea, useUpdateIdea } from '../../lib/notes'
+import { EmptyNotes, IdeaCard } from '../../components/notes'
+import { exportMarkdown, useDeleteIdea, useIdeas, useUpdateIdea } from '../../lib/notes'
 import { passageHref } from '../../lib/passages'
 import { type, usePalette } from '../../theme'
 
-/** 灵感 tab (PRD §4.7): two-column masonry, "+" opens the quick capture sheet. */
+/** 灵感 tab (PRD §4.7): two-column masonry of note slips; "+" opens a blank sheet to write on. */
 export default function IdeasScreen() {
   const { t, i18n } = useTranslation()
   const p = usePalette()
   const insets = useSafeAreaInsets()
   const { data } = useIdeas()
-  const save = useSaveIdea()
   const update = useUpdateIdea()
   const del = useDeleteIdea()
-  const [adding, setAdding] = useState(false)
   const ideas = useMemo(() => data?.ideas ?? [], [data])
   const columns = useMemo(
     () => masonry(ideas, 2, (i) => cardHeight(i.body, 10, i.bookTitle ? 4 : 3, IDEA_CARD_LINES)),
@@ -108,20 +106,12 @@ export default function IdeasScreen() {
       <Pressable
         testID="ideas-add"
         accessibilityRole="button"
-        accessibilityLabel={t('ideas.quick')}
-        onPress={() => setAdding(true)}
+        accessibilityLabel={t('ideas.newTitle')}
+        onPress={() => router.push({ pathname: '/idea/[id]', params: { id: 'new' } })}
         style={({ pressed }) => [styles.fab, { backgroundColor: pressed ? p.primaryPressed : p.primary }]}
       >
         <Icon name="plus" size={28} color={p.onPrimary} />
       </Pressable>
-      <IdeaSheet
-        visible={adding}
-        onClose={() => setAdding(false)}
-        onSave={(body) => {
-          save.mutate({ body })
-          setAdding(false)
-        }}
-      />
     </View>
   )
 }

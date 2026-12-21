@@ -6,7 +6,6 @@ import { FILTERS, matchFilter, type ShelfFilter } from '../lib/format'
 import { useGroupAction, useGroups } from '../lib/groups'
 import { useAnnotations, useIdeas } from '../lib/notes'
 import { keys, useBooks } from '../lib/queries'
-import { useUI } from '../lib/store'
 import { configureUploads } from '../lib/uploads'
 import { putCover } from '../lib/api'
 import { desktop } from '../lib/desktop'
@@ -53,19 +52,18 @@ export function Shell() {
   const qc = useQueryClient()
   const { data: notesData } = useAnnotations()
   const { data: ideasData } = useIdeas()
-  const focusIdea = useUI((u) => u.focusIdea)
 
   // ⌘⇧N: write an idea from anywhere (F-RD-09).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault()
-        void navigate({ to: '/ideas' }).then(focusIdea)
+        void navigate({ to: '/ideas', search: { idea: 'new' } }) // a blank sheet
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navigate, focusIdea])
+  }, [navigate])
 
   // Every finished upload refreshes the shelf (and the library counts).
   useEffect(() => {

@@ -6,12 +6,13 @@ import { Icon } from '../Icon'
 import s from './notes.module.css'
 
 /**
- * An idea opened from its card (F-ID-01): the whole idea, the passage it came
- * from and its source (jumps back into the book), when it was written and
- * edited, and 便签 / 复制 / 分享 / 删除. 编辑 (or clicking the text) edits it
- * in place: ⌘/Ctrl+Enter saves, Escape cancels; an empty idea is not saved.
- * The parent asks before closing while `onDirty` says there are unsaved
- * changes.
+ * An idea as a sheet of note paper (F-ID-01): 新建 opens a blank sheet to
+ * write on (Enter is a new line, ⌘/Ctrl+Enter or 保存 saves); a card opens its
+ * idea to read whole — the passage it came from and its source (jumps back
+ * into the book), when it was written and edited, and 便签 / 复制 / 分享 / 删除.
+ * 编辑 (or clicking the text) writes on the same sheet; Escape cancels; an
+ * empty idea is not saved. The parent asks before closing while `onDirty`
+ * says there are unsaved changes.
  */
 export function IdeaDetail({
   idea,
@@ -26,25 +27,30 @@ export function IdeaDetail({
   onShare,
   onDelete,
 }: {
-  idea: Idea
+  /** The idea to show; none: a blank sheet for a new one. */
+  idea?: Idea
   startEditing?: boolean
   saving?: boolean
-  /** Saves the new text; resolves once it is saved (editing then ends). */
-  onSave(body: string): Promise<unknown>
+  /** Saves the text (and, for a new idea, its paper); resolves once saved (editing then ends). */
+  onSave(body: string, kind: 'text' | 'sticky'): Promise<unknown>
   onDirty(dirty: boolean): void
   onClose(): void
   onSource?: () => void
-  onToggleSticky(): void
-  onCopy(): void
+  onToggleSticky?: () => void
+  onCopy?: () => void
   onShare?: () => void
-  onDelete(): void
+  onDelete?: () => void
 }) {
   const { t } = useTranslation()
-  const [editing, setEditing] = useState(startEditing)
-  const [draft, setDraft] = useState(idea.body)
+  const fresh = !idea
+  const saved = idea?.body ?? ''
+  const [editing, setEditing] = useState(startEditing || fresh)
+  const [draft, setDraft] = useState(saved)
+  // A new sheet picks its paper here; a saved idea switches with 便签.
+  const [paper, setPaper] = useState<'text' | 'sticky'>('text')
   const area = useRef<HTMLTextAreaElement>(null)
-  const state = ideaDraft(idea.body, draft)
-  const dirty = editing && state.dirty
+  const state = ideaDraft(saved, draft)
+  const dirty = editing && (fresh ? !!state.body : state.dirty)
 
   useEffect(() => onDirty(dirty), [dirty, onDirty])
   useEffect(() => () => onDirty(false), [onDirty])
@@ -57,27 +63,28 @@ export function IdeaDetail({
   }, [editing])
 
   const edit = () => {
-    setDraft(idea.body)
+    setDraft(saved)
     setEditing(true)
   }
   const cancel = () => {
-    setDraft(idea.body)
+    if (fresh) return onClose()
+    setDraft(saved)
     setEditing(false)
   }
   const save = () => {
     if (!state.canSave || saving) return
-    if (!state.dirty) return setEditing(false)
-    void onSave(state.body).then(
+    if (!fresh && !state.dirty) return setEditing(false)
+    void onSave(state.body, paper).then(
       () => setEditing(false),
       () => undefined,
     )
   }
-  const sticky = idea.kind === 'sticky'
-  const edited = idea.updatedAt - idea.createdAt > 60_000
+  const sticky = idea ? idea.kind === 'sticky' : paper === 'sticky'
+  const edited = !!idea && idea.updatedAt - idea.createdAt > 60_000
 
   return (
     <div
-      className={s.ideaDetail}
+      className={`${s.ideaDetail} ${s.paper} ${sticky ? s.paperSticky : ''}`}
       data-testid="idea-detail"
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
@@ -89,10 +96,22 @@ export function IdeaDetail({
       <div className={s.editorHead}>
         <h4>
           <Icon name="bulb" size={20} />
-          {editing ? t('ideas.edit') : t('ideas.title')}
+          {fresh ? t('ideas.newTitle') : editing ? t('ideas.edit') : t('ideas.title')}
         </h4>
         {editing ? (
           <>
+            {fresh ? (
+              <button
+                className={`icon-btn ${sticky ? 'on' : ''}`}
+                onClick={() => setPaper(sticky ? 'text' : 'sticky')}
+                aria-pressed={sticky}
+                aria-label={t('ideas.sticky')}
+                title={t('ideas.sticky')}
+                data-testid="idea-new-sticky"
+              >
+                <Icon name="palette" size={20} />
+              </button>
+            ) : null}
             <button className="wbtn ghost" onClick={cancel} data-testid="idea-edit-cancel">
               {t('common.cancel')}
             </button>
@@ -128,11 +147,11 @@ export function IdeaDetail({
       {editing ? (
         <textarea
           ref={area}
-          className={`${s.area} ${s.ideaArea}`}
+          className={s.paperArea}
           value={draft}
           maxLength={4000}
-          placeholder={t('ideas.placeholderShort')}
-          aria-label={t('ideas.edit')}
+          placeholder={t('ideas.write')}
+          aria-label={fresh ? t('ideas.newTitle') : t('ideas.edit')}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
@@ -144,7 +163,7 @@ export function IdeaDetail({
         />
       ) : (
         <div
-          className={`${s.ideaFull} ${sticky ? s.sticky : ''}`}
+          className={s.paperText}
           role="button"
           tabIndex={0}
           title={t('ideas.editAction')}
@@ -160,12 +179,16 @@ export function IdeaDetail({
           }}
           data-testid="idea-detail-body"
         >
-          {idea.body}
+          {saved}
         </div>
       )}
-      {editing && !state.canSave ? <small className={s.srcNote}>{t('ideas.emptyBody')}</small> : null}
+      {editing ? (
+        <small className={s.srcNote}>
+          {!state.canSave && !fresh ? t('ideas.emptyBody') : t('ideas.saveHint')}
+        </small>
+      ) : null}
 
-      {idea.quote ? (
+      {idea?.quote ? (
         <figure className={s.ideaQuote}>
           <figcaption>{t('ideas.quote')}</figcaption>
           <blockquote className={s.quote} data-testid="idea-detail-quote">
@@ -173,7 +196,7 @@ export function IdeaDetail({
           </blockquote>
         </figure>
       ) : null}
-      {idea.bookTitle ? (
+      {idea?.bookTitle ? (
         <button
           className={s.from}
           onClick={onSource}
@@ -187,18 +210,20 @@ export function IdeaDetail({
           </span>
         </button>
       ) : null}
-      <div className={s.ideaTimes}>
-        <time data-testid="idea-detail-created">
-          {t('ideas.created', { time: dateTime(idea.createdAt) })}
-        </time>
-        {edited ? (
-          <time data-testid="idea-detail-modified">
-            {t('ideas.modified', { time: dateTime(idea.updatedAt) })}
+      {idea ? (
+        <div className={s.ideaTimes}>
+          <time data-testid="idea-detail-created">
+            {t('ideas.created', { time: dateTime(idea.createdAt) })}
           </time>
-        ) : null}
-      </div>
+          {edited ? (
+            <time data-testid="idea-detail-modified">
+              {t('ideas.modified', { time: dateTime(idea.updatedAt) })}
+            </time>
+          ) : null}
+        </div>
+      ) : null}
 
-      {editing ? null : (
+      {editing || !idea ? null : (
         <div className={s.ideaActs}>
           <button
             className={`wbtn ghost ${sticky ? 'on' : ''}`}

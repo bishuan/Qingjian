@@ -293,23 +293,41 @@ with run(a) as r:
     expect(page.get_by_test_id('margin-note')).to_contain_text('故乡的回忆')
     on_screen(page, second['text'])
 
-    # 8. 灵感 page: the idea from the book (with its source), quick add, ⌘⇧N.
+    # 8. 灵感 page: the idea from the book (with its source); ⌘⇧N and 新建
+    # open a blank sheet of paper where Enter is a new line.
     page.get_by_role('button', name='返回').click()
     page.wait_for_url(a.base + '/')
     page.keyboard.press('ControlOrMeta+Shift+N')
-    page.wait_for_url('**/ideas')
-    expect(page.get_by_test_id('idea-input')).to_be_focused()
+    page.wait_for_url(re.compile(r'.*/ideas\?idea=new$'))
+    sheet = page.get_by_test_id('idea-detail')
+    expect(sheet.get_by_test_id('idea-edit-body')).to_be_focused()
     grid = page.get_by_test_id('ideas-grid')
     expect(grid.get_by_test_id('idea-card')).to_have_count(1)
     expect(grid.get_by_test_id('idea-source')).to_contain_text('来自《呐喊（选）》')
-    page.get_by_test_id('idea-input').fill('读书笔记可以按「概念—例子—疑问」三栏整理。')
+    body = sheet.get_by_test_id('idea-edit-body')
+    body.press_sequentially('读书笔记可以按三栏整理：')
+    body.press('Enter')  # a new line, not a save
+    body.press_sequentially('概念—例子—疑问。')
+    expect(body).to_have_value('读书笔记可以按三栏整理：\n概念—例子—疑问。')
+    shoot(r, 'idea-new', prepare=lambda: expect(sheet).to_be_visible())
     with page.expect_response(lambda x: x.url.endswith('/api/ideas') and x.request.method == 'POST'):
-        page.get_by_test_id('idea-input').press('Enter')
+        sheet.get_by_test_id('idea-edit-save').click()
+    expect(sheet).to_have_count(0)
+    expect(page).to_have_url(re.compile(r'/ideas$'))
     expect(grid.get_by_test_id('idea-card')).to_have_count(2)
+    expect(grid.get_by_test_id('idea-card').first.get_by_test_id('idea-card-body')).to_have_text(
+        '读书笔记可以按三栏整理：\n概念—例子—疑问。'
+    )
     for text in ('把「故乡」读成一封写给过去的信。', '少年闰土的月亮，和今天的月亮是同一个吗？'):
-        page.get_by_test_id('idea-input').fill(text)
-        page.get_by_test_id('idea-input').press('Enter')
+        page.get_by_test_id('idea-new').click()
+        page.get_by_test_id('idea-edit-body').fill(text)
+        page.get_by_test_id('idea-edit-body').press('ControlOrMeta+Enter')
+        expect(page.get_by_test_id('idea-detail')).to_have_count(0)
     expect(grid.get_by_test_id('idea-card')).to_have_count(4)
+    # A blank sheet closes without asking; a written one asks before 放弃.
+    page.get_by_test_id('idea-new').click()
+    page.get_by_test_id('idea-edit-cancel').click()
+    expect(page.get_by_test_id('idea-detail')).to_have_count(0)
     # A sticky one (便签黄).
     grid.get_by_test_id('idea-card').first.hover()
     grid.get_by_test_id('idea-card').first.get_by_role('button', name='便签').click()
@@ -338,7 +356,7 @@ with run(a) as r:
     # 编辑 → an empty idea cannot be saved → closing with unsaved changes asks
     # first (取消 keeps the draft) → 保存 (PATCH) → the card shows the new
     # text, cut off after six lines.
-    first = '读书笔记可以按「概念—例子—疑问」三栏整理。'
+    first = '读书笔记可以按三栏整理：\n概念—例子—疑问。'
     edited = first + '\n' + '\n'.join(f'第{n}行：再补一句。' for n in range(1, 9))
     card = grid.get_by_test_id('idea-card').filter(has_text='三栏整理')
     card.get_by_test_id('idea-card-body').click()

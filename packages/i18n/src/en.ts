@@ -686,6 +686,11 @@ export const en: Messages = {
     copy: 'Copy',
     copied: 'Copied',
     gone: 'This idea is no longer here',
+    new: 'New',
+    newTitle: 'New idea',
+    write: 'Write something…',
+    saveHint: 'Enter for a new line, ⌘ / Ctrl + Enter to save',
+    paper: 'Paper',
   },
   ai: {
     title: 'AI reading help',

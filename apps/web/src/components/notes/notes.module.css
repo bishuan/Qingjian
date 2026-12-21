@@ -441,3 +441,55 @@
 .ideaActs :global(.on) {
   color: var(--primary-text);
 }
+
+/* 灵感 as a sheet of note paper: ruled lines under the text, the sticky
+   variant in its yellow. The dialog around it adds no frame of its own. */
+.paper {
+  --paper-bg: var(--surface);
+  --paper-rule: var(--line);
+  margin: -20px;
+  padding: 20px 24px 18px;
+  border-radius: var(--r-l);
+  background: var(--paper-bg);
+  min-height: min(560px, 76vh);
+}
+.paperSticky {
+  --paper-bg: var(--sticky);
+  --paper-rule: var(--sticky-line);
+}
+.paperArea,
+.paperText {
+  flex: 1;
+  width: 100%;
+  min-height: 320px;
+  padding: 0 2px;
+  font-size: 16px;
+  line-height: 30px;
+  color: var(--text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 29px,
+    var(--paper-rule) 29px,
+    var(--paper-rule) 30px
+  );
+  background-attachment: local;
+}
+.paperArea {
+  resize: none;
+  border: 0;
+  outline: none;
+  max-height: 60vh;
+  overflow: auto;
+}
+.paperArea::placeholder {
+  color: var(--text-3);
+}
+.paperText {
+  max-height: 56vh;
+  overflow: auto;
+  cursor: text;
+  outline-offset: 4px;
+}
