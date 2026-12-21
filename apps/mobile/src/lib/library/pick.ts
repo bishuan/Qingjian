@@ -2,7 +2,8 @@
 import { formatOf } from '@qingjian/core/formats'
 import * as DocumentPicker from 'expo-document-picker'
 import { Directory, File } from 'expo-file-system'
-import { useImports, type ImportSource } from './importer'
+import type { ImportSource } from './importer'
+import { useSeriesAsk } from './seriesAsk'
 
 /** Opens the system picker (several files at once) and imports what was chosen. */
 export async function pickFiles(): Promise<number> {
@@ -15,7 +16,7 @@ export async function pickFiles(): Promise<number> {
   })
   if (res.canceled) return 0
   const list: ImportSource[] = res.assets.map((a) => ({ uri: a.uri, name: a.name, owned: true }))
-  useImports.getState().add(list)
+  useSeriesAsk.getState().ask(list) // 是否是系列书籍？ then import
   return list.length
 }
 
@@ -41,6 +42,6 @@ export async function pickFolder(): Promise<number | null> {
     return null // cancelled
   }
   const list = booksIn(dir)
-  useImports.getState().add(list)
+  useSeriesAsk.getState().ask(list)
   return list.length
 }

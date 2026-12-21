@@ -53,6 +53,14 @@ describe('Library: books', () => {
     expect(lib.book(b.id)?.progress).toMatchObject({ percent: 0.4, chapter: '一', finished: false })
   })
 
+  it('keeps the series a book was filed in at import (系列)', () => {
+    const { lib } = setup()
+    const a = lib.addBook(book({ hash: 's1', series: '青鸾殇', volume: '秦璐', inSeries: true }))
+    const b = lib.addBook(book({ hash: 's2', series: 'ComicInfo 系列' }))
+    expect(lib.book(a.id)).toMatchObject({ series: '青鸾殇', volume: '秦璐', inSeries: true })
+    expect(lib.book(b.id)).toMatchObject({ series: 'ComicInfo 系列', volume: '', inSeries: false })
+  })
+
   it('keeps comic pages and chapters and removes everything with the book', () => {
     const { lib } = setup()
     const b = lib.addBook(book({ format: 'cbz', type: 'comic' }), {

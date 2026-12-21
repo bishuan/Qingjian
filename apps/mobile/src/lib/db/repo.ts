@@ -64,6 +64,9 @@ export interface NewBook {
   cover: string
   serverId?: string | null
   serverUrl?: string | null
+  /** 系列: filed in the series `series` at import, under the middle level `volume`. */
+  volume?: string
+  inSeries?: boolean
 }
 
 export interface ComicPage {
@@ -157,6 +160,8 @@ type BookRow = {
   lang: string
   series: string
   series_index: string
+  volume: string
+  in_series: number
   description: string
   publisher: string
   subjects: string
@@ -201,6 +206,8 @@ function toBook(r: BookRow): LocalBook {
     authors: json<string[]>(r.authors, []),
     lang: r.lang,
     series: r.series,
+    volume: r.volume ?? '',
+    inSeries: !!r.in_series,
     seriesIndex: r.series_index,
     description: r.description,
     publisher: r.publisher,
@@ -364,8 +371,9 @@ export class Library {
     this.db.transaction(() => {
       this.db.run(
         `INSERT INTO books (id, hash, format, type, title, authors, lang, series, series_index, description,
-          publisher, subjects, direction, page_count, size, file_name, file, cover, added_at, server_id, server_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          publisher, subjects, direction, page_count, size, file_name, file, cover, added_at, server_id, server_url,
+          volume, in_series)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         b.hash,
         b.format,
@@ -387,6 +395,8 @@ export class Library {
         this.clock(),
         b.serverId ?? null,
         b.serverUrl ?? null,
+        b.inSeries ? (b.volume ?? '') : '',
+        b.inSeries ? 1 : 0,
       )
       for (const p of comic?.pages ?? [])
         this.db.run(
