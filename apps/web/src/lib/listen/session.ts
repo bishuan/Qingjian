@@ -30,6 +30,11 @@ export interface ListenSource {
     max?: number
   }): Promise<TTSBatchLike | null>
   speak(cfi: string | null): Promise<boolean>
+  /**
+   * A sentence that starts on the page on screen and runs onto the next one,
+   * cut where the page ends (Reader.pageBreak); null when it fits.
+   */
+  pageBreak?(cfi: string): { text: string; cfi: string }[] | null
 }
 
 export type ListenEngine = 'system' | 'cloud'
@@ -224,12 +229,19 @@ async function playFrom(i: number): Promise<void> {
     return
   }
   set({ index: i, status: 'playing' })
-  void source?.speak(item.cfi)
+  const shown = source?.speak(item.cfi)
   saveHeard()
   void feed()
   engine.prefetch(s.items.slice(i + 1, i + 3).map((x) => x.text))
+  const parts = await pageParts(item, shown)
+  if (my !== run) return
   try {
-    await engine.speak(item.text, get().speed)
+    for (let k = 0; k < parts.length; k++) {
+      // The voice reaches the next page: turn to it and highlight the rest.
+      if (k > 0) void source?.speak(parts[k]!.cfi)
+      await engine.speak(parts[k]!.text, get().speed)
+      if (my !== run) break
+    }
   } catch (e) {
     if (my !== run) return
     if (e instanceof CloudVoiceError && get().engine === 'cloud') {
@@ -255,6 +267,32 @@ async function playFrom(i: number): Promise<void> {
     return
   }
   void playFrom(i + 1)
+}
+
+/** How long a sentence waits for its page to show before it is read whole. */
+const PAGE_WAIT_MS = 400
+
+/**
+ * The parts to read a sentence in: the sentence whole, or, when it runs off
+ * the page on screen, the part on screen and then the rest (so the page
+ * turns when the voice gets there, not at the next sentence).
+ */
+async function pageParts(
+  item: Sentence,
+  shown: Promise<boolean> | undefined,
+): Promise<{ text: string; cfi: string }[]> {
+  const whole = [{ text: item.text, cfi: item.cfi }]
+  if (!source?.pageBreak || !shown) return whole
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<boolean>((r) => (timer = setTimeout(() => r(false), PAGE_WAIT_MS)))
+  try {
+    if (!(await Promise.race([shown, late]))) return whole
+    return source.pageBreak(item.cfi) ?? whole
+  } catch {
+    return whole
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 // ---- controls ----

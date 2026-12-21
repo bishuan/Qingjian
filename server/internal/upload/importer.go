@@ -2,12 +2,15 @@ package upload
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,7 +49,8 @@ type Importer struct {
 	maxBytes int64
 	log      *slog.Logger
 
-	mu sync.Mutex // serialises creation of the default library
+	mu     sync.Mutex // serialises creation of the default library
+	moveMu sync.Mutex // one change of the import location at a time
 }
 
 // NewImporter creates an Importer.
@@ -121,19 +125,174 @@ func (im *Importer) Target(ctx context.Context) (*store.Library, error) {
 	return lib, nil
 }
 
+// SettingOwnedLibraries holds the IDs (a JSON array) of the libraries that
+// were made for imports by choosing an empty folder as the import location.
+// Like the default library, Qingjian owns every file in them: when the import
+// location moves on, their books move along and the folder is removed.
+const SettingOwnedLibraries = "upload.owned_libraries"
+
+// Move says what changing the import location did with the books already
+// imported.
+type Move struct {
+	Moved   int    // books moved to the new location
+	Failed  int    // books that could not be moved and stay where they were
+	OldPath string // the previous location, removed when it emptied
+	Removed bool   // the previous location's folder is gone
+}
+
 // SetTarget makes library id the upload target ("" restores the default).
-// The library directory must be writable.
-func (im *Importer) SetTarget(ctx context.Context, id string) error {
+// The library directory must be writable. When the previous target belongs
+// to Qingjian (the default uploads library, or a folder chosen empty for
+// imports), the books imported there move to the new target, and the old
+// library and its folder are removed once nothing is left in them.
+func (im *Importer) SetTarget(ctx context.Context, id string) (*Move, error) {
+	im.moveMu.Lock()
+	defer im.moveMu.Unlock()
+	old, err := im.CurrentTarget(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if old == nil {
+		// The default library, if it was created already.
+		if l, err := im.st.LibraryByPath(ctx, im.DefaultPath()); err == nil {
+			old = l
+		}
+	}
+	var next *store.Library
 	if id != "" {
 		lib, err := im.st.LibraryByID(ctx, id)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := CheckWritable(lib.Path); err != nil {
-			return err
+			return nil, err
+		}
+		next = lib
+	}
+	if err := im.st.SetSetting(ctx, SettingTargetLibrary, id); err != nil {
+		return nil, err
+	}
+	if old == nil || (next != nil && next.ID == old.ID) || (next == nil && im.IsDefault(old)) {
+		return &Move{}, nil
+	}
+	owned, err := im.owned(ctx)
+	if err != nil {
+		return nil, err
+	}
+	oldDefault := im.IsDefault(old)
+	if !oldDefault && !owned[old.ID] {
+		return &Move{}, nil // an ordinary library: its files are the user's
+	}
+	if next == nil {
+		if next, err = im.Target(ctx); err != nil { // creates the default library
+			return nil, err
 		}
 	}
-	return im.st.SetSetting(ctx, SettingTargetLibrary, id)
+	// Keep the move going if the client goes away: half a move is worse.
+	ctx = context.WithoutCancel(ctx)
+	res, err := im.mgr.Relocate(ctx, old, next)
+	if err != nil {
+		return nil, err
+	}
+	mv := &Move{Moved: res.Moved, Failed: res.Failed, OldPath: old.Path}
+	if res.Failed > 0 {
+		return mv, nil // the books left behind keep their library
+	}
+	if err := im.mgr.Remove(ctx, old.ID); err != nil {
+		return mv, err
+	}
+	delete(owned, old.ID)
+	if err := im.saveOwned(ctx, owned); err != nil {
+		return mv, err
+	}
+	mv.Removed = library.RemoveEmptyDirs(old.Path, isUploadLeftover)
+	im.log.Info("upload: import location moved", "from", old.Path, "to", next.Path, "books", res.Moved, "old_removed", mv.Removed)
+	return mv, nil
+}
+
+// SetTargetPath makes the folder at path the upload target: the library
+// already registered there, or a new one. A folder that is empty when it is
+// chosen becomes Qingjian's own, like the default (see SetTarget).
+func (im *Importer) SetTargetPath(ctx context.Context, path string) (*Move, error) {
+	p, err := library.NormalizePath(path)
+	if err != nil {
+		return nil, err
+	}
+	if p == im.DefaultPath() {
+		return im.SetTarget(ctx, "")
+	}
+	if err := CheckWritable(p); err != nil {
+		return nil, err
+	}
+	lib, err := im.st.LibraryByPath(ctx, p)
+	if errors.Is(err, store.ErrNotFound) {
+		empty := isEmptyDir(p)
+		if lib, err = im.mgr.Add(ctx, "", p, "mixed", true); err != nil {
+			return nil, err
+		}
+		if empty {
+			owned, err := im.owned(ctx)
+			if err != nil {
+				return nil, err
+			}
+			owned[lib.ID] = true
+			if err := im.saveOwned(ctx, owned); err != nil {
+				return nil, err
+			}
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	return im.SetTarget(ctx, lib.ID)
+}
+
+func (im *Importer) owned(ctx context.Context) (map[string]bool, error) {
+	v, err := im.st.Setting(ctx, SettingOwnedLibraries)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	if v == "" {
+		return out, nil
+	}
+	var ids []string
+	if err := json.Unmarshal([]byte(v), &ids); err != nil {
+		return out, nil // unreadable: nothing is owned
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
+func (im *Importer) saveOwned(ctx context.Context, owned map[string]bool) error {
+	ids := make([]string, 0, len(owned))
+	for id := range owned {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	b, _ := json.Marshal(ids)
+	return im.st.SetSetting(ctx, SettingOwnedLibraries, string(b))
+}
+
+// isEmptyDir reports whether dir holds nothing but hidden entries.
+func isEmptyDir(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".") {
+			return false
+		}
+	}
+	return true
+}
+
+// isUploadLeftover matches what an interrupted upload or a write check leaves.
+func isUploadLeftover(name string) bool {
+	return (strings.HasPrefix(name, tempPrefix) && strings.HasSuffix(name, tempSuffix)) ||
+		strings.HasPrefix(name, ".qj-write-test-")
 }
 
 // CheckWritable verifies that a file can be created in dir.

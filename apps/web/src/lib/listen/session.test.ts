@@ -165,6 +165,55 @@ describe('listening session', () => {
     expect(saved.map((p) => p.locator)).toEqual(['cfi-0-0', 'cfi-1-0', 'cfi-1-2'])
   })
 
+  it('turns the page in the middle of a sentence that runs onto the next page', async () => {
+    const { src, spoken } = book(1, 3)
+    const paged: ListenSource = {
+      ...src,
+      // s0-1 starts at the bottom of the page and ends on the next one.
+      pageBreak: (cfi) =>
+        cfi === 'cfi-0-1'
+          ? [
+              { text: 's0-1a', cfi: 'cfi-0-1' },
+              { text: 's0-1b', cfi: 'cfi-0-1b' },
+            ]
+          : null,
+    }
+    await start(paged)
+    await flush()
+    await sys.finish()
+    expect(sys.current).toBe('s0-1a')
+    expect(spoken.at(-1)).toBe('cfi-0-1')
+    await sys.finish()
+    // The voice reached the next page: it turns there and reads on.
+    expect(sys.current).toBe('s0-1b')
+    expect(spoken.at(-1)).toBe('cfi-0-1b')
+    expect(useListen.getState().index).toBe(1)
+    await sys.finish()
+    expect(sys.current).toBe('s0-2')
+    expect(sys.heard).toEqual(['s0-0', 's0-1a', 's0-1b'])
+    // Progress keeps the sentence's own position.
+    pause()
+    expect(saved.at(-1)?.locator).toBe('cfi-0-2')
+  })
+
+  it('stops a cut sentence where it is when paused', async () => {
+    const { src } = book(1, 2)
+    const paged: ListenSource = {
+      ...src,
+      pageBreak: () => [
+        { text: 'a', cfi: 'x' },
+        { text: 'b', cfi: 'y' },
+      ],
+    }
+    await start(paged)
+    await flush()
+    expect(sys.current).toBe('a')
+    pause()
+    await flush()
+    expect(sys.current).toBe(null)
+    expect(sys.heard).toEqual([])
+  })
+
   it('pauses, plays on from the same sentence, and skips both ways', async () => {
     const { src } = book(1, 5)
     await start(src)

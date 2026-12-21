@@ -278,21 +278,38 @@ function UploadTarget({ libs }: { libs: { id: string; name: string; path: string
   const { t } = useTranslation()
   const qc = useQueryClient()
   const showToast = useUI((u) => u.showToast)
+  const invalidate = useInvalidateShelf()
   const { data } = useUploadSettings()
   const [saving, setSaving] = useState(false)
+  const [picking, setPicking] = useState(false)
   const target = data?.target
   const value = target && !target.isDefault ? target.libraryId : ''
-  const change = async (libraryId: string) => {
+  const change = async (body: { libraryId: string } | { libraryId: ''; path: string }) => {
     setSaving(true)
     try {
-      const res = await unwrap(api.PUT('/api/uploads/settings', { body: { libraryId } }))
+      const res = await unwrap(api.PUT('/api/uploads/settings', { body }))
       qc.setQueryData(keys.uploadSettings, res)
-      showToast(t('settings.uploadTargetSaved'))
+      invalidate()
+      showToast(
+        res.moveFailed
+          ? t('settings.uploadTargetMoveFailed', { moved: res.moved ?? 0, failed: res.moveFailed })
+          : res.moved
+            ? t('settings.uploadTargetMoved', { count: res.moved })
+            : t('settings.uploadTargetSaved'),
+      )
     } catch (err) {
       showToast(err instanceof ApiError && err.status === 422 ? t('import.errors.target') : errorMessage(err))
     } finally {
       setSaving(false)
     }
+  }
+  const choose = () => {
+    // The desktop app has the system folder dialog.
+    if (desktop?.native) {
+      void pickFolder().then((p) => {
+        if (p) void change({ libraryId: '', path: p })
+      })
+    } else setPicking(true)
   }
   const others = libs.filter((l) => !(target?.isDefault && l.id === target.libraryId))
   return (
@@ -308,7 +325,7 @@ function UploadTarget({ libs }: { libs: { id: string; name: string; path: string
               className={s.targetSelect}
               value={value}
               disabled={saving || !data}
-              onChange={(e) => void change(e.target.value)}
+              onChange={(e) => void change({ libraryId: e.target.value })}
               aria-label={t('settings.uploadTarget')}
               data-testid="upload-target"
             >
@@ -319,16 +336,38 @@ function UploadTarget({ libs }: { libs: { id: string; name: string; path: string
                 </option>
               ))}
             </select>
-            <div className={s.libPath}>
-              {target?.path}
-              {target?.isDefault && !target.libraryId ? ` · ${t('settings.uploadTargetNotCreated')}` : ''}
+            <div className={s.libPath} data-testid="upload-target-path">
+              {saving
+                ? t('settings.uploadTargetMoving')
+                : `${target?.path ?? ''}${target?.isDefault && !target.libraryId ? ` · ${t('settings.uploadTargetNotCreated')}` : ''}`}
             </div>
+          </div>
+          <div className={s.libActs}>
+            <button
+              className="wbtn ghost"
+              onClick={choose}
+              disabled={saving || !data}
+              data-testid="upload-target-pick"
+            >
+              <Icon name="folder" size={18} />
+              {t('settings.uploadTargetPick')}
+            </button>
           </div>
         </div>
       </div>
       <p className={s.desc} style={{ marginTop: 8, paddingLeft: 4 }}>
         {t('settings.uploadTargetDesc')}
       </p>
+      {picking ? (
+        <DirPicker
+          initialPath={target?.path ?? ''}
+          onClose={() => setPicking(false)}
+          onPick={(p) => {
+            setPicking(false)
+            void change({ libraryId: '', path: p })
+          }}
+        />
+      ) : null}
     </div>
   )
 }
