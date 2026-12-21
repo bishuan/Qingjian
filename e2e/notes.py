@@ -405,13 +405,22 @@ with run(a) as r:
     page.get_by_test_id('book').filter(has_text='Alice').first.click()
     page.wait_for_url('**/read/**')
     reader_ready(page)
-    pdf = frame_with(page, '.textLayer span', where="e => e.textContent.trim().length > 12")
-    pdf.evaluate("""() => {
-      const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.trim().length > 12)
-      const node = span.firstChild, range = document.createRange()
-      range.setStart(node, 0); range.setEnd(node, Math.min(node.textContent.length, 12))
-      getSelection().removeAllRanges(); getSelection().addRange(range)
-    }""")
+    # pdf.js may still re-render the text layer right after it first shows up,
+    # dropping a selection made too early: select again until the bar shows.
+    for attempt in range(4):
+        pdf = frame_with(page, '.textLayer span', where="e => e.textContent.trim().length > 12")
+        pdf.evaluate("""() => {
+          const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.trim().length > 12)
+          const node = span.firstChild, range = document.createRange()
+          range.setStart(node, 0); range.setEnd(node, Math.min(node.textContent.length, 12))
+          getSelection().removeAllRanges(); getSelection().addRange(range)
+        }""")
+        try:
+            expect(bar).to_be_visible(timeout=5000)
+            break
+        except AssertionError:
+            if attempt == 3:
+                raise
     expect(bar).to_be_visible()
     with saved_annotation(page) as resp:
         bar.get_by_test_id('sel-highlight').click()
