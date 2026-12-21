@@ -1,5 +1,5 @@
 import type { ReadMode } from '@qingjian/comic'
-import type { AiStyle } from '@qingjian/core'
+import type { AiStyle, ShelfSort } from '@qingjian/core'
 import { DEFAULT_THEME, type Flow, type ReaderTheme, type Spread, type Zoom } from '@qingjian/reader'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
@@ -25,6 +25,9 @@ export interface Settings {
   tts: { engine: 'system' | 'cloud'; voiceURI: string; speed: number }
   setTTS(p: Partial<Settings['tts']>): void
   setDarkMode(v: boolean): void
+  /** How the shelf grid is ordered on this browser (default: 自然排序 by title). */
+  shelfSort: ShelfSort
+  setShelfSort(v: ShelfSort): void
   setReader(p: Partial<ReaderTheme>): void
   setFlow(f: Flow): void
   setComic(p: Partial<Settings['comic']>): void
@@ -70,6 +73,8 @@ export const useSettings = create<Settings>()(
       tts: { engine: 'system', voiceURI: '', speed: 1 },
       setTTS: (p) => set((s) => ({ tts: { ...s.tts, ...p } })),
       setDarkMode: (darkMode) => set({ darkMode }),
+      shelfSort: 'title',
+      setShelfSort: (shelfSort) => set({ shelfSort }),
       setReader: (p) =>
         set((s) => {
           const reader = { ...s.reader, ...p }

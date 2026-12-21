@@ -59,6 +59,7 @@ export const zhCN = {
     synced: '分组会同步到你登录同一账号的其他设备。',
   },
   shelf: {
+    sort: { label: '排序', title: '按书名', recent: '最近阅读', added: '最近导入' },
     allBooks: '全部书籍',
     search: '搜索书名、作者或系列',
     continue: '继续阅读',

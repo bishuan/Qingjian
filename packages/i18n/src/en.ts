@@ -75,6 +75,7 @@ export const en: Messages = {
     synced: 'Groups sync to your other devices signed in to the same account.',
   },
   shelf: {
+    sort: { label: 'Sort', title: 'By title', recent: 'Recently read', added: 'Recently added' },
     allBooks: 'All books',
     search: 'Search title, author or series',
     continue: 'Continue',
