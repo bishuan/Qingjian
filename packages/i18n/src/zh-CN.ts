@@ -374,6 +374,16 @@ export const zhCN = {
     importToast: '已加入 {{count}} 本',
     importToastMixed: '已加入 {{added}} 本，{{duplicate}} 本已在书架上',
     importOk: '知道了',
+    importLocation: '导入位置',
+    importLocationApp: 'App 内部存储',
+    importLocationDesc:
+      '导入的书会复制一份放在这里。可以选手机或 SD 卡上的文件夹；换位置时，已导入的书会一起搬过去。',
+    importPick: '选择文件夹…',
+    importBackToApp: '改回 App 内部存储',
+    importMoving: '正在搬书 {{done}} / {{total}}',
+    importMoved: '已换到新位置，搬了 {{count}} 本书',
+    importMoveFailed: '{{count}} 本书没搬成功，还留在原来的位置',
+    importMoveError: '没能换位置：{{message}}',
     localDesc: '书和笔记都保存在这台手机上，不需要电脑或服务器，断网也能读。',
     details: '详情',
     bookInfo: {

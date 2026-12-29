@@ -1,13 +1,17 @@
 import { formatBytes } from '@qingjian/core'
 import * as Application from 'expo-application'
 import { router } from 'expo-router'
-import type { ReactNode } from 'react'
+import { Directory } from 'expo-file-system'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ambient } from '../../components/Ambient'
 import { Glass, Row, Segmented } from '../../components/ui'
 import { isConfigured, useAiConfig } from '../../lib/ai'
+import { lib } from '../../lib/db/expo'
+import { moveLibrary } from '../../lib/library/importer'
+import { LOCATION_KEY, locationLabel } from '../../lib/library/location'
 import { PACK_VOICES } from '../../lib/tts/catalog'
 import { useBooks, useReadingStats } from '../../lib/queries'
 import { useSession } from '../../lib/session'
@@ -74,6 +78,8 @@ export default function SettingsScreen() {
           />
         </Group>
         <Text style={[type.caption, { color: p.text3, marginHorizontal: 16 }]}>{t('mobile.localDesc')}</Text>
+
+        <ImportLocation />
 
         <Group title={t('mobile.sync')}>
           <Row
@@ -146,6 +152,76 @@ export default function SettingsScreen() {
         </Group>
       </ScrollView>
     </View>
+  )
+}
+
+/**
+ * 导入位置: the App's own storage, or a folder the user picks (phone or SD
+ * card); changing it moves the books already imported (location.ts).
+ */
+function ImportLocation() {
+  const { t } = useTranslation()
+  const p = usePalette()
+  const [uri, setUri] = useState(() => lib().setting(LOCATION_KEY))
+  const [moving, setMoving] = useState<{ done: number; total: number } | null>(null)
+
+  const change = async (to: string | null) => {
+    if (to === uri) return
+    setMoving({ done: 0, total: 0 })
+    try {
+      const { moved, failed } = await moveLibrary(to, (done, total) => setMoving({ done, total }))
+      setUri(to)
+      if (failed) Alert.alert(t('mobile.importLocation'), t('mobile.importMoveFailed', { count: failed }))
+      else ToastAndroid.show(t('mobile.importMoved', { count: moved }), ToastAndroid.SHORT)
+    } catch (e) {
+      setUri(lib().setting(LOCATION_KEY))
+      Alert.alert(
+        t('mobile.importLocation'),
+        t('mobile.importMoveError', { message: e instanceof Error ? e.message : String(e) }),
+      )
+    } finally {
+      setMoving(null)
+    }
+  }
+  const pick = async () => {
+    try {
+      const dir = await Directory.pickDirectoryAsync()
+      if (dir?.uri) await change(dir.uri)
+    } catch {
+      /* the picker was cancelled */
+    }
+  }
+  const open = () =>
+    Alert.alert(
+      t('mobile.importLocation'),
+      t('mobile.importLocationDesc'),
+      [
+        { text: t('mobile.importPick'), onPress: () => void pick() },
+        ...(uri ? [{ text: t('mobile.importBackToApp'), onPress: () => void change(null) }] : []),
+        { text: t('common.cancel'), style: 'cancel' as const },
+      ],
+      { cancelable: true },
+    )
+
+  return (
+    <>
+      <Group title={t('mobile.importLocation')}>
+        <Row
+          title={t('mobile.importLocation')}
+          value={
+            moving
+              ? t('mobile.importMoving', { done: moving.done, total: moving.total })
+              : (locationLabel(uri) ?? t('mobile.importLocationApp'))
+          }
+          onPress={moving ? undefined : open}
+          testID="settings-import-location"
+          last
+        />
+      </Group>
+      <Text style={[type.caption, { color: p.text3, marginHorizontal: 16 }]}>
+        {t('mobile.importLocationDesc')}
+      </Text>
+    </>
   )
 }
 

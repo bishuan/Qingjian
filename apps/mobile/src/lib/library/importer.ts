@@ -27,6 +27,16 @@ import { QingjianArchive, archiveErrorCode } from '../../../modules/qingjian-arc
 import { lib } from '../db/expo'
 import type { ComicPage } from '../db/repo'
 import { BOOKS_DIR, COVERS_DIR, INBOX_DIR, docDir, docFile, ensureDir, fileReader, removePath } from './files'
+import {
+  LOCATION_KEY,
+  bookDir,
+  copyBook,
+  copyInto,
+  freeName,
+  importRoot,
+  safeName,
+  writeInto,
+} from './location'
 
 export interface ImportSource {
   uri: string
@@ -256,6 +266,10 @@ export async function importOne(
     }
     const { meta, comic } = parsed
     const id = newId()
+    // A folder the user picked (设置 → 导入位置), or the App's own storage.
+    const root = importRoot(lib())
+    const series = src.series?.trim() ?? ''
+    const place = root ? bookDir(root, series, series ? (src.volume ?? '') : '') : null
     ensureDir(BOOKS_DIR)
     let rel = `${BOOKS_DIR}/${id}.${meta.format === 'cbz' ? 'cbz' : extOf(src.name) === 'bin' ? meta.format : extOf(src.name)}`
     let cover = ''
@@ -263,8 +277,16 @@ export async function importOne(
 
     if (comic) {
       // Pages to image files, one entry at a time.
-      const dirRel = `${BOOKS_DIR}/${id}`
-      ensureDir(dirRel)
+      const pageDir = place
+        ? place.createDirectory(
+            freeName(
+              safeName(meta.title || src.name.replace(/\.[^.]*$/, '')),
+              new Set(place.list().map((e) => e.name)),
+            ),
+          )
+        : null
+      const dirRel = pageDir ? pageDir.uri : `${BOOKS_DIR}/${id}`
+      if (!pageDir) ensureDir(dirRel)
       created.push(dirRel)
       pages = []
       const sizes: { width: number; height: number }[] = []
@@ -274,10 +296,12 @@ export async function importOne(
           const bytes = await readZipEntry(r.read, comic.entries[i]!, 64 << 20)
           const type = sniffImage(bytes)
           const name = `${String(i).padStart(4, '0')}.${imageExtension(type)}`
-          await writeBytes(`${dirRel}/${name}`, bytes)
+          let pageFile = `${dirRel}/${name}`
+          if (pageDir) pageFile = writeInto(pageDir, name, bytes, type).uri
+          else await writeBytes(pageFile, bytes)
           const dim = imageSize(bytes) ?? { width: 0, height: 0 }
           sizes.push(dim)
-          pages.push({ index: i, file: `${dirRel}/${name}`, ...dim, chapter: comic.layout.pages[i]!.chapter })
+          pages.push({ index: i, file: pageFile, ...dim, chapter: comic.layout.pages[i]!.chapter })
         }
       } finally {
         r.close()
@@ -296,10 +320,16 @@ export async function importOne(
         created.push(cover)
       }
       onStage('copy')
-      const dest = docFile(rel)
-      if (temp) await file.move(dest)
-      else await file.copy(dest)
-      created.push(rel)
+      if (place) {
+        rel = (await copyInto(file, place, safeName(src.name))).uri
+        created.push(rel)
+        if (temp) file.delete()
+      } else {
+        const dest = docFile(rel)
+        if (temp) await file.move(dest)
+        else await file.copy(dest)
+        created.push(rel)
+      }
     }
 
     onStage('save')
@@ -356,4 +386,48 @@ export function importInbox(): number {
   const files = dir.list().filter((f): f is File => f instanceof File)
   useImports.getState().add(files.map((f) => ({ uri: f.uri, name: f.name, owned: true })))
   return files.length
+}
+
+/**
+ * Changes the import location (null: back to the App's private storage) and
+ * moves every book there: each book is copied, the database pointed at the
+ * copy, then the old files removed. A book that fails keeps its old files and
+ * is counted in `failed`. Imports wait until the move is done.
+ */
+export async function moveLibrary(
+  to: string | null,
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ moved: number; failed: number }> {
+  while (running) await new Promise((r) => setTimeout(r, 200))
+  running = true
+  try {
+    const db = lib()
+    const target = to ? new Directory(to) : null
+    if (target && !target.exists) throw new Error('the folder is not there any more')
+    db.setSetting(LOCATION_KEY, to)
+    const books = db.books()
+    let moved = 0
+    let failed = 0
+    for (const [i, b] of books.entries()) {
+      onProgress?.(i, books.length)
+      const already = to ? b.file.startsWith(to) : !/^[a-z][a-z0-9+.-]*:\/\//i.test(b.file)
+      if (already) continue
+      const pages = b.type === 'comic' ? db.comicLayout(b.id).pages : undefined
+      try {
+        const next = await copyBook({ ...b, pages }, target)
+        db.relocateBook(b.id, next)
+        removePath(b.file)
+        moved++
+      } catch (e) {
+        console.warn(`[import] could not move ${b.fileName}: ${e instanceof Error ? e.message : String(e)}`)
+        failed++
+      }
+    }
+    onProgress?.(books.length, books.length)
+    useImports.setState((s) => ({ version: s.version + 1 }))
+    return { moved, failed }
+  } finally {
+    running = false
+    void run() // imports queued while moving
+  }
 }
