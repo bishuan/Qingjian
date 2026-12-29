@@ -33,7 +33,7 @@ export interface LocalBook extends Book {
   size: number
   /** Original file name (a TXT book's title and the reader's format hint come from it). */
   fileName: string
-  /** Book file, relative to the App's document directory. */
+  /** Book file, relative to the App's document directory, or its URI in a picked folder. */
   file: string
   /** Cover image, relative to the document directory ('' = generated cover). */
   cover: string
@@ -443,6 +443,18 @@ export class Library {
     if (patch.serverId !== undefined) set('server_id', patch.serverId)
     if (patch.serverUrl !== undefined) set('server_url', patch.serverUrl)
     if (cols.length) this.db.run(`UPDATE books SET ${cols.join(', ')} WHERE id = ?`, ...vals, id)
+  }
+
+  /** Points a book at its files' new place (its import location changed). */
+  relocateBook(
+    id: string,
+    moved: { file: string; cover: string; pages?: { index: number; file: string }[] },
+  ): void {
+    this.db.transaction(() => {
+      this.db.run('UPDATE books SET file = ?, cover = ? WHERE id = ?', moved.file, moved.cover, id)
+      for (const p of moved.pages ?? [])
+        this.db.run('UPDATE comic_pages SET file = ? WHERE book_id = ? AND idx = ?', p.file, id, p.index)
+    })
   }
 
   markOpened(id: string): void {

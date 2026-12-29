@@ -61,6 +61,32 @@ describe('Library: books', () => {
     expect(lib.book(b.id)).toMatchObject({ series: 'ComicInfo 系列', volume: '', inSeries: false })
   })
 
+  it('points a book at its files in a new import location', () => {
+    const { lib } = setup()
+    const b = lib.addBook(
+      book({ format: 'cbz', type: 'comic', file: 'books/c', cover: 'books/c/0000.jpg' }),
+      {
+        pages: [
+          { index: 0, file: 'books/c/0000.jpg', width: 800, height: 1200, chapter: 0 },
+          { index: 1, file: 'books/c/0001.jpg', width: 800, height: 1200, chapter: 0 },
+        ],
+        chapters: [{ title: '第 7 话', start: 0, pageCount: 2 }],
+      },
+    )
+    const dir = 'content://com.android.externalstorage.documents/tree/primary%3A%E9%9D%92%E7%AE%80/document/x'
+    lib.relocateBook(b.id, {
+      file: dir,
+      cover: `${dir}%2F0000.jpg`,
+      pages: [
+        { index: 0, file: `${dir}%2F0000.jpg` },
+        { index: 1, file: `${dir}%2F0001.jpg` },
+      ],
+    })
+    expect(lib.book(b.id)).toMatchObject({ file: dir, cover: `${dir}%2F0000.jpg` })
+    expect(lib.comicLayout(b.id).pages.map((p) => p.file)).toEqual([`${dir}%2F0000.jpg`, `${dir}%2F0001.jpg`])
+    expect(lib.comicLayout(b.id).pages[1]).toMatchObject({ width: 800, height: 1200 })
+  })
+
   it('keeps comic pages and chapters and removes everything with the book', () => {
     const { lib } = setup()
     const b = lib.addBook(book({ format: 'cbz', type: 'comic' }), {

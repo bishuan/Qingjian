@@ -6,6 +6,9 @@
  *   books/<id>/NNNN.<ext> comic pages, extracted on import
  *   covers/<id>.<ext>     covers taken from the book
  *   inbox/                files placed here are imported on start (see importer)
+ *
+ * A book imported into a folder the user picked (location.ts) has the file's
+ * content:// URI as its path instead; every helper here takes either.
  */
 import { Directory, File, Paths } from 'expo-file-system'
 import type { ReadAt } from '@qingjian/core/formats'
@@ -14,9 +17,13 @@ export const BOOKS_DIR = 'books'
 export const COVERS_DIR = 'covers'
 export const INBOX_DIR = 'inbox'
 
-/** A file under the document directory. */
-export const docFile = (rel: string): File => new File(Paths.document, rel)
-export const docDir = (rel: string): Directory => new Directory(Paths.document, rel)
+/** Is this library path a URI (a file in a picked folder) rather than a relative path? */
+export const isUri = (path: string): boolean => /^[a-z][a-z0-9+.-]*:\/\//i.test(path)
+
+/** A library file: under the document directory, or at its URI. */
+export const docFile = (rel: string): File => (isUri(rel) ? new File(rel) : new File(Paths.document, rel))
+export const docDir = (rel: string): Directory =>
+  isUri(rel) ? new Directory(rel) : new Directory(Paths.document, rel)
 /** file:// URI of a library path (for expo-image and the reading page). */
 export const docUri = (rel: string): string => docFile(rel).uri
 

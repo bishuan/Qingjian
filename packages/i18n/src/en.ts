@@ -397,6 +397,16 @@ export const en: Messages = {
     importToast: '{{count}} added to the shelf',
     importToastMixed: '{{added}} added, {{duplicate}} already on the shelf',
     importOk: 'OK',
+    importLocation: 'Import location',
+    importLocationApp: 'App storage',
+    importLocationDesc:
+      'Imported books are copied here. Pick a folder on the phone or an SD card; changing it moves the books already imported.',
+    importPick: 'Choose folder…',
+    importBackToApp: 'Back to App storage',
+    importMoving: 'Moving books {{done}} / {{total}}',
+    importMoved: 'Location changed; {{count}} books moved',
+    importMoveFailed: '{{count}} books could not be moved and stay where they were',
+    importMoveError: 'Could not change the location: {{message}}',
     localDesc:
       'Books and notes are kept on this phone: no computer or server needed, and reading works offline.',
     details: 'Details',
