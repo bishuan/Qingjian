@@ -1,0 +1,58 @@
+name: TTS voice packs mirror
+
+# Qingjian's own copy of the Android voice packs (听书 → 音色包): the files
+# listed in apps/mobile/tts-mirror.txt are downloaded from k2-fsa/sherpa-onnx's
+# releases, checked against the SHA-256 the App pins, and attached to the
+# `tts-models` pre-release of this repository, where the App downloads them
+# first (catalog.ts, QINGJIAN_MIRROR) before trying upstream. Upstream
+# sometimes repacks an archive under the same name; this copy keeps the one
+# that was checked. Run it after changing the list (Actions → Run workflow);
+# files already there with the right checksum are left alone.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tts-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Mirror the voice packs
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: tts-models
+    steps:
+      - uses: actions/checkout@v4
+      - name: The pre-release
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --prerelease --latest=false --title "听书音色包（镜像）" \
+              --notes "Android 听书音色包的镜像，App 优先从这里下载。文件来自 k2-fsa/sherpa-onnx 的 tts-models / vocoder-models 发布，校验和与 App 内置的一致（见 apps/mobile/tts-mirror.txt）。各模型的许可证见 App 里「设置 › 听书 › 音色包」。"
+      - name: Download, check and upload
+        run: |
+          set -euo pipefail
+          have=$(gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.digest // "")"')
+          grep -vE '^\s*(#|$)' apps/mobile/tts-mirror.txt | while read -r path sha; do
+            name=${path#*/}
+            if grep -qxF "$name sha256:$sha" <<<"$have"; then
+              echo "✓ $name already mirrored"
+              continue
+            fi
+            echo "↓ $path"
+            curl -fsSL --retry 5 --retry-delay 10 -o "$name" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$path"
+            got=$(sha256sum "$name" | cut -d' ' -f1)
+            if [ "$got" != "$sha" ]; then
+              echo "::error::$name: upstream now serves sha256 $got, the App pins $sha (upstream repacked it: check the archive and update catalog.ts and tts-mirror.txt)"
+              exit 1
+            fi
+            gh release upload "$TAG" "$name" --clobber
+            rm -f "$name"
+          done
+      - name: What the release holds
+        run: gh release view "$TAG" --json assets --jq '.assets[] | "\(.name)\t\(.size)\t\(.digest)"'

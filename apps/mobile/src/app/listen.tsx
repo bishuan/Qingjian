@@ -1,4 +1,5 @@
 import { router } from 'expo-router'
+import { voiceName } from '../lib/tts/catalog'
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -235,7 +236,7 @@ export default function ListenScreen() {
           <SettingTile
             icon="volume"
             title={t('tts.voice')}
-            value={t(`tts.voices.${voice.label}`)}
+            value={voiceName(t, voice)}
             onPress={() => setSheet('voice')}
             testID="listen-voice"
           />
@@ -279,7 +280,7 @@ export default function ListenScreen() {
             <Choice
               key={v.id}
               testID={`voice-${v.id}`}
-              label={t(`tts.voices.${v.label}`)}
+              label={voiceName(t, v)}
               on={v.id === voice.id}
               onPress={() => {
                 setVoice(v)

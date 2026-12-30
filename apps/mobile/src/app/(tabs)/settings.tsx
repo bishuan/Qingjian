@@ -12,7 +12,7 @@ import { isConfigured, useAiConfig } from '../../lib/ai'
 import { lib } from '../../lib/db/expo'
 import { moveLibrary } from '../../lib/library/importer'
 import { LOCATION_KEY, locationLabel } from '../../lib/library/location'
-import { PACK_VOICES } from '../../lib/tts/catalog'
+import { voiceById, voiceName } from '../../lib/tts/catalog'
 import { useBooks, useReadingStats } from '../../lib/queries'
 import { useSession } from '../../lib/session'
 import { useSettings, type Appearance, type LanguagePref } from '../../lib/settings'
@@ -34,8 +34,9 @@ export default function SettingsScreen() {
   const { data: stats } = useReadingStats()
   const ai = useAiConfig()
   const ttsVoice = useSettings((s) => s.tts.voice)
-  const ttsVoiceLabel = t(
-    `tts.voices.${PACK_VOICES.find((v) => v.id === ttsVoice)?.label ?? (ttsVoice === 'system' ? 'system' : 'auto')}`,
+  const ttsVoiceLabel = voiceName(
+    t,
+    voiceById(ttsVoice) ?? { label: ttsVoice === 'system' ? 'system' : 'auto' },
   )
   const books = data?.books ?? []
   const size = books.reduce((n, b) => n + b.size, 0)

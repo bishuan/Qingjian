@@ -4,7 +4,7 @@
  */
 import { create } from 'zustand'
 import { QingjianTts, type DownloadEvent, type PackStatus } from '../../../modules/qingjian-tts'
-import { PACKS, packById, packSpec } from './catalog'
+import { PACKS, downloadBytes, packById, packSpec } from './catalog'
 
 export interface PackProgress {
   phase: 'download' | 'verify' | 'extract'
@@ -57,7 +57,7 @@ export function downloadPack(id: string, mirror: string): void {
     errors: { ...s.errors, [id]: undefined },
     progress: {
       ...s.progress,
-      [id]: { phase: 'download', received: s.status[id]?.partial ?? 0, total: pack.bytes },
+      [id]: { phase: 'download', received: s.status[id]?.partial ?? 0, total: downloadBytes(pack) },
     },
   }))
   QingjianTts.downloadPack(packSpec(pack, mirror))
