@@ -75,12 +75,23 @@ class QingjianTtsModule : Module() {
     Function("packStatus") { id: String -> VoicePacks.status(context, id) }
 
     Function("downloadPack") { spec: Map<String, Any?> ->
+      fun urls(m: Map<*, *>): List<String> =
+        (m["urls"] as? List<*>)?.filterIsInstance<String>()?.takeIf { it.isNotEmpty() }
+          ?: listOfNotNull(m["url"] as? String)
       val s = PackSpec(
         id = spec["id"] as String,
-        url = spec["url"] as String,
+        urls = urls(spec),
         sha256 = spec["sha256"] as String,
         size = (spec["size"] as Number).toLong(),
         skip = (spec["skip"] as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
+        extras = (spec["extras"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.map {
+          PackFile(
+            name = it["name"] as String,
+            urls = urls(it),
+            sha256 = it["sha256"] as String,
+            size = (it["size"] as Number).toLong(),
+          )
+        } ?: emptyList(),
       )
       VoicePacks.download(context, s) { body -> sendEvent("onDownload", body) }
     }
@@ -123,6 +134,7 @@ class QingjianTtsModule : Module() {
       tokens = m["tokens"] as? String ?: "",
       lexicon = m["lexicon"] as? String ?: "",
       voices = m["voices"] as? String ?: "",
+      vocoder = m["vocoder"] as? String ?: "",
       ruleFsts = m["ruleFsts"] as? String ?: "",
       sid = (m["sid"] as? Number)?.toInt() ?: 0,
     )

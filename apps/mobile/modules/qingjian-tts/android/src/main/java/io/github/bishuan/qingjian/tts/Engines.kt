@@ -5,6 +5,7 @@ import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsMatchaModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
@@ -26,6 +27,8 @@ data class VoiceSpec(
   val tokens: String = "",
   val lexicon: String = "",
   val voices: String = "",
+  /** Matcha: the vocoder (a separate file in the pack). */
+  val vocoder: String = "",
   val ruleFsts: String = "",
   val sid: Int = 0,
   val server: String = "",
@@ -88,6 +91,16 @@ class SherpaEngine(voice: VoiceSpec, threads: Int) : PcmEngine {
       "vits" -> OfflineTtsModelConfig(
         vits = OfflineTtsVitsModelConfig(
           model = files(voice.model),
+          lexicon = files(voice.lexicon),
+          tokens = files(voice.tokens),
+        ),
+        numThreads = threads,
+        provider = "cpu",
+      )
+      "matcha" -> OfflineTtsModelConfig(
+        matcha = OfflineTtsMatchaModelConfig(
+          acousticModel = files(voice.model),
+          vocoder = files(voice.vocoder),
           lexicon = files(voice.lexicon),
           tokens = files(voice.tokens),
         ),

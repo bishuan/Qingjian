@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { SYSTEM_VOICE, voiceById, voiceName } from '../lib/tts/catalog'
 import { router, usePathname } from 'expo-router'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -37,7 +38,7 @@ export function TtsHost({ queryClient }: { queryClient: QueryClient }) {
     if (!notice) return
     const text = t(`tts.notices.${notice.key}`, {
       reason: notice.reason ? t(`tts.cloudReasons.${notice.reason}`) : '',
-      voice: notice.voice ? t(`tts.voices.${notice.voice}`) : '',
+      voice: notice.voice ? voiceName(t, voiceById(notice.voice) ?? SYSTEM_VOICE) : '',
     })
     ToastAndroid.show(text, notice.reason ? ToastAndroid.LONG : ToastAndroid.SHORT)
   }, [notice, t])

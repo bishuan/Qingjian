@@ -172,7 +172,7 @@ export async function startListening(
   // The cloud voice: ask the server first (no request without a sync server).
   const cloud = choice === 'cloud' ? await checkCloud() : useCloud.getState().status
   const { voice, unavailable } = chooseVoice(choice, installedPacks(), usePacks.getState().engine, cloud)
-  if (unavailable) notify('cloudUnavailable', { reason: unavailable, voice: voice.label })
+  if (unavailable) notify('cloudUnavailable', { reason: unavailable, voice: voice.id })
   const speed = useSettings.getState().tts.speed
   useTts.setState({
     ...IDLE,
@@ -323,6 +323,22 @@ export function setSleep(choice: SleepChoice): void {
 }
 
 /** Ends the session (the player's close button, or the notification's). */
+/**
+ * Reads a sample with a voice (设置 › 听书 › 试听), only while no book is
+ * being listened to; false when one is.
+ */
+export function previewVoice(v: Voice, text: string, title: string): boolean {
+  if (!native || useTts.getState().book) return false
+  void native.start([text], 0, {
+    voice: toNative(v),
+    speed: useSettings.getState().tts.speed,
+    title,
+    chapter: '',
+    autoplay: true,
+  })
+  return true
+}
+
 export function stopListening(): void {
   clearRetry()
   saveHeard(true)
@@ -355,6 +371,11 @@ if (native) {
   })
   native.addListener('onQueueEnd', () => {
     const s = useTts.getState()
+    // A preview (no book) ends there.
+    if (!s.book) {
+      void native.stop()
+      return
+    }
     saveHeard(true)
     if (s.bookDone) notify('bookEnd')
     else void feed()
@@ -372,7 +393,7 @@ if (native) {
       cloudFailed(reason)
       const voice = fallbackVoice()
       useTts.setState({ voice })
-      notify('cloudFellBack', { reason, voice: voice.label })
+      notify('cloudFellBack', { reason, voice: voice.id })
       return
     }
     console.warn(`[tts] ${e.code}: ${e.message}${e.fellBack ? ' (now the system voice)' : ''}`)

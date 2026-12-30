@@ -10,8 +10,11 @@ import {
   PACKS,
   PACK_VOICES,
   SYSTEM_VOICE,
+  downloadBytes,
   megabytes,
   normalizeMirror,
+  voiceName,
+  type Voice,
   type VoicePack,
 } from '../lib/tts/catalog'
 import {
@@ -24,7 +27,7 @@ import {
 } from '../lib/tts/packs'
 import { checkCloud, useCloud } from '../lib/tts/cloudState'
 import { SPEEDS, speedLabel } from '../lib/tts/queue'
-import { setVoice, useTts } from '../lib/tts/session'
+import { previewVoice, setVoice, useTts } from '../lib/tts/session'
 import { useSettings } from '../lib/settings'
 import { type, usePalette } from '../theme'
 
@@ -63,10 +66,18 @@ export default function TtsSettingsScreen() {
           : t('tts.cloudOff', { reason: t(`tts.cloudReasons.${cloud.reason}`) })
   const choices = [
     { id: 'auto', label: 'auto', desc: t('tts.voices.autoDesc'), disabled: false },
-    { id: SYSTEM_VOICE.id, label: SYSTEM_VOICE.label, desc: t('tts.voices.systemDesc'), disabled: false },
+    {
+      id: SYSTEM_VOICE.id,
+      label: SYSTEM_VOICE.label,
+      desc: t('tts.voices.systemDesc'),
+      disabled: false,
+      voice: SYSTEM_VOICE as Voice | undefined,
+    },
     ...(engine ? PACK_VOICES.filter((v) => v.pack && installed.has(v.pack)) : []).map((v) => ({
       id: v.id,
       label: v.label,
+      n: v.n,
+      voice: v as Voice | undefined,
       desc: t(`tts.packs.${PACKS.find((x) => x.id === v.pack)!.tier}`),
       disabled: false,
     })),
@@ -81,6 +92,11 @@ export default function TtsSettingsScreen() {
       (id === 'system' ? SYSTEM_VOICE : id === 'cloud' ? CLOUD_VOICE : null)
     if (live.book && v) setVoice(v)
   }
+  const preview = (v: Voice) => {
+    if (!previewVoice(v, t('tts.settings.previewText'), t('tts.settings.preview')))
+      ToastAndroid.show(t('tts.settings.previewBusy'), ToastAndroid.SHORT)
+  }
+  const noPack = engine && installed.size === 0
   const saveMirror = () => {
     const m = normalizeMirror(mirror)
     if (m === null) return setMirrorError(t('tts.settings.mirrorInvalid'))
@@ -97,6 +113,11 @@ export default function TtsSettingsScreen() {
       contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 32, gap: 8 }}
       keyboardShouldPersistTaps="handled"
     >
+      {noPack ? (
+        <Text style={[type.callout, { color: p.text2, marginHorizontal: 16 }]} testID="tts-using-system">
+          {t('tts.settings.usingSystem')}
+        </Text>
+      ) : null}
       <Section title={t('tts.settings.defaultVoice')}>
         {choices.map((c, i) => {
           const on = prefs.voice === c.id
@@ -127,12 +148,28 @@ export default function TtsSettingsScreen() {
                     },
                   ]}
                 >
-                  {t(`tts.voices.${c.label}`)}
+                  {voiceName(t, c)}
                 </Text>
                 <Text style={[type.caption, { color: p.text2 }]} testID={`tts-voice-${c.id}-desc`}>
                   {c.desc}
                 </Text>
               </View>
+              {'voice' in c && c.voice ? (
+                <Pressable
+                  testID={`tts-preview-${c.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('tts.settings.preview')}
+                  hitSlop={8}
+                  onPress={() => preview(c.voice!)}
+                  style={({ pressed }) => [
+                    styles.preview,
+                    { borderColor: p.line },
+                    pressed && { backgroundColor: p.fill },
+                  ]}
+                >
+                  <Text style={[type.footnote, { color: p.primaryText }]}>{t('tts.settings.preview')}</Text>
+                </Pressable>
+              ) : null}
               {on ? <Icon name="check" size={20} color={p.primaryText} /> : null}
             </Pressable>
           )
@@ -269,7 +306,7 @@ function PackRow({
       <Text style={[type.callout, { color: p.text2 }]}>{t(`tts.packDesc.${pack.tier}`)}</Text>
       <Text style={[type.caption, { color: p.text2 }]} testID={`tts-pack-${pack.id}-size`}>
         {t('tts.settings.size', {
-          download: megabytes(pack.bytes),
+          download: megabytes(downloadBytes(pack)),
           installed: megabytes(pack.installedBytes),
         })}
       </Text>
@@ -327,6 +364,13 @@ function PackRow({
 }
 
 const styles = StyleSheet.create({
+  preview: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginRight: 8,
+  },
   row: {
     minHeight: 56,
     paddingHorizontal: 16,

@@ -13,12 +13,14 @@ export interface SherpaNativeVoice {
   engine: 'sherpa'
   /** Pack id (its folder under files/tts). */
   pack: string
-  kind: 'vits' | 'kokoro'
+  kind: 'vits' | 'kokoro' | 'matcha'
   /** Files relative to the pack; lists are comma-separated. */
   model: string
   tokens: string
   lexicon: string
   voices?: string
+  /** Matcha: the vocoder file. */
+  vocoder?: string
   ruleFsts: string
   /** Speaker id in a multi-speaker model. */
   sid: number
@@ -59,13 +61,24 @@ export interface StartOptions {
   autoplay?: boolean
 }
 
+/** A file to download from the first of `urls` that serves it. */
+export interface PackFile {
+  name: string
+  urls: string[]
+  sha256: string
+  size: number
+}
+
 export interface PackSpec {
   id: string
-  url: string
+  /** Tried in turn: Qingjian's mirror, then upstream (or the address set in settings). */
+  urls: string[]
   sha256: string
   size: number
   /** Archive paths (below its top folder) not unpacked. */
   skip: string[]
+  /** Single files placed next to the unpacked ones (a Matcha vocoder). */
+  extras?: PackFile[]
 }
 
 export interface PackStatus {

@@ -17,15 +17,32 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** A voice pack to download: a k2-fsa/sherpa-onnx `tts-models` archive (.tar.bz2). */
+/** A file to download, from the first of `urls` that has it. */
+data class PackFile(
+  val name: String,
+  val urls: List<String>,
+  val sha256: String,
+  val size: Long,
+)
+
+/**
+ * A voice pack to download: a k2-fsa/sherpa-onnx `tts-models` archive
+ * (.tar.bz2), tried at each of `urls` in turn (Qingjian's mirror, then
+ * upstream), plus `extras`: single files put next to the unpacked ones (a
+ * Matcha model's vocoder, which upstream publishes separately).
+ */
 data class PackSpec(
   val id: String,
-  val url: String,
+  val urls: List<String>,
   val sha256: String,
   val size: Long,
   /** Archive paths (below its top folder) not unpacked: `dir/` prefixes or exact names. */
   val skip: List<String>,
-)
+  val extras: List<PackFile> = emptyList(),
+) {
+  /** Everything downloaded, in bytes (progress). */
+  val total: Long get() = size + extras.sumOf { it.size }
+}
 
 /**
  * Voice packs (音色包) are downloaded on demand, never shipped in the APK:
@@ -50,6 +67,8 @@ object VoicePacks {
 
   private fun part(context: Context, id: String) = File(root(context), "$id.tar.bz2.part")
 
+  private fun extraPart(context: Context, id: String, name: String) = File(root(context), "$id.${name.replace('/', '_')}.part")
+
   fun status(context: Context, id: String): Map<String, Any?> {
     val d = dir(context, id)
     val marker = File(d, MARKER)
@@ -68,6 +87,7 @@ object VoicePacks {
     dir(context, id).deleteRecursively()
     File(root(context), "$id.tmp").deleteRecursively()
     part(context, id).delete()
+    root(context).listFiles { f -> f.name.startsWith("$id.") && f.name.endsWith(".part") }?.forEach { it.delete() }
   }
 
   fun cancel(id: String) {
@@ -109,22 +129,31 @@ object VoicePacks {
     val root = root(context).apply { mkdirs() }
     val part = part(context, spec.id)
     val progress = Progress(spec.id, emit)
-    fetch(spec, part, cancelled, progress)
-    if (part.length() != spec.size) {
-      if (part.length() > spec.size) part.delete()
-      throw IOException("size ${part.length()} ≠ ${spec.size}")
-    }
-    progress.report("verify", 0, spec.size, force = true)
-    val sha = sha256(part, cancelled) { progress.report("verify", it, spec.size) }
-    if (!sha.equals(spec.sha256, ignoreCase = true)) {
-      part.delete()
-      throw IOException("checksum mismatch (sha256 $sha)")
+    val total = spec.total
+    download(PackFile("archive", spec.urls, spec.sha256, spec.size), part, cancelled, progress, 0, total)
+    // Extras next: their bytes count after the archive's.
+    var offset = spec.size
+    val extras = spec.extras.map { f ->
+      val p = extraPart(context, spec.id, f.name)
+      download(f, p, cancelled, progress, offset, total)
+      offset += f.size
+      f to p
     }
     val tmp = File(root, "${spec.id}.tmp")
     tmp.deleteRecursively()
     tmp.mkdirs()
     progress.report("extract", 0, spec.size, force = true)
     extract(part, tmp, spec.skip, cancelled) { progress.report("extract", it, spec.size) }
+    val base = tmp.canonicalPath + File.separator
+    for ((f, p) in extras) {
+      val out = File(tmp, f.name)
+      if (!out.canonicalPath.startsWith(base)) throw IOException("bad extra file name: ${f.name}")
+      out.parentFile?.mkdirs()
+      if (!p.renameTo(out)) {
+        p.copyTo(out, overwrite = true)
+        p.delete()
+      }
+    }
     val dest = dir(context, spec.id)
     dest.deleteRecursively()
     if (!tmp.renameTo(dest)) throw IOException("cannot move the pack into place")
@@ -134,13 +163,42 @@ object VoicePacks {
     emit(mapOf("id" to spec.id, "phase" to "done", "bytes" to bytes.toDouble()))
   }
 
+  /**
+   * Downloads one file into `part` and checks it, trying each address in
+   * turn: one that fails, or serves something else, hands over to the next.
+   */
+  private fun download(f: PackFile, part: File, cancelled: AtomicBoolean, progress: Progress, offset: Long, total: Long) {
+    if (part.length() == f.size && sha256(part, cancelled) {}.equals(f.sha256, ignoreCase = true)) return
+    var last: IOException? = null
+    for (url in f.urls) {
+      try {
+        fetch(url, f.size, part, cancelled) { done, force -> progress.report("download", offset + done, total, force) }
+        if (part.length() != f.size) {
+          if (part.length() > f.size) part.delete()
+          throw IOException("size ${part.length()} ≠ ${f.size}")
+        }
+        progress.report("verify", offset, total, force = true)
+        val sha = sha256(part, cancelled) { progress.report("verify", offset + it, total) }
+        if (!sha.equals(f.sha256, ignoreCase = true)) {
+          part.delete()
+          throw IOException("checksum mismatch (sha256 $sha)")
+        }
+        return
+      } catch (e: IOException) {
+        Log.w(TAG, "${f.name} from $url: ${e.message}")
+        last = e
+      }
+    }
+    throw last ?: IOException("no address to download ${f.name} from")
+  }
+
   /** Downloads into `part`, continuing a previous attempt (HTTP Range). */
-  private fun fetch(spec: PackSpec, part: File, cancelled: AtomicBoolean, progress: Progress) {
-    var url = spec.url
+  private fun fetch(start: String, size: Long, part: File, cancelled: AtomicBoolean, report: (Long, Boolean) -> Unit) {
+    var url = start
     var redirects = 0
     while (true) {
       val have = part.length()
-      if (have == spec.size) return
+      if (have == size) return
       val c = URL(url).openConnection() as HttpURLConnection
       c.instanceFollowRedirects = false
       c.connectTimeout = 20_000
@@ -164,24 +222,24 @@ object VoicePacks {
         if (code != 200 && code != 206) throw IOException("HTTP $code")
         val append = code == 206 && have > 0
         if (!append) part.delete()
-        val start = if (append) have else 0L
-        progress.report("download", start, spec.size, force = true)
+        val from = if (append) have else 0L
+        report(from, true)
         c.inputStream.use { input ->
           FileOutputStream(part, append).use { out ->
             val buf = ByteArray(64 * 1024)
-            var done = start
+            var done = from
             while (true) {
               if (cancelled.get()) throw Cancelled()
               val n = input.read(buf)
               if (n < 0) break
               out.write(buf, 0, n)
               done += n
-              if (done > spec.size) throw IOException("more data than expected")
-              progress.report("download", done, spec.size)
+              if (done > size) throw IOException("more data than expected")
+              report(done, false)
             }
           }
         }
-        progress.report("download", part.length(), spec.size, force = true)
+        report(part.length(), true)
         return
       } finally {
         c.disconnect()
